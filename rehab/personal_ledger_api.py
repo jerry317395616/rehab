@@ -1,4 +1,5 @@
 """Read-only own work history, checked against each currently visible source."""
+from rehab.function_access import business_whitelist
 import frappe
 from frappe.utils import now_datetime, get_system_timezone
 from rehab.activity_metrics import MAX_SOURCE_ROWS, _visible_documents
@@ -81,14 +82,14 @@ def _reviews(period,actor):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():
     if not has_app_permission():frappe.throw('当前账号没有康复工作台访问权限。',frappe.PermissionError)
     now=now_datetime()
     return dict(today=str(now.date()),timezone=get_system_timezone())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_view
 def get_my_ledger(kind,start,end,page=1):
     if not has_app_permission():frappe.throw('当前账号没有康复工作台访问权限。',frappe.PermissionError)

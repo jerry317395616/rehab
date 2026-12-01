@@ -1,4 +1,5 @@
 """Native-permission personnel/project maintenance over the existing scope master."""
+from rehab.function_access import requires_supervision, business_whitelist
 
 from html import unescape
 import re
@@ -77,7 +78,7 @@ def companies():
     return A.query("Company", fields=["name"], order_by="name", limit=None)
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     access()
     A.require("User", "read")
@@ -123,7 +124,7 @@ def person_labels(users):
     return result
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def search_options(company, kind, keyword=""):
     access()
     company = company_checked(company)
@@ -141,7 +142,7 @@ def search_options(company, kind, keyword=""):
         if not S.can_use_account(row.name, company):
             continue
         if kind == "mentor" and (
-            S.INTERN in frappe.get_roles(row.name)
+            requires_supervision(row.name)
             or (S.profile(company, row.name) and S.profile(company, row.name).mentor)
         ):
             continue
@@ -156,7 +157,7 @@ def search_options(company, kind, keyword=""):
                 value=row.name,
                 label=row.get("full_name") or row.name,
                 modified=str(profile.modified) if profile else None,
-                is_intern=S.INTERN in frappe.get_roles(row.name),
+                is_intern=requires_supervision(row.name),
             )
         )
         if len(result) == 50:
@@ -200,7 +201,7 @@ def present(doc):
     )
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_profiles(company, current=1, page_size=20, keyword="", scope_mode=""):
     access()
     rows, labels = scopes(company, keyword)
@@ -219,7 +220,7 @@ def get_profiles(company, current=1, page_size=20, keyword="", scope_mode=""):
     return A.no_store(dict(data=result, total=len(rows), success=True))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_pairs(company, therapy_type="", current=1, page_size=20, keyword="", status=""):
     access()
     if not therapy_type:
@@ -254,7 +255,7 @@ def get_pairs(company, therapy_type="", current=1, page_size=20, keyword="", sta
     )
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_profile(company, therapist):
     access()
     company_checked(company)
@@ -277,7 +278,7 @@ def get_profile(company, therapist):
         )
     )
     value.update(person_labels([user]).get(therapist, {}))
-    value["is_intern"] = S.INTERN in frappe.get_roles(therapist)
+    value["is_intern"] = requires_supervision(therapist)
     value["change_reason"] = doc.change_reason if doc else ""
     return A.no_store(value)
 
@@ -323,7 +324,7 @@ def save(doc, reason, action):
     A.audit(doc, action, doc.change_reason)
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@business_whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save_profile(data):
@@ -358,11 +359,11 @@ def save_profile(data):
         if (
             mentor == doc.therapist
             or not S.can_use_account(mentor, doc.company)
-            or S.INTERN in frappe.get_roles(mentor)
+            or requires_supervision(mentor)
             or (teacher and teacher.mentor)
         ):
             A.fail("带教老师须为同机构有效的非实习治疗师。")
-    if S.INTERN in frappe.get_roles(doc.therapist) and not mentor:
+    if requires_supervision(doc.therapist) and not mentor:
         A.fail("实习人员须保留有效的带教老师。")
     for row in doc.projects:
         row.allowed = int(row.therapy_type in chosen)
@@ -374,7 +375,7 @@ def save_profile(data):
     return A.no_store(dict(name=doc.name, modified=str(doc.modified)))
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@business_whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
 def change_pair(data):
@@ -394,7 +395,7 @@ def change_pair(data):
     return A.no_store(dict(modified=str(doc.modified)))
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@business_whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
 def add_people(data):
@@ -411,7 +412,7 @@ def add_people(data):
         doc = edit(company, person["therapist"], person.get("modified"))
         if not S.can_use_account(doc.therapist, company):
             A.fail("所选人员当前不具备新对照的条件。")
-        if S.INTERN in frappe.get_roles(doc.therapist) and not doc.mentor:
+        if requires_supervision(doc.therapist) and not doc.mentor:
             A.fail("请先按人员配置实习人员的带教老师，再批量建立对照。")
         row = next((r for r in doc.projects if r.therapy_type == project), None)
         if row:
@@ -422,7 +423,7 @@ def add_people(data):
     return A.no_store(dict(saved=len(people)))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_history(company, therapist):
     access()
     company_checked(company)

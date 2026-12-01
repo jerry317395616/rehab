@@ -1,4 +1,5 @@
 """Document v3 patient list. Read sources through existing row/field guards."""
+from rehab.function_access import business_whitelist
 import json
 import re
 import frappe
@@ -124,7 +125,7 @@ def task_details(row,day):
         result.append(dict(name=task.name,therapy_type=task.therapy_type,starts_at=str(task.starts_at),ends_at=str(task.ends_at),status=task.status,order_status='已确认' if order.status=='Authorized' and order.signature_verified else '待确认'))
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_list(mode='current',values=None,page=1):
     pc.access()
     if mode not in MODES:frappe.throw('患者视图无效。')
@@ -196,7 +197,7 @@ def get_list(mode='current',values=None,page=1):
     return dict(rows=page_rows,metrics=metrics,total=len(rows),page=page,page_size=20,has_more=page*20<len(rows),
         mode=mode,filters=v,date=v.get('date') or nowdate(),as_of=str(now_datetime()),timezone=get_system_timezone(),outpatient_summary=dict(patients=len({r['name'] for r in rows}),encounters=len({r['encounter_key'] for r in rows if r['encounter_key']}),appointments=len({r['outpatient_source']['appointment'] for r in rows if r.get('outpatient_source') and r['outpatient_source']['appointment']})) if mode=='outpatient' else None,column_schema=schema,count_basis='当前筛选及岗位授权范围；按患者去重，未核实就诊不计入住院或门诊分类。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_views():
     pc.access()
     result={};schemas={}
@@ -214,7 +215,7 @@ def get_views():
         result[name]=dict(mode=mode,filters=saved_filters,columns=saved_columns)
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def save_view(name,values,mode='current',column_ids=None):
     pc.access();name=pc._text(name,'视图名称',60)
@@ -291,7 +292,7 @@ def _save_default(key,value):
     set_user_default(key,raw,user=frappe.session.user)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_preferences(mode='current'):
     pc.access()
     if mode not in MODES:frappe.throw('患者视图无效。')
@@ -303,7 +304,7 @@ def get_preferences(mode='current'):
     return dict(mode=mode,schema=schema,columns=selected,sort_by=sort_by,sort_options=sort_options(schema),views=get_views())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def delete_view(name):
     pc.access();name=pc._text(name,'视图名称',60)
@@ -312,7 +313,7 @@ def delete_view(name):
     return get_views()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def reset_columns(mode='current',sort_by=None):
     pc.access()
@@ -326,7 +327,7 @@ def reset_columns(mode='current',sort_by=None):
     return get_preferences(mode)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def activate_view(name):
     pc.access();name=pc._text(name,'视图名称',60)
@@ -339,7 +340,7 @@ def activate_view(name):
     _save_default(ACTIVE_PREFERENCE,active)
     return dict(**saved,name=name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def followup_handoff(patient,encounter):
     pc.access();person=pc.patient_doc(patient);_,visit=pc.encounter_context(person,encounter)
     if not visit or visit['kind']!='Inpatient Record':frappe.throw('请选择明确的出院就诊。')
@@ -354,7 +355,7 @@ def followup_handoff(patient,encounter):
     return dict(source=source,plans=plans,contact_notice='联系依据、授权及有效期须在随访计划中核对；进入页面不代表已获准联系。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_access(reason,search='',request_id=None):
     pc.access();reason=pc._text(reason,'申请原因',2000);search=pc._text(search,'检索条件',140)
@@ -374,7 +375,7 @@ def request_access(reason,search='',request_id=None):
     return dict(name=doc.name,status='Pending',access_granted=False,reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_schedule_context(patient,encounter_key='',appointment='',date=None):
     pc.access()
     from rehab.schedule_workbench_api import access

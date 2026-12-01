@@ -1,4 +1,5 @@
 """Scoped preview, manual adjustment and atomic application of whole plans."""
+from rehab.function_access import business_whitelist
 import copy,json,re
 from datetime import datetime,timedelta
 import frappe
@@ -39,7 +40,7 @@ def save(doc,action):
         else:doc.save(ignore_permissions=True)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_order_options(rehab_order):
     planner();doc=_order(rehab_order,planning=True)
     from rehab.scheduling_api import get_planning_options
@@ -200,7 +201,7 @@ def validate_plan(assignments,requests,policy,orders,lock=False,profile=None):
     assert_batch(orders,assignments,lock)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def preview(requests,policy,request_id,rule_name=None,rule_version=None,suggest=False):
     planner();rows=rule(normalize_requests,requests);p=rule(normalize_policy,policy,getdate(now_datetime()))
@@ -277,11 +278,11 @@ def decode_suggestion(result,payload,mapping,builder,requests,policy,profile):
     ]),conflicts
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_run(name):return public(read_run(name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_runs(page=1,status=None):
     require_access();page=rule(integer,page,'页码')
     if page<1 or (status and status not in ('Ready','Infeasible','Unsolved','Applied','Cancelled')):frappe.throw('方案查询条件无效。')
@@ -306,7 +307,7 @@ def original_orders(doc,lock=False):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def adjust_run(name,expected_modified,changes,reason):
     doc=read_run(name,True);writable(doc);check_version(doc,expected_modified);orders=original_orders(doc)
@@ -326,7 +327,7 @@ def adjust_run(name,expected_modified,changes,reason):
     return public(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic_task_action
 @controlled_write
 def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
@@ -413,7 +414,7 @@ def _action_proposals(doc,assignments):
     return [proposal('Rehab Treatment Task',None,'schedule',dict(rehab_order=row['rehab_order'],assigned_to=row['assigned_to'],starts_at=row['starts_at'],ends_at=row['ends_at'],room=row['room'],equipment=row.get('equipment'),notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'),native_appointment=row.get('native_appointment'))) for row in assignments]
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def cancel_run(name,expected_modified,reason):
     doc=read_run(name,True);planner();check_version(doc,expected_modified)

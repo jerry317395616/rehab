@@ -351,11 +351,6 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1
-  },
-  {
    "role": "Rehab Physician",
    "read": 1,
    "select": 1
@@ -366,19 +361,16 @@
    "select": 1
   },
   {
-   "role": "Rehab Nurse",
+   "role": "康复科负责人",
    "read": 1,
    "select": 1
   },
   {
-   "role": "Rehab Clinical Reviewer",
+   "role": "登记与预约员",
    "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "read": 1,
-   "select": 1
+   "select": 1,
+   "create": 1,
+   "write": 1
   }
  ],
  "title_field": "patient_name",

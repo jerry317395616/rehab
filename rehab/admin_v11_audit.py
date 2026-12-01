@@ -1,4 +1,5 @@
 """Minimum-data administration audit views and purpose-bound evidence output."""
+from rehab.function_access import business_whitelist
 import base64
 import csv
 import hashlib
@@ -153,7 +154,7 @@ def output_receipt(request_id):
     return dict(found=True,receipt=dict(request_id=request_id,name=name,download_ready=True,expires_at=data['expires_at'],audit_output=True))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @A.atomic
 def export_evidence(source,name,expected_version,purpose,request_id):
     actor=access(output=True)
@@ -188,7 +189,7 @@ def export_evidence(source,name,expected_version,purpose,request_id):
     return index_output(event,request_id,fingerprint,expiry)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @A.atomic
 def export_record(module,name,expected_version,purpose,request_id):
     actor=A.authority(A.section(module))
@@ -229,7 +230,7 @@ def export_record(module,name,expected_version,purpose,request_id):
     return index_output(event,request_id,fingerprint,expiry)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name):
     A.identifier(name)
     event=frappe.get_doc(EVENT,name);before,data=snapshot(event)

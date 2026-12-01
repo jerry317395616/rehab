@@ -14,6 +14,7 @@ class LoginHomePageTests(unittest.TestCase):
                       'patient@example.invalid': ['Rehab Patient Portal'],
                       'staff@example.invalid': ['康复系统管理员'], 'Guest': ['Guest']}
         self.frappe.get_roles = lambda user: self.roles[user]
+        self.frappe.db = types.SimpleNamespace(table_exists=lambda dt: True, exists=lambda dt, filters: False)
         self.frappe.get_hooks = Mock(return_value=['rehab.patient_portal_guard.home_page'])
         self.frappe.get_attr = Mock()
         rules = types.ModuleType('rehab.patient_portal_rules')

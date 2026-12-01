@@ -1,4 +1,5 @@
 """Daily bounded observation of public notices; no automatic policy approval."""
+from rehab.function_access import business_whitelist
 import json
 from datetime import timedelta
 import frappe
@@ -69,7 +70,7 @@ def enqueue():
 def tick():
     if not frappe.conf.maintenance_mode and not frappe.conf.pause_scheduler:enqueue()
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def request_scan(company):
     check_company(company,True)
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:frappe.throw('站点维护或调度暂停，暂不能检查。')
@@ -79,12 +80,12 @@ def request_scan(company):
     job=enqueue()
     return dict(queued=bool(job),note='请求已提交；如已有任务则等待其完成。请刷新检查记录查看结果。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_runs(company):
     check_company(company)
     return frappe.get_all(RUN,fields=['name','started_at','finished_at','status'],order_by='creation desc, name desc',limit_page_length=20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_run(company,name):
     check_company(company);doc,value=verified(name)
     return dict(name=doc.name,started_at=doc.started_at,finished_at=doc.finished_at,status=doc.status,content=value,

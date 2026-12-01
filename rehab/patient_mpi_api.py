@@ -1,4 +1,5 @@
 """Patient MPI: identity grouping without rewriting historical patient references."""
+from rehab.function_access import business_whitelist
 import frappe
 from frappe.utils import now_datetime
 from rehab import patient_center_api as pc
@@ -149,12 +150,12 @@ def preview_public(sr,tr,left,right):
         conflicts=conflicts,notice='关联保留原患者、就诊、医嘱、疗程、费用和签署记录；不会自动修改基本信息或开放新权限。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_merge(source_patient,target_patient):
     return preview_public(*preview(source_patient,target_patient))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_merge(source_patient,target_patient,evidence,request_id,confirmed=False):
     if confirmed not in (1,'1',True):frappe.throw('请确认已实际核对两份患者身份。')
@@ -185,13 +186,13 @@ def read_request(name,lock=False):
     return doc
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_request(name):
     doc=read_request(name)
     return dict(request={k:doc.get(k) for k in PUBLIC},can_review=bool(doc.status=='Pending' and doc.requested_by!=frappe.session.user))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_pending():
     require_manager();names=frappe.get_all(REQUEST,filters={'status':'Pending'},pluck='name',order_by='requested_at desc,name desc',limit_page_length=MAX+1)
     if len(names)>MAX:frappe.throw('待复核申请过多，请先处理。')
@@ -204,7 +205,7 @@ def list_pending():
     return dict(rows=rows)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_merge(name,expected_modified,action,reason,confirmed=False):
     if confirmed not in (1,'1',True):frappe.throw('请确认已独立核对患者身份与影响。')
@@ -237,7 +238,7 @@ def safely_readable(patient):
     finally:frappe.local.message_log=old
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_identity(patient):
     pc.access();person=pc.patient_doc(patient);leaf=identity_for(person.name);main=root(leaf)
     main_person=safely_readable(main.patient)
@@ -258,7 +259,7 @@ def protect_patient(doc,method=None,*args,**kwargs):
         frappe.throw('患者编号已用于主索引，不能直接删除或改名；请走身份核对与合并流程。',frappe.PermissionError)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def find_duplicates(patient):
     require_manager();person=pc.patient_doc(patient)
     fields=['patient_name']+[f for f in ('sex','dob') if pc.fields_allowed('Patient',{f})]
@@ -296,7 +297,7 @@ def split_preview(patient,lock=False):
     return leaf,main,left,right
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_split(patient):
     leaf,main,left,right=split_preview(patient)
     result=preview_public(leaf,main,left,right)
@@ -304,7 +305,7 @@ def preview_split(patient):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_split(patient,evidence,request_id,confirmed=False):
     if confirmed not in (1,'1',True):frappe.throw('请确认已实际核对拟拆分患者身份。')
@@ -323,7 +324,7 @@ def request_split(patient,evidence,request_id,confirmed=False):
     return get_request(doc.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(patient):
     require_manager();person=pc.patient_doc(patient);leaf=identity_for(person.name);main=root(leaf)
     members=authorized_group(main.name);identities=[n.name for n,_ in members]
@@ -338,7 +339,7 @@ def get_history(patient):
     return dict(rows=rows)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_link_status(patient):
     pc.access();person=pc.patient_doc(patient);leaf=identity_for(person.name);main=root(leaf)
     if leaf.name==main.name:return dict(is_alias=False)

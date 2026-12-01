@@ -1,4 +1,5 @@
 """Authenticated task-label data; the barcode contains only an opaque task ID."""
+from rehab.function_access import business_whitelist
 import re
 import frappe
 from frappe.utils import now_datetime, get_system_timezone
@@ -29,7 +30,7 @@ def printable_order(name):
     return order
 
 
-@frappe.whitelist()
+@business_whitelist()
 def resolve_task(code):
     require_access()
     if isinstance(code,str) and code.startswith('RHB-SHEET:'):
@@ -44,7 +45,7 @@ def resolve_task(code):
     return {"treatment_task":task.name}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_label(treatment_task):
     require_access()
     from rehab.protocol_permissions import fields_allowed
@@ -60,7 +61,7 @@ def get_label(treatment_task):
         "readiness":order_readiness(order),"generated_at":str(now_datetime()),"timezone":get_system_timezone()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_long_term_sheet(orders):
     require_access();names=rule(order_names,orders);rows=[];identity=None;first=None
     for name in names:

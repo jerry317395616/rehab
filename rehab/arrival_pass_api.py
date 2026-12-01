@@ -1,4 +1,5 @@
 """Only the authenticated patient can explicitly delegate one current arrival."""
+from rehab.function_access import business_whitelist
 import base64,io,secrets
 from datetime import timedelta
 import frappe
@@ -21,7 +22,7 @@ def eligible_station(s,g,source):
  delegated=task_source(source['task']['name'],g.patient,g.company,s.created_by)
  if not may_issue(g,delegated,s.created_by) or digest(source)!=digest(delegated):deny()
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(name,page_number=1,station_page=1,station_search=''):
  g,_=own(name);p=checked(page,page_number);sp=checked(page,station_page);term=checked(text,station_search,'终端名称或位置关键词',100,True)
  require_fields('Rehab Treatment Task',TASK_FIELDS,g.granted_by);require_fields('Rehab Order',ORDER_FIELDS,g.granted_by)
@@ -49,7 +50,7 @@ def result(p,g):
  value=pass_value(p);buffer=io.BytesIO();pyqrcode.create(value).png(buffer,scale=6,quiet_zone=4)
  return dict(name=p.name,value=value,qr_image='data:image/png;base64,'+base64.b64encode(buffer.getvalue()).decode(),station=dict(title=s.title,location=s.location),task=task_view(source),expires_at=str(p.expires_at),valid_for_seconds=max(0,int((get_datetime(p.expires_at)-now_datetime()).total_seconds())),server_now=str(now_datetime()),administrative_only=True)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)
 @atomic
 def create_pass(name,treatment_task,station,policy_digest,request_id,confirmed=False):
@@ -67,7 +68,7 @@ def create_pass(name,treatment_task,station,policy_digest,request_id,confirmed=F
  d=frappe.get_doc(dict(doctype=PASS,station=s.name,access=g.name,patient=g.patient,company=g.company,treatment_task=treatment_task,created_by=frappe.session.user,issued_at=now,expires_at=expires,status='Issued',nonce=secrets.token_hex(32),active_key=active,source_json=canonical(source),source_digest=digest(source),station_json=canonical(station_snapshot(s)),station_digest=digest(station_snapshot(s)),policy_json=canonical(POLICY),policy_digest=digest(POLICY),request_key=key,request_digest=payload));d.token_hash=token_hash(pass_value(d));save(d,'issue');event(d,'Issued')
  return {**result(d,g),'reused':False}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=60,seconds=60,user_based=True,ip_based=False)
 def get_state(name):
  name=checked(text,name,'本人到诊码编号');row=frappe.db.get_value(PASS,{'name':name,'created_by':frappe.session.user},'access')
@@ -78,7 +79,7 @@ def get_state(name):
  except ValueError:return dict(active=False,status='Expired')
  return dict(active=True,status='Issued',valid_for_seconds=max(0,int((get_datetime(p.expires_at)-now_datetime()).total_seconds())))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel_pass(name):
  patient_lock();name=checked(text,name,'到诊码编号');row=frappe.db.get_value(PASS,{'name':name,'created_by':frappe.session.user},'access')

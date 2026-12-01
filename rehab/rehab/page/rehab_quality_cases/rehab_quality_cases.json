@@ -1,1 +1,5 @@
-{"doctype":"Page","name":"rehab-quality-cases","page_name":"rehab-quality-cases","title":"质控病例证据","module":"Rehab","standard":"Yes","system_page":0,"roles":[{"role":"Rehab Manager"},{"role":"Rehab Physician"},{"role":"Rehab Clinical Reviewer"},{"role":"Rehab Auditor"}]}
+{"doctype":"Page","name":"rehab-quality-cases","page_name":"rehab-quality-cases","title":"质控病例证据","module":"Rehab","standard":"Yes","system_page":0,"roles":[
+ {
+  "role": "Rehab Physician"
+ }
+]}

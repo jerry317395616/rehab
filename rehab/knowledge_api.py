@@ -1,4 +1,5 @@
 """Authored content, independent clinical review and minimal public education API."""
+from rehab.function_access import business_whitelist, business_functions
 from contextlib import contextmanager
 from datetime import timedelta
 import hashlib
@@ -77,7 +78,7 @@ def can_write(doc=None):
     access()
     try:sources.require_fields(ARTICLE,sources.ARTICLE_SCOPE|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
     except frappe.PermissionError:return False
-    return bool((is_manager() or set(frappe.get_roles()).intersection({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'})) and
+    return bool((is_manager() or set(business_functions()).intersection({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'})) and
                 (doc is None or doc.created_by==frappe.session.user or doc.draft_editor==frappe.session.user or is_manager()))
 
 
@@ -172,7 +173,7 @@ def article_result(doc):
         'review_overdue':str(doc.review_due_on)<today()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_options(company=None,reviewer_page=1,reviewer_search='',directory='reviewer'):
     access();page=page_number(reviewer_page);term=checked(text,reviewer_search,'审核人关键词',100,False)
@@ -192,7 +193,7 @@ def search_filters(audience=None,category=None,impairment=None,status=None,compa
     return filters,or_filters
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1,only_my_reviews=False,include_discarded=True):
     access();page=page_number(page);filters,or_filters=search_filters(audience,category,impairment,status,company,search)
@@ -214,7 +215,7 @@ def get_catalog(search='',audience=None,category=None,impairment=None,status='Pu
     return {'articles':rows,'total':len(docs),'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_create}
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def catalog_options(audience,company=None):
     access()
@@ -238,37 +239,37 @@ def page_number(value):
     return number
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_article(name):
     return article_result(read(ARTICLE,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_import_batch(company,items,batch_note):
     from rehab.knowledge_import_api import preview
     return preview(company,items,batch_note)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def import_draft_batch(company,items,batch_note,expected_digest,request_id,rights_confirmed=False,patient_data_checked=False):
     from rehab.knowledge_import_api import import_batch
     return import_batch(company,items,batch_note,expected_digest,request_id,rights_confirmed,patient_data_checked)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_import_batch(name):
     from rehab.knowledge_import_api import get_batch
     return get_batch(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_import_batches(company,page=1):
     from rehab.knowledge_import_api import get_batches
     return get_batches(company,page)
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_materials(name):
     doc=read(ARTICLE,name);sources.row(doc,{'family'})
@@ -278,7 +279,7 @@ def get_materials(name):
     return {'media':[{**{k:d.get(k) for k in MEDIA_FIELDS},'url':ENDPOINT+d.name} for d in docs],'has_more':False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_history(name,page=1):
     doc=read(ARTICLE,name);page=page_number(page);rows=event_rows(doc,page)
@@ -313,7 +314,7 @@ def write_fields(company,reviewing=False,assigned=None,doc=None,withdrawing=Fals
     if assigned:sources.assigned_reviewer(assigned,company)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_article(company,content,request_id,copy_from=None):
     access();write_fields(company)
@@ -338,7 +339,7 @@ def create_article(company,content,request_id,copy_from=None):
     return {**get_article(doc.name),'reused':False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def update_article(name,expected_modified,content):
     actor_lock();doc=read(ARTICLE,name,True);write_fields(doc.company,doc=doc);sources.content(doc);version(doc,expected_modified)
@@ -348,7 +349,7 @@ def update_article(name,expected_modified,content):
     return get_article(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def change_article(name,expected_modified,action,reason,assigned_reviewer=None,rights_confirmed=None,clinical_confirmed=None,public_confirmed=None,assigned_editor=None):
     actor_lock();doc=read(ARTICLE,name);sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS);sources.content(doc)
@@ -406,7 +407,7 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
     return get_article(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def submit_for_review_batch(items,assigned_reviewer,reason,confirmed=False):
     from rehab.screening_api import atomic
@@ -444,7 +445,7 @@ def assign_content_check(doc,value):
             if sources.media_identity(current)!=sources.media_identity(item):deny('审核素材的当前来源已变化。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def upload_media(name,expected_modified,rights_basis,rights_note,contains_patient_information,consent_reference,request_id):
     actor_lock();doc=read(ARTICLE,name,True);write_fields(doc.company,doc=doc);version(doc,expected_modified)
@@ -488,7 +489,7 @@ def upload_media(name,expected_modified,rights_basis,rights_note,contains_patien
     return {'media':public_media_values(item),'reused':False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_pdf_text(name, expected_modified, media_name, first_page, last_page, rights_confirmed=None, mode='text'):
     """Preview authorised attachment pages for human editing; never publish."""
     from rehab.protocol_permissions import fields_allowed
@@ -543,7 +544,7 @@ def preview_pdf_text(name, expected_modified, media_name, first_page, last_page,
                  '提取内容需人工核对页码、版权、完整性与临床适用性；本地 OCR 尚未配置，扫描页需人工录入。'))}
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET','HEAD'])
+@business_whitelist(allow_guest=True,methods=['GET','HEAD'])
 def media(name):
     name=checked(text,name,'素材编号',140)
     item=frappe.get_doc(MEDIA,name)
@@ -574,7 +575,7 @@ def media(name):
     return response
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def public_catalog(search='',category=None,page=1):
     page=page_number(page);filters,or_filters=search_filters(category=category,search=search,public=True)
     rows=frappe.get_all(ARTICLE,filters=filters,or_filters=or_filters,fields=['name','title','category','version','published_at','review_due_on'],
@@ -582,7 +583,7 @@ def public_catalog(search='',category=None,page=1):
     return {'articles':rows[:20],'page':page,'has_more':len(rows)>20}
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def public_article_detail(name):
     name=checked(text,name,'宣教编号',140);doc=frappe.get_doc(ARTICLE,name)
     if not public_article(doc) or not sources.published(doc):deny('这份宣教尚未公开、已撤回或已到复审日期。')

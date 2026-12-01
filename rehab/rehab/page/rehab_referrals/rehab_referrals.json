@@ -1,1 +1,11 @@
-{"doctype":"Page","name":"rehab-referrals","page_name":"rehab-referrals","title":"临床康复转介","module":"Rehab","standard":"Yes","system_page":0,"roles":[{"role":"Physician"},{"role":"Rehab Manager"},{"role":"Rehab Physician"},{"role":"Rehab Clinical Reviewer"},{"role":"Rehab Therapist"},{"role":"Rehab Nurse"}]}
+{"doctype":"Page","name":"rehab-referrals","page_name":"rehab-referrals","title":"临床康复转介","module":"Rehab","standard":"Yes","system_page":0,"roles":[
+ {
+  "role": "Physician"
+ },
+ {
+  "role": "Rehab Physician"
+ },
+ {
+  "role": "Rehab Therapist"
+ }
+]}

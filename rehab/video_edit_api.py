@@ -1,4 +1,5 @@
 """Team-authorized, immutable video timelines and explicit render requests."""
+from rehab.function_access import business_whitelist
 import hashlib,json
 from functools import wraps
 import frappe
@@ -60,7 +61,7 @@ def dto(d,value,w,p,unchanged):
     return answer
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_editor(work_name):
     with fresh_authority():
         w,p=scope(work_name)
@@ -70,13 +71,13 @@ def get_editor(work_name):
         return dict(work=dict(name=w.name,title=w.title,project=p.name,company=p.company,status=w.status),assets=[a for a in assets['rows'] if a['media_kind']=='Video'],can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',max_file_bytes=maximum(),canvases=list(CANVASES),max_clips=12,max_duration_ms=1200000,render_available=render_configured())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_edit(name):
     d,value,w,p,unchanged=read(name)
     return dto(d,value,w,p,unchanged)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_edits(work_name,page_number=1):
     n=checked(page,page_number)
     with fresh_authority():w,p=scope(work_name)
@@ -87,7 +88,7 @@ def get_edits(work_name,page_number=1):
     return dict(edits=values,page=n,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def create_edit(work_name,content,request_id,base_edit=None):
@@ -115,7 +116,7 @@ def enqueue_pending(name):
     except Exception:frappe.log_error(title='Rehab video enqueue unavailable',message='A retained queued edit awaits the next recovery pass.')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def queue_export(name,expected_modified):
@@ -132,7 +133,7 @@ def queue_export(name,expected_modified):
     frappe.db.after_commit.add(lambda:enqueue_pending(d.name));return dto(d,value,w,p,True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def cancel_export(name,expected_modified=None):
@@ -148,7 +149,7 @@ def cancel_export(name,expected_modified=None):
     value,_=validate_record(d);return dto(d,value,w,p,True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_events(name,page_number=1):
     d,*_=read(name);n=checked(page,page_number)
     if not __import__('rehab.insurance_sources',fromlist=['own_fields']).own_fields(EVENT,{'edit','work','company','actor','event_time','action','reason'}):deny()

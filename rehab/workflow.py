@@ -1,3 +1,4 @@
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import now_datetime
 from frappe.realtime import get_user_room
@@ -46,14 +47,14 @@ def _prepare_submit(name, *, physician_issue=False):
     if requirement["required"]:
         from rehab.medical_staff import doctor_account
         if (physician_issue or not doc.clinical_reviewer or doc.requested_by == doc.clinical_reviewer
-                or "Rehab Clinical Reviewer" not in frappe.get_roles(doc.clinical_reviewer)
+                or "Rehab Clinical Reviewer" not in business_functions(doc.clinical_reviewer)
                 or not doctor_account(doc.clinical_reviewer, doc.company)):
             frappe.throw("本条医嘱须由本机构另一位具备复核权限的医师办理。" + requirement["reason"])
         from rehab.clinical_v8_store import staff
         key = "ip:" + doc.inpatient_record if doc.inpatient_record else "pe:" + doc.patient_encounter if doc.patient_encounter else ""
         if key:
             staff(doc.clinical_reviewer, doc.patient, key, doc.company, professional=True)
-    elif not physician_issue and doc.clinical_reviewer != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles(doc.clinical_reviewer):
+    elif not physician_issue and doc.clinical_reviewer != "Administrator" and "Rehab Clinical Reviewer" not in business_functions(doc.clinical_reviewer):
         frappe.throw("指定医生缺少临床复核岗位授权。", frappe.PermissionError)
     doc.flags.review_requirement_reason = requirement["reason"]
     if doc.get("content_schema") not in (None, "", *CONTENT_SCHEMAS):
@@ -92,7 +93,7 @@ def _prepare_review(name, decision, comment="", *, physician_issue=False):
         from rehab.clinical_v8_store import doctor
         if decision != "accept" or doc.requested_by != frappe.session.user or not doctor() or not doctor_account(doc.requested_by, doc.company):
             frappe.throw("本人下达医嘱须具备本机构有效医师身份与开立权限。", frappe.PermissionError)
-    elif frappe.session.user != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles():
+    elif frappe.session.user != "Administrator" and "Rehab Clinical Reviewer" not in business_functions():
         frappe.throw("当前账号没有临床签收权限。", frappe.PermissionError)
     if decision not in ("accept", "reject"):
         frappe.throw("无效的临床确认操作。")

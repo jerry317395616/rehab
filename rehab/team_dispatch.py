@@ -1,4 +1,5 @@
 """Route unbooked treatment work and return it when a group is retired."""
+from rehab.function_access import business_whitelist
 
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -202,7 +203,7 @@ def available_people(order, target=None):
         fields=["name as value", "full_name as label"], order_by="full_name asc,name asc", limit_page_length=0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def list_items(company=None, patient=None, origin_team=None, rehab_order=None, status="open", page=1, page_size=20):
     from rehab.schedule_workbench_api import access, allowed
 
@@ -259,7 +260,7 @@ def list_items(company=None, patient=None, origin_team=None, rehab_order=None, s
     return dict(rows=result[(page-1)*page_size:page*page_size], total=len(result))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options(rehab_order=None, name=None, target_team=None, include_people=0):
     scheduling._access()
     if name:
@@ -277,7 +278,7 @@ def options(rehab_order=None, name=None, target_team=None, include_people=0):
         people=available_people(order, target) if name and str(include_people) == "1" else [])
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def enqueue(rehab_order, origin_team, preview_token=None):
@@ -285,7 +286,7 @@ def enqueue(rehab_order, origin_team, preview_token=None):
     return legacy_change(preview_token, dict(name=rehab_order, action="enqueue", team=origin_team))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def resolve(name, expected, action, reason, assigned_to=None, target_team=None, preview_token=None):
@@ -303,7 +304,7 @@ def resolve(name, expected, action, reason, assigned_to=None, target_team=None, 
     return legacy_change(preview_token, intent)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def set_team_enabled(name, expected, enabled):

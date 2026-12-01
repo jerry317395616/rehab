@@ -1,4 +1,5 @@
 """Independent clinical/technical authorization for actual model processing."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -36,7 +37,7 @@ def projection(d):
     return dict(document={k:d.get(k) for k in ('name','company','version','status','created_by','reviewer','reviewed_by','submitted_at','reviewed_at','review_note','withdraw_reason','modified')},content=json.loads(d.content_json),provider={k:json.loads(d.source_json)['provider'][k] for k in ('provider','model','location')},source_current=current,can_submit=manager() and d.status=='Draft' and current,can_review=clinical_admin() and d.status=='Pending Review' and d.reviewer==frappe.session.user and current,can_withdraw=manager() and d.status in ('Pending Review','Published'),clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create(content,request_id):
     if not manager():deny()
@@ -58,7 +59,7 @@ def create(content,request_id):
     d=frappe.get_doc(dict(doctype=POLICY,company=v['company'],created_by=frappe.session.user,family=family,version=number,version_key=digest([family,number]),status='Draft',request_key=key,request_digest=signature,content_json=canonical(v),content_digest=digest(v),source_json=canonical(frozen),source_digest=digest(frozen),**{k:v[k] for k in ('title','valid_from','valid_to','review_due_on')}));save(d);event(d,'Created','制定人冻结明确的模型、知识和处理范围。');return projection(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit(name,expected_modified,reviewed_by,confirmed=False):
     if not manager():deny()
@@ -71,7 +72,7 @@ def submit(name,expected_modified,reviewed_by,confirmed=False):
     d.status='Pending Review';d.reviewer=reviewed_by;d.submitted_at=now_datetime();save(d);event(d,'Submitted','提交指定独立临床及技术审核人。');return projection(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review(name,expected_modified,decision,note,confirmed=False):
     if not clinical_admin():deny()
@@ -84,7 +85,7 @@ def review(name,expected_modified,decision,note,confirmed=False):
     d.status='Published' if decision=='approve' else 'Rejected';d.reviewed_by=frappe.session.user;d.reviewed_at=now_datetime();d.review_note=checked(text,note,'实际审核依据',4000);save(d);event(d,'Approved' if decision=='approve' else 'Rejected',d.review_note);return projection(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw(name,expected_modified,reason):
     if not manager():deny()
@@ -93,11 +94,11 @@ def withdraw(name,expected_modified,reason):
     d.status='Withdrawn';d.withdraw_reason=checked(text,reason,'停止使用依据',4000);save(d);event(d,'Withdrawn',d.withdraw_reason);return dict(name=d.name,status=d.status)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(name):return projection(read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(company,page_number=1):
     if not (manager() or clinical_admin()):deny()
     staff_scope(company);access_fields(POLICY);p=checked(page,page_number);rows=frappe.get_all(POLICY,filters={'company':company},fields=['name','version','status','title','created_by','reviewer','modified'],order_by='version desc',limit_start=(p-1)*20,limit_page_length=21)

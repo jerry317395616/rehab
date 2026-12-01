@@ -1,4 +1,5 @@
 """Permission-scoped patient queues, identity and history for the assessment workbench."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from frappe.utils import nowdate, now_datetime, get_system_timezone
 from rehab import assessment_api as A
@@ -83,7 +84,7 @@ def query(fields, filters, search='', **kwargs):
     return result.run(as_dict=True)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(search='', view='pending', scope='visible', patient='', company='', department='', stage='', page=1):
     access(); page = page_number(page); search = text(search, '检索词', 100)
     base = base_filters(scope, patient, company, department, stage)
@@ -108,10 +109,10 @@ def get_queue(search='', view='pending', scope='visible', patient='', company=''
         row['task_count'] = int(row.task_count)
     return dict(patients=grouped, total=total, counts=counts, page=page, page_size=PAGE_SIZE,
                 has_more=page*PAGE_SIZE < total, date=nowdate(), timezone=get_system_timezone(),
-                can_assign=A._can_assign(), default_scope='visible' if A._can_assign() or 'Rehab Auditor' in frappe.get_roles() else 'mine')
+                can_assign=A._can_assign(), default_scope='visible' if A._can_assign() or 'Rehab Auditor' in business_functions() else 'mine')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_tasks(patient, search='', view='pending', scope='visible', company='', department='', stage='', page=1):
     access(); page = page_number(page)
     filters = {**base_filters(scope, patient, company, department, stage), **view_filters(view)}
@@ -149,7 +150,7 @@ def identity(task):
     return result
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workspace(name):
     access(detail=True); doc = A._read_task(name)
     data = A._task_result(doc)
@@ -157,19 +158,19 @@ def get_workspace(name):
     return data
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_clock():
     access()
     return dict(now=str(now_datetime()), timezone=get_system_timezone())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name, scope='episode'):
     from rehab.assessment_history_sources import history
     return history(name,scope,'full')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_assignment_context(patient):
     access(); data = A.get_assignment_options(patient)
     person = readable_document('Patient', patient)
@@ -189,7 +190,7 @@ def get_assignment_context(patient):
     return data
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def assign(patient, company, care_setting, department, stage, due_date, assignments, remarks='', request_id=None,
            inpatient_record=None, patient_encounter=None):
     access()
@@ -199,13 +200,13 @@ def assign(patient, company, care_setting, department, stage, due_date, assignme
                                request_id,inpatient_record,patient_encounter)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def save_draft(name,responses,conclusion='',recommendations='',expected_modified=None,assessed_at=None):
     access(detail=True)
     return A.save_assessment(name,responses,conclusion,recommendations,expected_modified,assessed_at)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def submit(name,responses,conclusion='',recommendations='',expected_modified=None,assessed_at=None):
     access(detail=True)
     if not assessed_at: frappe.throw('请填写并确认实际评估时间（医院时间）。')

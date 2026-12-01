@@ -1,3 +1,4 @@
+from rehab.function_access import business_functions
 import frappe
 from rehab.alert_rules import SOURCES
 from rehab.alert_sources import eligible, source_query, visible
@@ -17,7 +18,7 @@ def rule_query(user=None):
         clause = f'`tab{RULE}`.company in ({_query_for("Company", user)})'
     except frappe.PermissionError:
         return '1=0'
-    if not is_manager(user) and 'Rehab Auditor' not in frappe.get_roles(user):
+    if not is_manager(user) and 'Rehab Auditor' not in business_functions(user):
         clause += f' and `tab{RULE}`.created_by={frappe.db.escape(user)}'
     return clause
 
@@ -46,7 +47,7 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     if doc.doctype == RULE:
         return bool(_visible_link('Company', doc.company, user) and
-                    (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or doc.created_by == user))
+                    (is_manager(user) or 'Rehab Auditor' in business_functions(user) or doc.created_by == user))
     if doc.doctype == ALERT:
         return bool((is_manager(user) or doc.recipient == user) and doc.kind in SOURCES and
                     doc.source_doctype == SOURCES[doc.kind][0] and visible(doc.kind, doc.source_name, user, doc))

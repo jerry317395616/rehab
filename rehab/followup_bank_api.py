@@ -1,4 +1,5 @@
 """Versioned department question bank and composable questionnaire snapshots."""
+from rehab.function_access import business_whitelist
 import copy
 import json
 import uuid
@@ -310,7 +311,7 @@ def compiled_question(doc, required=None, questionnaire=None):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def compose(company, question_names=None, questionnaire_names=None):
     access()
     if not F._visible_link('Company', company):F.deny()
@@ -362,7 +363,7 @@ def validate_sources(rules, company, previous=None):
         if value != expected:frappe.throw('题库来源内容不能改写；如需个别调整，请先在表单中转为自定义问题。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def queue(view='questions', values=None, page=1):
     access();values=F.rule(parsed, values or {})
     if view not in ('questions','questionnaires','events') or not isinstance(values,dict) or set(values)-{'company','department','diagnosis','status','kind','search','action'}:
@@ -404,7 +405,7 @@ def queue(view='questions', values=None, page=1):
     return dict(rows=rows,total=int(total),page=page,page_size=30)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def options(company=None, department=None, entity=None, search='', diagnosis=None):
     access()
     if company and not F._visible_link('Company',company):F.deny()
@@ -424,7 +425,7 @@ def options(company=None, department=None, entity=None, search='', diagnosis=Non
         departments=frappe.get_list('Medical Department',fields=['name'],limit_page_length=500,order_by='name'))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def history(doctype, name, page=1):
     doc=read(doctype,name)
     if doctype not in PARENTS or not history_allowed(doc):F.deny()

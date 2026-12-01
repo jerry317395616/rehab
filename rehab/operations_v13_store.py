@@ -1,4 +1,5 @@
 """Scope and persistence for V13 operations and equipment workflows."""
+from rehab.function_access import business_functions
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -73,7 +74,7 @@ def text(value, label, limit=200, required=True):
 
 
 def roles(user=None):
-    return set(frappe.get_roles(user or frappe.session.user))
+    return set(business_functions(user or frappe.session.user))
 
 
 def staff(user):

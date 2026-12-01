@@ -1,4 +1,5 @@
 """Private actor-owned assistant sessions, explicit model consent and retrieval."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -44,7 +45,7 @@ def turn_result(t,d,g=None):
     return out
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(company,mode='Professional',patient_access=None):
     g=scope(company,mode,patient_access);permission_fields(SESSION,g);state='NotAuthorized';location=None
     try:
@@ -55,14 +56,14 @@ def get_options(company,mode='Professional',patient_access=None):
     return dict(model_state=state,processing_location=location,can_manage=not g and manager(),can_review=not g and clinical_admin(),modes=['Education','Plan'] if g else ['Workflow','Professional','Education'],local_search_available=True,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=30,seconds=60,user_based=True,ip_based=False)
 def search(company,question,mode='Professional',patient_access=None):
     docs=corpus(company,mode,patient_access);passages=checked(retrieve,question,docs)
     return dict(kind='LocalKnowledgeSearch',model_called=False,passages=[{k:p[k] for k in ('id','source','title','version','text','source_type','source_route')} for p in passages],scope='当前有效且有权读取的知识或软件操作说明；检索摘录不是模型生成回答。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_session(company,mode,request_id,patient_access=None,title=None):
     g=scope(company,mode,patient_access);lock_actor();permission_fields(SESSION,g)
@@ -75,20 +76,20 @@ def create_session(company,mode,request_id,patient_access=None,title=None):
     d=frappe.get_doc(dict(doctype=SESSION,company=company,created_by=frappe.session.user,mode=mode,audience='Patient' if g else 'Staff',patient_access=patient_access,status='Open',title=title or {'Workflow':'业务流程帮助','Professional':'康复专业知识','Education':'康复知识咨询','Plan':'本人康复计划解读'}[mode],request_key=key,request_digest=signature));save(d);event(d,'Created','真实当前身份建立私有助手会话。');return session_result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_session(name,page_number=1):
     d,g=session(name);permission_fields(TURN,g);p=checked(page,page_number);rows=frappe.get_all(TURN,filters={'session':d.name},pluck='name',order_by='sequence desc',limit_start=(p-1)*10,limit_page_length=11)
     return dict(session=session_result(d),turns=[turn_result(frappe.get_doc(TURN,n),d,g) for n in reversed(rows[:10])],page=p,has_more=len(rows)>10)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_sessions(company,page_number=1,patient_access=None):
     g=scope(company,'Education' if patient_access else 'Professional',patient_access);permission_fields(SESSION,g);p=checked(page,page_number);filters=dict(company=company,created_by=frappe.session.user,patient_access=patient_access or ['is','not set'])
     rows=frappe.get_all(SESSION,filters=filters,pluck='name',order_by='modified desc,name',limit_start=(p-1)*20,limit_page_length=21)
     return dict(sessions=[session_result(session(n)[0]) for n in rows[:20]],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=12,seconds=60,user_based=True,ip_based=False)
 @atomic
 def ask(name,question,request_id,confirmed=False):
@@ -112,7 +113,7 @@ def ask(name,question,request_id,confirmed=False):
     return turn_result(t,d,g)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel(name,turn_name):
     d,g=session(name,True);lock_actor();permission_fields(TURN,g);t=owned_turn(turn_name,d)
@@ -121,7 +122,7 @@ def cancel(name,turn_name):
     t.status='Cancelled';t.completed_at=now_datetime();t.error_code='CancelledByActor';save(t);event(t,'Cancelled','提问人取消本次请求；正在处理的模型调用可能已发生，不再接受其返回回答。');return turn_result(t,d,g)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def archive(name):
     d,g=session(name,True);lock_actor()
@@ -130,7 +131,7 @@ def archive(name):
     d.status='Archived';save(d);event(d,'Archived','本人归档私有助手会话并保留历史。');return session_result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def feedback(name,turn_name,value,note=''):
     d,g=session(name,True);lock_actor();permission_fields(TURN,g);t=owned_turn(turn_name,d)

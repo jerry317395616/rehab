@@ -3,6 +3,7 @@
 This module owns no patient, order, task or signature copies. The clinical V8
 commands remain the only writer, including their durable request receipts.
 """
+from rehab.function_access import business_whitelist
 import json
 from uuid import uuid4
 
@@ -63,7 +64,7 @@ def author_allowed(doc):
     return bool(identities() and S.doctor() and doc.author == frappe.session.user)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_review_requirement(key, kind, therapy_type="", template="", order_item=""):
     clinician()
     visit = source(key, active=True)
@@ -77,7 +78,7 @@ def get_review_requirement(key, kind, therapy_type="", template="", order_item="
     return A.no_store(O.review_for_item(item, visit.company))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     access(); doctors = identities()
     return A.no_store(dict(doctor=[dict(value=r.name,label=r.practitioner_name,department=r.department) for r in doctors],
@@ -86,7 +87,7 @@ def get_options():
         site_now=str(now_datetime()), timezone=frappe.get_system_settings("time_zone")))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_patients(keyword="", kind="outpatient", scope="mine", view="today", current=1, page_size=10):
     access()
     if scope not in ("mine", "authorized"):A.fail("患者范围无效。")
@@ -121,7 +122,7 @@ def _picker_visits(kind, scope, view, **filters):
     return V.visit_rows(kind=kind, view=view, practitioners=practitioners, **filters)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_patient_choices(keyword="", kind="outpatient", scope="mine", view="today", current=1, page_size=10):
     if view not in ("today", "current", "history"):
         A.fail("就诊视图无效。")
@@ -139,7 +140,7 @@ def get_patient_choices(keyword="", kind="outpatient", scope="mine", view="today
     return A.no_store(dict(data=data, total=len(patients)))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_patient_encounters(patient, kind="outpatient", scope="mine", current=1, page_size=10):
     rows = _picker_visits(kind, scope, "all", patient=A.text(patient))
     page = V.visit_page(rows, current, page_size)
@@ -211,7 +212,7 @@ def records(doc):
     return rows
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_context(key):
     access();doc=source(key);details=V.get_detail(key)
     can_open=bool(identities() and S.doctor() and quiet(lambda:source(key,active=True),validation=True))
@@ -303,7 +304,7 @@ def linked_order_item_choices(therapy_type, care_field):
                  sessions=row.get("default_sessions"), order_term=row.get("order_term")) for row in rows]
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def references(key, kind, keyword="", order_item="", therapy_type="", care_setting=""):
     clinician();doc=source(key,active=True);keyword=A.text(keyword,120,empty=True)
     if kind == "treatment_project":
@@ -405,7 +406,7 @@ def draft(name,modified=None,write=False):
     return item
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def save_draft(data):
     clinician();data=A.payload(data,{"key","source_modified","name","modified","items","request_id"})
@@ -438,7 +439,7 @@ def save_draft(data):
     return A.no_store(dict(name=saved.name,modified=str(saved.modified),items=json.loads(saved.content_json)["items"],status=saved.status,request_id=data["request_id"]))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def edit_original(data):
     clinician();data=A.payload(data,{"name","doctype","modified","request_id","reason"})
@@ -467,7 +468,7 @@ def cache_preview(action,payload,source_doc,fingerprint,summary):
     return dict(token=token,action=action,summary=summary,expires_in_seconds=300,notice="请核对患者、本次就诊及逐项内容；提交不会直接产生治疗执行或收费。")
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview_submit(data):
     clinician();data=A.payload(data,{"name","modified"});item=draft(data.get("name"),data.get("modified"),True)
     doc=source(item.encounter_key,active=True);items=json.loads(item.content_json)["items"];policy=validate_items(items,doc,True)
@@ -489,7 +490,7 @@ def read_record(name,doctype,lock=False):
     return doc,workspace_row(doc),doc.encounter_key
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_order(name,doctype):
     access();doc,row,key=read_record(name,doctype);source(key)
     if doctype==S.RECORD:
@@ -533,7 +534,7 @@ def assessment_tasks(doc,lock=False):
     return S.plain(result)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview_action(data):
     access();data=A.payload(data,{"name","doctype","modified","action","reason","decision","effective_at"})
     doc,row,key=read_record(data.get("name"),data.get("doctype"));A.version(doc,data.get("modified"));visit=source(key)
@@ -572,7 +573,7 @@ def preview_action(data):
     return A.no_store(preview)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def confirm(data):
     access();data=A.payload(data,{"token","request_id"});token=A.text(data.get("token"));stored=frappe.cache.get_value("rehab-doctor-preview:"+token)
@@ -635,12 +636,12 @@ def confirm(data):
     return A.no_store(result)
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_receipt(request_id):
     access();return A.no_store(C.receipt(request_id))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_assessment(name):
     access()
     from rehab.assessment_api import _read_task,_public_task

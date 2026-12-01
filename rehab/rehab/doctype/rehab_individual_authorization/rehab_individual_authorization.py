@@ -1,0 +1,88 @@
+"""Individual authorizations for rehabilitation workflows, separate from Frappe roles."""
+import hashlib
+
+import frappe
+from frappe.model.document import Document
+
+from rehab.role_catalog import FUNCTIONS, WEBSITE_IDENTITIES
+
+GRANT = "Rehab Individual Authorization"
+
+
+def assigned_functions(user):
+    if not user or user in ("Guest", "Administrator") or not frappe.db.table_exists(GRANT):
+        return set()
+    identity = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
+    if not identity or not identity.enabled:
+        return set()
+    permitted = WEBSITE_IDENTITIES if identity.user_type == "Website User" else (
+        FUNCTIONS.keys() - WEBSITE_IDENTITIES if identity.user_type == "System User" else set()
+    )
+    active = permitted.intersection(frappe.get_all(GRANT, filters={"account": user, "enabled": 1}, pluck="function_key"))
+    if "Rehab Clinical Reviewer" in active and not physician(user):
+        active.remove("Rehab Clinical Reviewer")
+    return active
+
+
+def physician(user):
+    return bool(frappe.db.exists("Role", {"name": "Rehab Physician", "disabled": 0}) and
+                frappe.db.exists("Has Role", {"parenttype": "User", "parent": user, "role": "Rehab Physician"}))
+
+
+class RehabIndividualAuthorization(Document):
+    def autoname(self):
+        self.name = hashlib.sha256(f"{self.account}\0{self.function_key}".encode()).hexdigest()
+
+    def validate(self):
+        actor = frappe.session.user
+        if actor != "Administrator" and (
+            actor == self.account or "System Manager" not in frappe.get_roles(actor)
+        ):
+            frappe.throw("需要系统管理授权，且不得为本人办理专项授权。", frappe.PermissionError)
+        if self.account in ("Guest", "Administrator") or self.function_key not in FUNCTIONS:
+            frappe.throw("请选择有效的实名账号和专项功能。")
+        old = self.get_doc_before_save()
+        if old and (old.account, old.function_key) != (self.account, self.function_key):
+            frappe.throw("请撤销原授权，再为新的账号或功能建立授权。")
+        if not self.enabled:
+            return
+        # Serialize competing grants and account type changes against the same user.
+        rows = frappe.db.sql("select enabled, user_type from tabUser where name=%s for update", (self.account,), as_dict=True)
+        if not rows or not rows[0].enabled:
+            frappe.throw("该账号未启用。")
+        website = self.function_key in WEBSITE_IDENTITIES
+        if rows[0].user_type != ("Website User" if website else "System User"):
+            frappe.throw("账号类型与所选专项功能不匹配。")
+        if website:
+            others = frappe.db.sql(
+                "select name from `tabRehab Individual Authorization` where account=%s "
+                "and function_key!=%s for update", (self.account, self.function_key)
+            )
+            roles = set(frappe.get_all("Has Role", filters={"parent": self.account, "parenttype": "User"}, pluck="role"))
+            allowed = {"All", "Guest", self.function_key}
+            if self.function_key == "Rehab Patient Portal":
+                allowed.add("Patient")
+            if others or roles - allowed:
+                frappe.throw("患者门户和签到终端各自需要独立的专用账号。")
+            if self.function_key == "Rehab Checkin Terminal" and (
+                frappe.db.exists("Patient", {"user_id": self.account}) or
+                frappe.db.exists("Rehab Patient Access", {"portal_user": self.account})
+            ):
+                frappe.throw("患者账号不能用于签到终端。")
+            if self.function_key == "Rehab Patient Portal" and (
+                frappe.db.exists("Rehab Checkin Station", {"kiosk_user": self.account}) or
+                frappe.db.count("Patient", {"user_id": self.account}) > 1
+            ):
+                frappe.throw("请核对患者账号的唯一关联及终端登记。")
+        elif self.function_key == "Rehab Clinical Reviewer":
+            if not physician(self.account):
+                frappe.throw("临床复核须由具有开单医师岗位的账号办理。")
+
+    def on_update(self):
+        frappe.clear_cache(user=self.account)
+
+    def on_trash(self):
+        frappe.throw("请停用专项授权以保留授权和撤销记录。")
+
+    def before_rename(self, *args, **kwargs):
+        frappe.throw("专项授权记录不能更名。")

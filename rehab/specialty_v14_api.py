@@ -1,4 +1,5 @@
 """Staff entry points for V14. Each write is actor-bound and recoverable."""
+from rehab.function_access import business_whitelist
 import base64
 import json
 
@@ -20,7 +21,7 @@ ACTIONS = {**configuration.ACTIONS, **clinical.ACTIONS, **device.ACTIONS, **rese
            **reports.ACTIONS, **cga.ACTIONS, **vr.ACTIONS}
 
 
-@frappe.whitelist(allow_guest=True, methods=['GET'])
+@business_whitelist(allow_guest=True, methods=['GET'])
 def bootstrap():
     from rehab.operations_v13_api import bootstrap as previous
     value = previous()
@@ -30,7 +31,7 @@ def bootstrap():
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options(menu):
     store.access(menu)
     user, roles = store.staff()
@@ -50,7 +51,7 @@ def options(menu):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def points(task, kind='Body', search=''):
     from rehab.care_workbench_api import dictionary_points
     original, order, _, _ = clinical.source(dict(task=task), '01')
@@ -69,7 +70,7 @@ def points(task, kind='Body', search=''):
     return store.patient.serial(dict(entries=selected, sides=scope))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def tcm_history_record(task, name, scope='episode'):
     from rehab.care_workbench_api import get_history_record
     store.access('01')
@@ -128,7 +129,7 @@ def day_tasks(menu, filters):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def queue(menu, filters=None, page=1, page_size=20):
     store.access(menu)
     filters = obj(filters or {}, {'date', 'scope', 'search', 'company', 'department', 'patient', 'category', 'stage',
@@ -181,7 +182,7 @@ def queue(menu, filters=None, page=1, page_size=20):
     return store.patient.serial(dict(rows=rows[(page-1)*limit:page*limit], total=len(rows), page=page))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def task_detail(menu, task, doctype=clinical.TREATMENT, episode='', view=''):
     original, order, scope, config = clinical.source(dict(task=task, doctype=doctype, episode=episode), menu)
     native = {}
@@ -220,7 +221,7 @@ def task_detail(menu, task, doctype=clinical.TREATMENT, episode='', view=''):
     return store.patient.serial(result)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def detail(name):
     doc = store.read(name)
     criteria = {'parent_key': doc.name, 'kind': ['not in', sorted(store.INTERNAL_KINDS)]}
@@ -253,7 +254,7 @@ def detail(name):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def wave(name, sequence):
     doc = store.read(name)
     if doc.kind not in {'ClinicalSession', 'ResearchSession'}:
@@ -270,7 +271,7 @@ def wave(name, sequence):
     return parts[0] if parts and parts[0]['sequence'] == index else None
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def history(name):
     doc = store.read(name)
     if doc.kind == 'CGA' and store.nutrition_only():
@@ -290,7 +291,7 @@ def receipt_value(row):
                 current_status=doc.status)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     store.staff()
     request = checked(request_id, request)
@@ -298,7 +299,7 @@ def receipt(request):
     return receipt_value(frappe.get_doc(OPERATION, name)) if name else dict(found=False, request_id=request)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action, request, data):
     store.staff()
@@ -323,14 +324,14 @@ def command(action, request, data):
     return receipt_value(receipt_row)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def download(name):
     actor_lock()
     return reports.download(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def consent_proof(name):
     doc = store.read(name, 'Consent')
     if not store.patient.quietly(lambda: store.project_access(doc.project_key, 'reviewer')):
@@ -345,7 +346,7 @@ def consent_proof(name):
     return dict(pdf=data['pdf'], sha256=data['sha256'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def subject_identity(project, subject, purpose):
     actor_lock()

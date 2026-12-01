@@ -1,4 +1,5 @@
 """Outpatient screening scoped to an actual native encounter and explicit rule."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,nowdate
@@ -75,7 +76,7 @@ def result(case):
         can_review=reviewer() and case.status!='Assigned',
         can_assign=can_assign() and case.status=='Confirmed' and case.review_digest==current['source_digest'] and current['active'] and current['match']['state']=='Matched')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def screen_encounter(encounter,rule):
     access()
@@ -108,7 +109,7 @@ def screen_encounter(encounter,rule):
     frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=doc.recipient,after_commit=True)
     return result(case)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def inbox(company=None,mine=1,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -123,7 +124,7 @@ def inbox(company=None,mine=1,page=1):
         if source_authorized(doc):cases.append({k:doc.get(k) for k in FIELDS if k!='tasks_json'})
     return dict(cases=cases[(page-1)*20:page*20],page=page,has_more=len(cases)>page*20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_attention():
     access();base=dict(age_min=None,age_max=None,vitals=[])
     if not frappe.has_permission('Patient Encounter','read') or not allowed(base):
@@ -136,7 +137,7 @@ def get_my_attention():
         if source_authorized(doc):rows.append(dict(name=doc.name,creation=str(doc.creation)))
     return dict(available=True,count=len(rows),cases=rows[:12],has_more=len(rows)>12)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def events(name):
     case=read_case(name);rows=frappe.get_all(EVENT,filters={'screening_case':case.name},fields=['name','actor','action','reason','event_time','source_digest','source_vital','source_json'],order_by='creation asc,name asc',limit_page_length=1001)
     if len(rows)>1000:frappe.throw('筛查历史超过完整核验范围。')
@@ -153,10 +154,10 @@ def events(name):
         output.append(dict(actor=row.actor,action=row.action,reason=row.reason,event_time=str(row.event_time),source=source,source_digest=row.source_digest))
     return output
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_case(name):return result(read_case(name))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_case(name,expected_modified,source_digest,decision,reason):
     case=read_case(name,True);version(case,expected_modified)
@@ -167,7 +168,7 @@ def review_case(name,expected_modified,source_digest,decision,reason):
     case.status='Confirmed' if decision=='confirm' else 'Dismissed';case.reviewed_by=frappe.session.user;case.reviewed_at=now_datetime();case.review_note=checked(text,reason,'复核意见',2000);case.review_digest=source_digest
     save(case,'review');log(case,rule,decision,case.review_note,current);frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=case.recipient,after_commit=True);return result(case)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def assign(name,expected_modified,source_digest,assignments,stage,due_date,remarks,request_id):
     case=read_case(name,True);version(case,expected_modified)
@@ -207,7 +208,7 @@ def projection(company,department,offset,limit,at,rules,unavailable,encounters=N
         rows.append(row)
     return rows,len(names)==limit
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def radar(company,department=None,page=1):
     from rehab.screening_api import filters
     filters(company,department);page=checked(int,page)

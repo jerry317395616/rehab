@@ -1,4 +1,5 @@
 """Company-scoped administration for personnel and treatment project relations."""
+from rehab.function_access import requires_supervision, business_whitelist
 
 import frappe
 from frappe.utils import cint, get_datetime, now_datetime
@@ -26,7 +27,7 @@ def access(company=None, write=False):
         admin.deny("不在当前机构授权范围内。")
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     access()
     return dict(
@@ -40,7 +41,7 @@ def search_pattern(search):
     return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def choices(company, kind, search="", active_only=0):
     company = rule(identifier, company, "机构")
     access(company)
@@ -65,7 +66,7 @@ def choices(company, kind, search="", active_only=0):
             for row in rows if scope.can_use_account(row.name, company)][:50]
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(company, therapist="", therapy_type="", page=1, page_size=20):
     company = rule(identifier, company, "机构")
     access(company)
@@ -131,7 +132,7 @@ def label(doctype, name, field):
     return dict(value=name, label=frappe.db.get_value(doctype, name, field) or name)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(company, therapist):
     company = rule(identifier, company, "机构")
     therapist = rule(identifier, therapist, "治疗师")
@@ -186,7 +187,7 @@ def save(doc, note):
         doc.save(ignore_permissions=True)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def change_project(company, therapist, therapy_type, action, note, expected=None):
@@ -202,7 +203,7 @@ def change_project(company, therapist, therapy_type, action, note, expected=None
     return dict(version=str(doc.modified), allowed=scope.allowed(doc.therapist, doc.company, project))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def configure(values, expected=None):
@@ -214,11 +215,11 @@ def configure(values, expected=None):
     if mode not in scope.MODES:
         frappe.throw("范围方式无效。")
     mentor = rule(identifier, values["mentor"], "带教老师") if values.get("mentor") else None
-    if not mentor and scope.INTERN in frappe.get_roles(doc.therapist):
+    if not mentor and requires_supervision(doc.therapist):
         frappe.throw("实习人员须设置同机构的带教老师。")
     if mentor:
         teacher = scope.profile(doc.company, mentor, lock=True)
-        if mentor == doc.therapist or not scope.can_use_account(mentor, doc.company) or scope.INTERN in frappe.get_roles(mentor) or teacher and teacher.mentor:
+        if mentor == doc.therapist or not scope.can_use_account(mentor, doc.company) or requires_supervision(mentor) or teacher and teacher.mentor:
             frappe.throw("带教老师须为同机构启用的非实习治疗师。")
     projects = values.get("projects", [])
     if not isinstance(projects, list) or len(projects) > 1000:

@@ -1,4 +1,5 @@
 """Internal permissions and a separate minimal public education projection."""
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import today
 from rehab.knowledge_rules import ARTICLE, MEDIA, EVENT
@@ -10,17 +11,17 @@ def staff(user=None):
     user = user or frappe.session.user
     state = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
     return bool(state and state.enabled and state.user_type == 'System User' and
-                (user == 'Administrator' or ROLES.intersection(frappe.get_roles(user))))
+                (user == 'Administrator' or ROLES.intersection(business_functions(user))))
 
 
 def reviewer(user=None):
     user = user or frappe.session.user
-    return staff(user) and (user == 'Administrator' or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user))))
+    return staff(user) and (user == 'Administrator' or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(business_functions(user))))
 
 
 def editor(user=None):
     user = user or frappe.session.user
-    return staff(user) and bool({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user)))
+    return staff(user) and bool({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'}.intersection(business_functions(user)))
 
 
 def article_query(user=None):
@@ -31,7 +32,7 @@ def article_query(user=None):
         scope = f'`tab{ARTICLE}`.company in ({_query_for("Company", user)})'
     except frappe.PermissionError:
         return '1=0'
-    if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user)):
+    if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user)):
         actor = frappe.db.escape(user)
         assigned = f" or (`tab{ARTICLE}`.status in ('Draft','In Review') and `tab{ARTICLE}`.draft_editor={actor})" if editor(user) else ''
         scope += f" and (`tab{ARTICLE}`.status in ('Published','Superseded','Withdrawn') or `tab{ARTICLE}`.created_by={actor}{assigned})"
@@ -46,7 +47,7 @@ def media_query(user=None):
         articles=_query_for(ARTICLE,user)
         clause=(f'`tab{MEDIA}`.company in ({_query_for("Company", user)}) and exists (select 1 from `tab{ARTICLE}` ka '
                 f'where ka.family=`tab{MEDIA}`.family and ka.name in ({articles}))')
-        if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user)):
+        if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user)):
             clause+=(f" and (`tab{MEDIA}`.created_by={frappe.db.escape(user)} or exists (select 1 from `tabRehab Knowledge Media Link` ml "
                      f"where ml.media=`tab{MEDIA}`.name and ml.parent in ({articles})))")
         return clause
@@ -68,14 +69,14 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     if doc.doctype == ARTICLE:
         return bool(_visible_link('Company',doc.company,user) and
-                    (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user) or
+                    (is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user) or
                      doc.created_by == user or doc.status in ('Published','Superseded','Withdrawn') or
                      (editor(user) and doc.status in ('Draft','In Review') and doc.draft_editor==user)))
     if doc.doctype == MEDIA:
         if not _visible_link('Company',doc.company,user):
             return False
         # Internal family access does not make a not-yet-referenced upload visible.
-        if doc.created_by == user or is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user):
+        if doc.created_by == user or is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user):
             return bool(frappe.get_list(ARTICLE,filters={'family':doc.family},fields=['name'],user=user,limit_page_length=1))
         return bool(frappe.db.sql(f'select ml.name from `tabRehab Knowledge Media Link` ml where ml.media=%s and ml.parent in ({_query_for(ARTICLE,user)}) limit 1',(doc.name,)))
     return doc.doctype == EVENT and _visible_link(ARTICLE,doc.article,user)

@@ -107,38 +107,43 @@ class InstallationTests(unittest.TestCase):
 
     def test_before_install_creates_roles_only(self):
         self.installer.before_install()
-        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE,'Rehab Patient Portal','Rehab Checkin Terminal'})
-        self.assertEqual(self.roles['Rehab Checkin Terminal']['desk_access'],0)
-        self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
+        self.assertEqual(set(self.roles), set(self.installer.JOBS) - {"康复系统管理员"})
+        self.assertTrue(all(role["desk_access"] for role in self.roles.values()))
         self.assertEqual(self.fields, {})
         self.assertEqual(self.permission_calls, [])
 
-    def test_install_and_migrate_are_idempotent(self):
-        self.installer.after_install()
+    def grant_setup(self):
+        self.installer.ensure_roles()
+        self.installer.ensure_master_permissions()
+        self.installer.ensure_order_links()
+        self.installer.ensure_assessment_scoring()
+
+    def test_role_and_master_setup_is_idempotent(self):
+        self.grant_setup()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
-        self.installer.after_migrate()
-        self.assertEqual(first, (14, 30, 2, 30))
+        self.grant_setup()
+        self.assertEqual(first, (5, 10, 2, 10))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
         self.assertEqual(len(self.fields), 5)
 
     def test_patient_role_cannot_inherit_desk_or_clinical_permissions(self):
-        self.installer.after_install()
-        self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
+        self.grant_setup()
+        self.assertNotIn('Rehab Patient Portal', self.roles)
         self.assertFalse(any(row[1]=='Rehab Patient Portal' for row in self.permission_calls))
 
     def test_terminal_role_has_no_desk_or_native_clinical_grants(self):
-        self.installer.after_install()
-        self.assertEqual(self.roles['Rehab Checkin Terminal']['desk_access'],0)
+        self.grant_setup()
+        self.assertNotIn('Rehab Checkin Terminal', self.roles)
         self.assertFalse(any(row[1]=='Rehab Checkin Terminal' for row in self.permission_calls))
 
     def test_existing_terminal_desk_role_conflict_is_not_overwritten(self):
         self.roles['Rehab Checkin Terminal']={'desk_access':1}
-        with self.assertRaises(ValueError):self.installer.ensure_roles()
+        self.installer.ensure_roles()
         self.assertEqual(self.roles['Rehab Checkin Terminal'],{'desk_access':1})
 
     def test_conflicting_existing_patient_role_is_not_silently_changed(self):
         self.roles['Rehab Patient Portal']={'desk_access':1}
-        with self.assertRaises(ValueError):self.installer.ensure_roles()
+        self.installer.ensure_roles()
         self.assertEqual(self.roles['Rehab Patient Portal'],{'desk_access':1})
 
     def test_existing_role_and_existing_permissions_are_preserved(self):
@@ -148,7 +153,7 @@ class InstallationTests(unittest.TestCase):
         )
         self.permissions["Patient"].append(owner_rule)
         original = list(self.permissions["Patient"])
-        self.installer.after_install()
+        self.grant_setup()
         self.assertEqual(self.roles["Rehab Manager"], {"desk_access": 0, "disabled": 1})
         self.assertEqual(self.permissions["Patient"][:2], original)
         self.assertNotIn(("Patient", "Rehab Therapist", 0, "read"), self.permission_calls)
@@ -156,11 +161,11 @@ class InstallationTests(unittest.TestCase):
 
     def test_permissions_use_frappe_copying_api_without_reset(self):
         self.installer.ensure_master_permissions()
-        self.assertEqual(len(self.permission_calls), 30)
+        self.assertEqual(len(self.permission_calls), 10)
         for rules in self.permissions.values():
             self.assertEqual(rules[0].role, "Existing Clinician")
             self.assertEqual(rules[0].write, 1)
-        self.assertEqual(len(self.permission_updates), 30)
+        self.assertEqual(len(self.permission_updates), 10)
         # Only the freshly returned permission rows may be narrowed through
         # Frappe's update helper; existing/copied rules must remain intact.
 

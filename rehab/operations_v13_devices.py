@@ -1,4 +1,5 @@
 """Versioned equipment protocols and collection with isolation before clinical reference."""
+from rehab.function_access import business_whitelist
 from decimal import Decimal, InvalidOperation
 
 import frappe
@@ -256,7 +257,7 @@ def packet(session, raw):
     return dict(name=doc.name, status=doc.status, reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receive(device, collection, records, mode='live'):
     """Only the installed vendor verifier can attest the batch; browser input is never trusted."""
     S.require('Rehab Device Gateway')

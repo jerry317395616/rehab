@@ -1,1 +1,8 @@
-{"doctype":"Page","name":"rehab-resource-board","page_name":"rehab-resource-board","title":"分区资源大屏","module":"Rehab","standard":"Yes","system_page":0,"roles":[{"role":"Rehab Manager"},{"role":"Rehab Physician"},{"role":"Rehab Therapist"},{"role":"Rehab Nurse"},{"role":"Rehab Clinical Reviewer"},{"role":"Rehab Auditor"},{"role":"Rehab Operations Display"}]}
+{"doctype":"Page","name":"rehab-resource-board","page_name":"rehab-resource-board","title":"分区资源大屏","module":"Rehab","standard":"Yes","system_page":0,"roles":[
+ {
+  "role": "Rehab Physician"
+ },
+ {
+  "role": "Rehab Therapist"
+ }
+]}

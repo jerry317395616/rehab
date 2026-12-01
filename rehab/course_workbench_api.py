@@ -1,4 +1,5 @@
 """Source-scoped course queues and views; original clinical workflows own writes."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from collections import Counter
 import frappe
@@ -66,7 +67,7 @@ def projection(doc):
     for source in doc.nodes:
         node=node_definition(source);items=[r for r in evals if r.node_key==node['node_key']]
         state=node_state(doc.status,progress['completed'],node,items,complete_scope=complete)
-        own=node['assigned_to']==frappe.session.user and node['assigned_role'] in frappe.get_roles()
+        own=node['assigned_to']==frappe.session.user and node['assigned_role'] in business_functions()
         active=[r for r in items if r.status in ('Draft','Submitted')]
         state.update(node,assigned_to=node['assigned_to'],mine=own,has_draft=any(r.status=='Draft' for r in items),
             can_create=bool(state['ready'] and own and not active),evaluations=items,record=active[0].name if len(active)==1 else None)
@@ -95,9 +96,9 @@ def course_names(order):
     return rows
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
-    access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),can_plan=C._can_assign(),default_scope='visible' if C._can_assign() or 'Rehab Auditor' in frappe.get_roles() else 'mine')
+    access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),can_plan=C._can_assign(),default_scope='visible' if C._can_assign() or 'Rehab Auditor' in business_functions() else 'mine')
 
 
 def order_query(filters,search):
@@ -118,7 +119,7 @@ def order_query(filters,search):
     return rows
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(search='',scope='visible',view='all',company='',department='',page=1):
     access();page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000 or scope not in ('mine','visible') or view not in ('all','pending','review','active','closed','unplanned','unknown'):frappe.throw('疗程查询条件无效。')
@@ -148,7 +149,7 @@ def get_queue(search='',scope='visible',view='all',company='',department='',page
     return dict(orders=selected[(page-1)*20:page*20],counts=counts,matched=len(selected),total=len(rows),page=page,has_more=page*20<len(selected),timezone=get_system_timezone(),basis='统计完整授权查询范围中的医嘱疗程；待评估按已到达节点计算，不推断逾期。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workspace(rehab_order,care_course=None):
     access();order=order_source(rehab_order)
     names=course_names(order.name)
@@ -168,7 +169,7 @@ def get_workspace(rehab_order,care_course=None):
         timezone=get_system_timezone(),now=str(now_datetime()),vitals=[dict(key=k,label=v[0],unit=v[1]) for k,v in C.VITALS.items()])
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_plan_options(rehab_order):
     get_workspace(rehab_order)
     if not C._can_assign():S._deny('仅康复医生或管理者可设置疗程。')
@@ -189,7 +190,7 @@ def evaluation_source(name):
     return doc
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_evaluation(name):
     doc=evaluation_source(name);value=get_workspace(C._read(doc.care_course).rehab_order,doc.care_course)['value'];node=next(n for n in value['nodes'] if n['node_key']==doc.node_key)
     data=C._evaluation_result(doc);data['can_edit']=bool(data['can_edit'] and node['ready'] and node['mine']);data['can_cancel']=bool(doc.status=='Draft' and (doc.recorded_by==frappe.session.user or C._can_assign()))
@@ -197,7 +198,7 @@ def get_evaluation(name):
     return data
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_assessments(care_course,node_key,page=1):
     access();page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000:frappe.throw('量表页码无效。')
@@ -225,49 +226,49 @@ def assessment_binding(doc,assessment):
     if not source.assessed_at:frappe.throw('节点量表须明确记录实际评估时间。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def create_evaluation(care_course,node_key):
     course=course_source(care_course);get_workspace(course.rehab_order,course.name)
     result=C.create_evaluation(care_course,node_key);return get_evaluation(result['evaluation']['name'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def save_evaluation(name,expected_modified,observations,observed_at=None,clinical_summary='',adverse_event=None,adverse_notes='',assessment_task=None,submit=0):
     doc=evaluation_source(name);get_workspace(C._read(doc.care_course).rehab_order,doc.care_course);assessment_binding(doc,assessment_task)
     C.save_evaluation(name,expected_modified,observations,observed_at,clinical_summary,adverse_event,adverse_notes,assessment_task,submit)
     return get_evaluation(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def cancel_evaluation(name,expected_modified,reason):
     evaluation_source(name);C.cancel_evaluation(name,expected_modified,reason);return get_evaluation(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def create_course(rehab_order,nodes,clinical_reference='',continuation_reason='',request_id=None):
     get_workspace(rehab_order);result=C.create_course(rehab_order,nodes,clinical_reference,continuation_reason,request_id)
     return get_workspace(rehab_order,result['course']['name'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def save_course(name,expected_modified,nodes,clinical_reference='',continuation_reason=''):
     doc=course_source(name);get_workspace(doc.rehab_order,name);C.save_course(name,expected_modified,nodes,clinical_reference,continuation_reason)
     return get_workspace(doc.rehab_order,name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def activate_course(name,expected_modified,review_note):
     doc=course_source(name);get_workspace(doc.rehab_order,name);C.activate_course(name,expected_modified,review_note)
     return get_workspace(doc.rehab_order,name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def close_course(name,expected_modified,action,reason=''):
     doc=course_source(name);get_workspace(doc.rehab_order,name);C.close_course(name,expected_modified,action,reason)
     return get_workspace(doc.rehab_order,name)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_comparison(care_course):
     doc=course_source(care_course);value=get_workspace(doc.rehab_order,doc.name)['value'];points=[];previous=None
     for node in value['nodes']:
@@ -278,7 +279,7 @@ def get_comparison(care_course):
     return dict(points=points,basis='仅比较同一疗程已归档的原始记录；NRS 差值仅用于同方法且明确为同一部位的相邻节点，不自动判定疗效。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_events(care_course):
     course_source(care_course)
     fields={'care_course','action','actor','event_time','reason','evaluation'}
@@ -287,6 +288,6 @@ def get_events(care_course):
     return dict(events=rows)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_clock():
     access();return dict(now=str(now_datetime()),date=nowdate(),timezone=get_system_timezone())

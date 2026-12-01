@@ -17,8 +17,6 @@ def onboard(record, data, actor):
     department.check_permission('read')
     if frappe.db.exists('User', email):
         frappe.throw('此账号已存在，请核对原人员绑定，不得重复创建。')
-    if not frappe.db.exists('Role', 'Rehab Staff Account'):
-        frappe.throw('请先完成康复系统人员身份角色安装。')
     # Check hospital-owned codes without returning HR dossier contents to IT.
     if frappe.db.has_column('Employee', 'employee_number'):
         matches=frappe.get_all('Employee',filters={'company':company.name,'employee_number':code},pluck='name',limit_page_length=2)
@@ -62,8 +60,8 @@ def onboard(record, data, actor):
     from rehab.admin_commands import native_doc
     parts = data['full_name'].strip().split(' ', 1)
     user = native_doc('User', dict(email=email, first_name=parts[0],
-        last_name=parts[1] if len(parts) > 1 else '', enabled=1, user_type='System User',
-        send_welcome_email=0, roles=[dict(role='Rehab Staff Account')]))
+        last_name=parts[1] if len(parts) > 1 else '', enabled=1, user_type='Website User',
+        send_welcome_email=0))
     values = dict(first_name=parts[0], last_name=parts[1] if len(parts) > 1 else '',
         status='Active', user_id=user.name, department=department.name)
     if employee:
@@ -75,7 +73,7 @@ def onboard(record, data, actor):
         practitioner_version=str(practitioner.modified),
         hr_link_status='Linked' if employee else 'Pending Source',
         hr_source_version=str(employee.modified) if employee else None,
-        notice='账号与医务人员档案已关联；未授予临床角色、执业资质或签署权限。' +
+        notice='账号与医务人员档案已关联，请在人员管理中分配工作台岗位。' +
             ('已关联既有人事来源，未修改人事档案。' if employee else '尚未关联权威人事档案，请在身份关联中补全。') +
             '登录凭据由医院身份管理流程处理。')
     return result

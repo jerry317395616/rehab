@@ -1,0 +1,58 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Individual Authorization",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "account",
+  "function_key",
+  "enabled",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "account",
+   "label": "授权账号",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "set_only_once": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "function_key",
+   "label": "专项功能",
+   "fieldtype": "Select",
+   "options": "Rehab Audit Exporter\nRehab Auditor\nRehab Billing Compensation Reviewer\nRehab Business Approver\nRehab Checkin Terminal\nRehab Clinical Reviewer\nRehab Device Engineer\nRehab Device Gateway\nRehab Discipline Operator\nRehab Equipment Operator\nRehab Insurance Officer\nRehab Insurance Reviewer\nRehab Intern\nRehab Message Operations\nRehab Nurse\nRehab Nutritionist\nRehab Operations Analyst\nRehab Operations Display\nRehab Operations Engineer\nRehab Patient Portal\nRehab Performance Reviewer\nRehab Price Administrator\nRehab Price Clinical Reviewer\nRehab Price Reviewer\nRehab Reconciliation Supervisor\nRehab Refund Reviewer\nRehab Report Detail Exporter\nRehab Report Exporter\nRehab Report Operator\nRehab Report Printer\nRehab Research Custodian\nRehab Research Reviewer\nRehab Research Technician\nRehab Researcher\nRehab Security Responsible\nRehab Security Reviewer\nRehab Speech Therapist\nRehab Staff Account\nRehab Ward Nurse\nRehab Workbench Dispatcher\nRehab Workbench Summary",
+   "reqd": 1,
+   "set_only_once": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "已启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "授权或撤销原因",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

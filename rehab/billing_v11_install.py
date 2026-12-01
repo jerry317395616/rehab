@@ -1,7 +1,7 @@
 """Add app-private evidence and unassigned professional roles; retain hospital grants."""
 import frappe
 import json
-from rehab.billing_v11_policy import ALL,ROLES
+from rehab.billing_v11_policy import ROLES
 
 def source_profiles():
     master={'Company':{'name','default_currency'},'Medical Department':{'name'},'Item':{'name','disabled','is_sales_item'},'Therapy Type':{'name','item','disabled','is_billable'},'Currency':{'name'},'UOM':{'name'}}
@@ -34,6 +34,8 @@ def source_permissions():
     result=dict(added=[],preserved=[],missing=[],baseline_copies=[])
     before={r.name:dict(r) for r in frappe.get_all('Custom DocPerm',fields=['*'],limit_page_length=0)}
     for role,doctypes in source_profiles().items():
+        if role != "Rehab Billing Clerk":
+            continue
         for dt,fields in doctypes.items():
             if not frappe.db.exists('DocType',dt):result['missing'].append(dict(role=role,doctype=dt));continue
             existing=frappe.get_all('Custom DocPerm',filters={'parent':dt,'role':role},fields=['name','permlevel','read','select'],limit_page_length=0)
@@ -56,8 +58,6 @@ def source_permissions():
     frappe.clear_cache();return result
 
 def install():
-    for name in sorted(ALL):
-        if not frappe.db.exists('Role',name):frappe.get_doc(dict(doctype='Role',role_name=name,desk_access=1)).insert(ignore_permissions=True)
     source_permissions()
     record='Rehab Billing Workspace';event=record+' Event';op=record+' Operation'
     if not all(frappe.db.table_exists(dt) for dt in (record,event,op)):return

@@ -1,4 +1,5 @@
 """Desk console for drafting, comparing and atomically publishing scale revisions."""
+from rehab.function_access import business_whitelist, business_functions
 
 import json
 
@@ -152,7 +153,7 @@ def visible(row):
     if row.status == "Draft":
         return row.created_by == frappe.session.user or P.library_manager()
     private = row.status in PRIVATE or not row.template
-    return not private or P.library_manager() or frappe.session.user in (row.created_by, row.reviewer) or "Rehab Auditor" in frappe.get_roles()
+    return not private or P.library_manager() or frappe.session.user in (row.created_by, row.reviewer) or "Rehab Auditor" in business_functions()
 
 
 def revision(name, lock=False):
@@ -218,7 +219,7 @@ def score_bounds(items):
     return [sum(lows), sum(highs)] if lows and len(lows) == len(items) else None
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_catalog(keyword="", status="", current=1, page_size=20):
     own_access()
     keyword = plain(keyword or "", "量表名称", 120, True)
@@ -277,7 +278,7 @@ def get_catalog(keyword="", status="", current=1, page_size=20):
                            can_new=P.writer() and A.can(TEMPLATE, "create")))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_editor(template="", name="", copy_from=""):
     own_access()
     if not P.writer():
@@ -354,7 +355,7 @@ def native_values(base):
                 parameters=[dict(assessment_parameter=row["parameter"]) for row in base["parameters"]])
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def save_draft(data):
     own_access()
@@ -404,7 +405,7 @@ def save_draft(data):
     return get_version(doc.name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def submit_revision(data):
     data = A.payload(data, ("name", "modified"))
@@ -449,7 +450,7 @@ def check_advanced(content, revision_doc):
         A.fail("试算用例未通过：" + "、".join(failures[:10]))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_version(name):
     doc = revision(name)
     native = source(doc.template) if doc.template else None
@@ -470,14 +471,14 @@ def get_version(name):
                            versions=versions, events=events))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def get_history(template):
     own_access()
     native = source(plain(template, "量表", 140))
     return A.no_store(headers({"template": native.name}))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 def review_revision(data):
     data = A.payload(data, ("name", "modified", "decision", "reason", "clinical_confirmed", "rights_confirmed"))
@@ -547,7 +548,7 @@ def review_revision(data):
     return get_version(doc.name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview_scores(data):
     own_access()
     from rehab.assessment_advanced import normalize_context
@@ -591,7 +592,7 @@ def preview_scores(data):
     return A.no_store(result)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def withdraw(data):
     data = A.payload(data, ("name", "modified", "reason"))
     P.withdraw_profile(data["name"], data["modified"], data["reason"])

@@ -1,4 +1,5 @@
 """Reviewed applicability and episode funding; clinical hooks remain unconnected."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,today
@@ -50,15 +51,15 @@ def result(d):
         can_edit=is_manager() and d.status=='Draft',can_submit=is_manager() and d.status=='Draft',can_review=d.status=='Pending Review' and d.reviewer==frappe.session.user and frappe.session.user not in (d.created_by,d.last_edited_by) and review_user(),can_withdraw=is_manager() and d.status in ('Pending Review','Published','Verified'))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_scope(name):return result(read(SCOPE,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_case(name):return result(read(CASE,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_patients(company,search='',page_number=1):
     require_staff();company=checked(text,company,'机构');p=checked(page,page_number);native('Company',company)
     if not fields_allowed('Patient',{'name','patient_name'}):deny()
@@ -70,7 +71,7 @@ def search_patients(company,search='',page_number=1):
     return dict(patients=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_episode_source(company,patient,episode_type,episode):
     require_staff();company=checked(text,company,'机构');patient=checked(text,patient,'患者');episode_type=checked(text,episode_type,'原生就诊类型')
     native('Company',company);read_native('Patient',patient)
@@ -83,7 +84,7 @@ def get_episode_source(company,patient,episode_type,episode):
     return dict(name=d['name'],episode_type=episode_type,company=company,patient=patient,status=d['status'],started_on=str(start or '')[:10],insurance_policy=d['insurance_policy'],insurance_payor=d['insurance_payor'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_applicability(company,patient,episode_type,episode,service_on):
     require_staff();company=checked(text,company,'机构');patient=checked(text,patient,'患者');episode_type=checked(text,episode_type,'原生就诊类型');episode=checked(text,episode,'原生就诊记录')
     d,policy=resolve_case(company,patient,episode_type,episode,service_on)
@@ -92,7 +93,7 @@ def preview_applicability(company,patient,episode_type,episode,service_on):
         clinical_execution_authorized=False,insurance_rule_check_performed=False,scope_of_preview='Current hospital funding classification and applicable directory version only')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_scopes(company,page_number=1):
     require_staff();company=checked(text,company,'机构');p=checked(page,page_number);native('Company',company)
     if not own_fields(SCOPE,HEADERS[SCOPE]):deny()
@@ -100,7 +101,7 @@ def get_scopes(company,page_number=1):
     return dict(scopes=rows[:20],page=p,has_more=len(rows)>20,can_create=is_manager(),clinical_checks_active=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_cases(company,patient,page_number=1):
     require_staff();company=checked(text,company,'机构');patient=checked(text,patient,'患者');p=checked(page,page_number)
     native('Company',company);read_native('Patient',patient)
@@ -121,7 +122,7 @@ def get_cases(company,patient,page_number=1):
     return dict(cases=rows[:20],page=p,has_more=len(rows)>20,can_create=is_manager())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_sources(company,patient,kind,search='',page_number=1):
     require_staff();company=checked(text,company,'机构');patient=checked(text,patient,'患者');kind=checked(text,kind,'原生来源类型');p=checked(page,page_number)
     native('Company',company);read_native('Patient',patient)
@@ -153,12 +154,12 @@ def create(dt,content,request_id):
     log(d,'Applicability drafted','登记待独立核对的机构适用范围或本次资费分类；不启用治疗或收费。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_scope(content,request_id):return create(SCOPE,content,request_id)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_case(content,request_id):return create(CASE,content,request_id)
 
@@ -172,12 +173,12 @@ def update(dt,name,expected_modified,content):
     save(d);log(d,'Applicability draft updated','修改未提交的适用范围或资费分类草稿。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_scope(name,expected_modified,content):return update(SCOPE,name,expected_modified,content)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_case(name,expected_modified,content):return update(CASE,name,expected_modified,content)
 
@@ -191,12 +192,12 @@ def submit(dt,name,expected_modified,reviewer,confirmed):
     d.update(dict(status='Pending Review',reviewer=reviewer,submitted_at=now_datetime()));save(d);log(d,'Applicability review requested','申请指定岗位独立核对实际期间、原生保单合同或自费分类依据。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_scope(name,expected_modified,reviewer,confirmed=False):return submit(SCOPE,name,expected_modified,reviewer,confirmed)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_case(name,expected_modified,reviewer,confirmed=False):return submit(CASE,name,expected_modified,reviewer,confirmed)
 
@@ -217,12 +218,12 @@ def review(dt,name,expected_modified,decision,reason,confirmed):
     save(d);log(d,'Applicability review '+decision,reason);return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_scope(name,expected_modified,decision,reason,confirmed=False):return review(SCOPE,name,expected_modified,decision,reason,confirmed)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_case(name,expected_modified,decision,reason,confirmed=False):return review(CASE,name,expected_modified,decision,reason,confirmed)
 
@@ -235,12 +236,12 @@ def withdraw(dt,name,expected_modified,reason):
     d.status='Withdrawn';d.withdraw_reason=checked(text,reason,'实际停止依据',2000);save(d);log(d,'Applicability withdrawn',d.withdraw_reason);return dict(name=d.name,status=d.status,modified=d.modified)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_scope(name,expected_modified,reason):return withdraw(SCOPE,name,expected_modified,reason)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_case(name,expected_modified,reason):return withdraw(CASE,name,expected_modified,reason)
 
@@ -253,9 +254,9 @@ def history(dt,name,page_number):
     return dict(events=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_scope_history(name,page_number=1):return history(SCOPE,name,page_number)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_case_history(name,page_number=1):return history(CASE,name,page_number)

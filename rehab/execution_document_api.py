@@ -1,4 +1,5 @@
 """Read exact execution, document and local billing evidence independently."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from rehab.execution_rules import RUN
@@ -88,7 +89,7 @@ def document(case):
         can_open=True, confirmation_complete=bool(fresh and case.status == 'Collected'))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_state(name):
     task, order, run = _read(name)
     if not run or run.status != 'Ended':
@@ -145,7 +146,7 @@ def plan_options(task):
     return scoped_reference('Therapy Plan', names)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def register_native(name,expected_modified,therapy_plan=None,confirmed=False,expected_execution_modified=None):
     """Record the original therapist's confirmed actual run as a native session."""

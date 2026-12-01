@@ -1,4 +1,5 @@
 """Treatment task workspace; controlled scheduling APIs retain every write gate."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from frappe.utils import get_datetime, now_datetime, nowdate, get_system_timezone
 from rehab import patient_center_api as pc, scheduling_api as scheduling
@@ -71,13 +72,13 @@ def linked_episodes(order, patient, encounter):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key='',episode='',care_setting='',page=1,page_size=20):
     access();day=board.day_value(date or nowdate());page=pc._page(page)
     if str(page_size) not in ('20','50','100'):frappe.throw('请选择有效的每页任务数。')
     page_size=int(page_size)
     if tab not in TABS or care_setting not in ('','Bedside'):frappe.throw('治疗任务视图无效。')
-    roles=set(frappe.get_roles());scope=scope or ('mine' if 'Rehab Therapist' in roles else 'visible')
+    roles=set(business_functions());scope=scope or ('mine' if 'Rehab Therapist' in roles else 'visible')
     if scope not in ('mine','visible'):frappe.throw('任务责任范围无效。')
     patient=text(patient,'患者');encounter_key=text(encounter_key,'就诊',145);episode=text(episode,'疗程')
     therapy_type=text(therapy_type,'治疗项目')
@@ -130,7 +131,7 @@ def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key
         note='任务领取与实际开始分别记录；接单不代表已经治疗。任务状态不自动证明签署、归档或费用完成。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_task(name,patient='',encounter_key='',episode='',bedside=0):
     access();doc=scheduling._read(name);order=care_order(doc)
     if patient and doc.patient!=patient:frappe.throw('任务与所选患者不一致。',frappe.PermissionError)
@@ -155,7 +156,7 @@ def get_task(name,patient='',encounter_key='',episode='',bedside=0):
     # Receipt is an existing, locked scheduling action. Display the exact
     # preflight error but do not persist a claim or infer that treatment began.
     qualification=dict(available=False,passed=False,reason='当前岗位仅可查看任务。')
-    if doc.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles():
+    if doc.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions():
         messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
             if not order:frappe.throw('医嘱来源不可完整读取。')
@@ -170,7 +171,7 @@ def get_task(name,patient='',encounter_key='',episode='',bedside=0):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def claim(name,expected_modified,note='',patient='',encounter_key='',episode=''):
     access();note=text(note,'领取交接说明',2000)
@@ -180,7 +181,7 @@ def claim(name,expected_modified,note='',patient='',encounter_key='',episode='')
     return dict(task=result['task'],billing_created=False,treatment_started=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def bedside_entry(patient,encounter_key,date=None,episode='',task=''):
     access()
     from rehab.patient_episode_rules import context

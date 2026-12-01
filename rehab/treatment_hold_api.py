@@ -1,4 +1,5 @@
 """Scoped, auditable treatment holds; a hold does not change the signed order."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from datetime import timedelta
 from frappe.utils import get_datetime, getdate, now_datetime, nowdate, sanitize_html
@@ -20,11 +21,11 @@ PUBLIC = ('name', 'patient', 'company', 'encounter_key', 'rehab_order', 'treatme
 
 
 def clinical_manager():
-    return is_manager() or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles()))
+    return is_manager() or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(business_functions()))
 
 
 def can_stop():
-    return is_manager() or 'Rehab Physician' in frappe.get_roles()
+    return is_manager() or 'Rehab Physician' in business_functions()
 
 
 def _deny():
@@ -71,7 +72,7 @@ def _can_show(doc):
         from rehab.scheduling_api import task_permission
         task = frappe.get_doc('Rehab Treatment Task', doc.treatment_task)
         return task_permission(task, 'read')
-    if 'Rehab Therapist' in frappe.get_roles():
+    if 'Rehab Therapist' in business_functions():
         from rehab.scheduling_api import _read
         filters = {'patient': doc.patient, 'company': doc.company, 'assigned_to': frappe.session.user,
                    'status': ['in', ['Scheduled', 'Accepted']]}
@@ -192,7 +193,7 @@ def assert_interval(order, therapist, task, starts_at, ends_at):
         frappe.throw('实际治疗时间与暂停或停止执行期间重叠，请核对并按中断治疗流程记录。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_holds(patient, encounter_key):
     person, visit = _visit(patient, encounter_key)
     names = frappe.get_all(HOLD, filters={'patient': person.name, 'company': visit['company'],
@@ -204,10 +205,10 @@ def list_holds(patient, encounter_key):
         doc = frappe.get_doc(HOLD, name)
         if _can_show(doc):
             rows.append(_public(doc))
-    return dict(rows=rows, can_manage=clinical_manager(), can_stop=can_stop(), can_pause_task='Rehab Therapist' in frappe.get_roles())
+    return dict(rows=rows, can_manage=clinical_manager(), can_stop=can_stop(), can_pause_task='Rehab Therapist' in business_functions())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def candidates(patient, encounter_key):
     person, visit = _visit(patient, encounter_key)
     required = {'patient', 'company', 'care_setting', 'inpatient_record', 'patient_encounter', 'therapy_type', 'status'}
@@ -228,7 +229,7 @@ def candidates(patient, encounter_key):
     return dict(orders=orders, tasks=tasks, can_manage=clinical_manager(), can_stop=can_stop())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, treatment_task=None,
@@ -282,12 +283,12 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         frappe.throw('只能暂停未关闭的治疗任务。')
     if therapist:
         therapist = checked(identifier, therapist, '治疗师')
-        if 'Rehab Therapist' not in frappe.get_roles(therapist):
+        if 'Rehab Therapist' not in business_functions(therapist):
             frappe.throw('限定人员须具有康复治疗师角色。')
     if task and therapist and task.assigned_to != therapist:
         frappe.throw('限定治疗师须与所选任务当前执行人一致。')
     if not clinical_manager():
-        if not task or task.assigned_to != frappe.session.user or 'Rehab Therapist' not in frappe.get_roles():
+        if not task or task.assigned_to != frappe.session.user or 'Rehab Therapist' not in business_functions():
             _deny()
         therapist = frappe.session.user
     key = request_key('treatment_hold_create', request_id)
@@ -311,7 +312,7 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
     return dict(hold=_public(doc), reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def resume_hold(name, expected_modified, note):

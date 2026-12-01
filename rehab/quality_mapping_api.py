@@ -1,4 +1,5 @@
 """Independent review of explicit operand mappings; no automatic clinical inference."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -53,14 +54,14 @@ def _current_sources(doc,lock=False):
     checked(validate_mapping,mapping,doc.company,doc.catalog,definition,data['definition'])
     return reference,data,catalog,definition,mapping
 
-@frappe.whitelist()
+@business_whitelist()
 def list_mappings(company,catalog=None):
     check_company(company);require(MAPPING,FIELDS-{'mapping_json','request_key','request_digest'})
     filters={'company':company}
     if catalog:filters['catalog']=checked(text,catalog,'指标版本',140)
     return frappe.get_list(MAPPING,filters=filters,fields=['name','company','catalog','reference_dataset','status','mapping_digest','created_by','reviewed_by','reviewed_at','modified'],order_by='creation desc,name desc',limit_page_length=200)
 
-@frappe.whitelist()
+@business_whitelist()
 def draft_options(reference_dataset,catalog):
     if not writer() or not sources_readable(frappe.session.user):frappe.throw('无权读取完整映射来源。',frappe.PermissionError)
     reference,data=require_ready(reference_dataset)
@@ -70,7 +71,7 @@ def draft_options(reference_dataset,catalog):
                 target_variables=definition['variables'],source_variables=data['definition']['variables'],
                 source_definition_digest=digest(data['definition']),reference_dataset=reference.name)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_mapping(name):
     doc=read(name);require(EVENT,EVENT_FIELDS)
     return dict(mapping={k:doc.get(k) for k in ('name','company','catalog','reference_dataset','status','mapping_digest','created_by','reviewed_by','reviewed_at','review_note','modified')},
@@ -78,7 +79,7 @@ def get_mapping(name):
         can_review=bool(doc.status=='Pending Review' and writer() and reviewer() and doc.created_by!=frappe.session.user),
         can_withdraw=bool(doc.status=='Approved' and writer() and (is_manager() or doc.reviewed_by==frappe.session.user)))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_mapping(company,catalog,reference_dataset,mapping,request_id):
     check_company(company,True);require(MAPPING,FIELDS);require(EVENT,EVENT_FIELDS)
@@ -97,7 +98,7 @@ def create_mapping(company,catalog,reference_dataset,mapping,request_id):
         created_by=frappe.session.user,request_key=key,request_digest=payload)))
     event(doc,'Created','提交逐项口径映射，须由独立临床人员审核。');return get_mapping(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_mapping(name,expected_modified,action,reason,source_confirmed=False,meaning_confirmed=False,period_confirmed=False):
     if action not in ('approve','reject','withdraw'):frappe.throw('映射操作无效。')

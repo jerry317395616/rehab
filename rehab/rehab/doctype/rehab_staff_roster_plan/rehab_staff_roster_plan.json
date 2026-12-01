@@ -89,7 +89,7 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
+   "role": "康复科负责人",
    "read": 1,
    "select": 1,
    "create": 1,

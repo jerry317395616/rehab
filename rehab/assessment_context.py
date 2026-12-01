@@ -1,4 +1,5 @@
 """Explicit episode links and actual assessment time; historical records stay unbound."""
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
 
@@ -11,7 +12,7 @@ def assigned_projection(doc, user):
     """Only the currently assigned therapist or nurse can use task context."""
     role = doc.get('assigned_role')
     return bool(doc.get('assigned_to') == user and role in ('Rehab Therapist', 'Rehab Nurse')
-                and role in frappe.get_roles(user))
+                and role in business_functions(user))
 
 
 def episode_access(doc, user=None):
@@ -49,7 +50,7 @@ def episode_query(user):
     if not fields_allowed('Rehab Assessment Task', {'inpatient_record','patient_encounter','care_setting'}, user):
         return f"({ip}='' and {pe}='')"
     parts=[]
-    projected_roles = sorted(set(frappe.get_roles(user)).intersection(('Rehab Therapist', 'Rehab Nurse')))
+    projected_roles = sorted(set(business_functions(user)).intersection(('Rehab Therapist', 'Rehab Nurse')))
     projection = '1=0'
     if projected_roles:
         roles = ','.join(frappe.db.escape(role) for role in projected_roles)
@@ -80,7 +81,7 @@ def validate_binding(patient, company, care_setting, inpatient_record=None, pati
         required = INPATIENT_FIELDS if dt == 'Inpatient Record' else ENCOUNTER_FIELDS
         native = _visible_link(dt, value, user) and fields_allowed(dt, required, user)
         projected = bool(user and assigned_role in ('Rehab Therapist', 'Rehab Nurse')
-                         and assigned_role in frappe.get_roles(user)
+                         and assigned_role in business_functions(user)
                          and fields_allowed('Rehab Assessment Task', {'inpatient_record','patient_encounter','care_setting'}, user))
         if not native and not projected:
             frappe.throw('您或指定执行人没有关联就诊的读取权限。', frappe.PermissionError)

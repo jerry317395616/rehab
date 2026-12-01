@@ -1,4 +1,5 @@
 """Personal pending handoffs. Request/rejection never silently move responsibility."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from contextlib import contextmanager
 import frappe
@@ -25,14 +26,14 @@ def checked(fn,*args,**kwargs):
     except (ValueError,TypeError) as error:frappe.throw(str(error))
 def text(value,label,maximum=4000):return checked(required_text,value,label,maximum)
 def person(user):return frappe.db.get_value('User',user,'full_name') or '未维护姓名'
-def can_initiate(task):return bool(scheduling._planner() or task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
-def can_withdraw(r,task):return bool((frappe.session.user==r.actor and {'Rehab Physician','Rehab Therapist'}.intersection(frappe.get_roles())) or scheduling._planner() and scheduling.task_permission(task,'read'))
+def can_initiate(task):return bool(scheduling._planner() or task.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions())
+def can_withdraw(r,task):return bool((frappe.session.user==r.actor and {'Rehab Physician','Rehab Therapist'}.intersection(business_functions())) or scheduling._planner() and scheduling.task_permission(task,'read'))
 def receiver_ok(task,user):
-    return bool(staff(user) and 'Rehab Therapist' in frappe.get_roles(user) and
+    return bool(staff(user) and 'Rehab Therapist' in business_functions(user) and
         all(_visible_link(dt,task.get(key),user) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and
         fields_allowed(scheduling.TASK,READ_TASK,user) and fields_allowed('Rehab Order',READ_ORDER,user))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(name):
     task=scheduling._read(name)
     if not basic(task) or not can_initiate(task):deny()
@@ -77,7 +78,7 @@ def read(name,lock=False):
     task=read_task(r.source_task,current=lock)
     if (task.patient,task.company,task.rehab_order)!=(r.patient,r.company,r.rehab_order) or not basic(task):deny()
     from rehab.handoff_routing import lead_scope
-    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()) and scheduling.task_permission(task,'read') or lead_scope(s,frappe.session.user)):deny()
+    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or (scheduling._planner() or 'Rehab Auditor' in business_functions()) and scheduling.task_permission(task,'read') or lead_scope(s,frappe.session.user)):deny()
     for original in s['tasks']:
         current=read_task(original['name'],current=lock)
         if (current.patient,current.company,current.rehab_order)!=(r.patient,r.company,original['rehab_order']) or not basic(current):deny()
@@ -167,7 +168,7 @@ def pending_conflicts(order,names):
 def preview_result(task,docs,order,value):
     return dict(preview_token=digest(value),source=dict(task=task.name,patient=task.patient,patient_name=task.patient_name,company=task.company,rehab_order=order.name,therapy_type=task.therapy_type,from_therapist=task.assigned_to,from_name=person(task.assigned_to),receiver=value['receiver'],receiver_name=person(value['receiver']),episode=value['episode']['name'],encounter=value['encounter']),
         tasks=[dict(name=d.name,rehab_order=d.rehab_order,starts_at=str(d.starts_at),ends_at=str(d.ends_at),status=d.status,room=d.room) for d in docs],scope_kind=value.get('scope_kind','order'),order_count=len(source_orders(value)),mode=value['mode'],effective_from=value['effective_from'],effective_to=value['effective_to'],timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def preview(name,expected_modified,assigned_to,episode,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='order'):
@@ -175,7 +176,7 @@ def preview(name,expected_modified,assigned_to,episode,mode='single',therapy_tea
     pending_conflicts(order,[d.name for d in docs])
     return preview_result(task,docs,order,value)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def preview_scope(name,expected_modified,assigned_to,episode,mode='remaining',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='episode-project'):
@@ -188,7 +189,7 @@ def preview_scope(name,expected_modified,assigned_to,episode,mode='remaining',th
     response=preview_result(task,docs,order,value)
     response.update(diagnostics=results,can_request=results['ready'],preview_token=digest(value) if results['ready'] else None)
     return response
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @receipt_write
 def request(name,expected_modified,assigned_to,episode,preview_token,reason,handoff,request_id,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='order'):
@@ -257,7 +258,7 @@ def previous_decision(r,key,payload):
         if d.actor==frappe.session.user and d.request_key==key and d.request_digest==digest(payload):return receipt(r,d,True)
         frappe.throw('该转派已有处理结果，请查询原责任记录。')
     return None
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @receipt_write
 def accept(name,expected_digest,acknowledged,request_id):
@@ -283,12 +284,12 @@ def accept(name,expected_digest,acknowledged,request_id):
                 append(current,'Set',s['effective_from'],s.get('assignment_tokens',{r.rehab_order:s['assignment_token']})[current.name],'交接 '+r.name+' 接收人本人确认：'+r.reason,r.receiver,r.team_mode,r.therapy_team or None,source_task)
         d=persisted(frappe.get_doc(dict(doctype=DECISION,transfer_request=r.name,actor=frappe.session.user,decision='Accepted',reason='本人已逐项阅读原交接内容，重新核对任务范围与接收条件。',source_digest=r.source_digest,result_json=canonical(dict(tasks=[d.name for d in docs],assignment_changed=r.mode=='permanent')),request_key=key,request_digest=digest(payload))),DECISION)
     notify(r);return receipt(r,d)
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @receipt_write
 def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=None):
     r,s,_=read(name);frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
-    if frappe.session.user!=r.receiver or 'Rehab Therapist' not in frappe.get_roles():deny()
+    if frappe.session.user!=r.receiver or 'Rehab Therapist' not in business_functions():deny()
     category=text(reason_category,'拒绝原因类别',140);reason=text(reason,'拒绝原因及冲突说明',2000)
     when=str(get_datetime(suggested_at)) if suggested_at else None
     if r.source_digest!=expected_digest:frappe.throw('交接版本不一致，请重新读取。')
@@ -298,7 +299,7 @@ def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=N
     if when and get_datetime(when)<=now_datetime():frappe.throw('建议可用时间须晚于当前院内时间。')
     d=persisted(frappe.get_doc(dict(doctype=DECISION,transfer_request=r.name,actor=frappe.session.user,decision='Rejected',reason_category=category,reason=reason,suggested_at=when,source_digest=r.source_digest,result_json=canonical(dict(tasks_changed=False)),request_key=key,request_digest=digest(payload))),DECISION)
     notify(r);return receipt(r,d)
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @receipt_write
 def withdraw(name,expected_digest,reason,request_id):
@@ -313,7 +314,7 @@ def withdraw(name,expected_digest,reason,request_id):
 def notify(r):
     from rehab.handoff_routing import capture
     capture(r,decision(r))
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_state(name):
     r,s,task=read(name)
     orders=ranges.current_orders(s)
@@ -334,7 +335,7 @@ def get_state(name):
     from rehab.handoff_routing import summary,lead_scope
     return dict(request=value,status=d.decision if d else 'Pending',notifications=summary(r,s),viewer_is_lead=lead_scope(s,frappe.session.user),decision=dict(**{k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')},actor_name=person(d.actor)) if d else None,tasks=[dict(name=t['name'],rehab_order=t['rehab_order'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,can_view_task=scheduling.task_permission(task,'read'),
         can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and can_withdraw(r,task)),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_queue(patient=None,status='Pending',page=1):
     if not staff():deny()
     if status not in ('Pending','Accepted','Rejected','Withdrawn','all'):frappe.throw('转派查询状态无效。')
@@ -345,7 +346,7 @@ def get_queue(patient=None,status='Pending',page=1):
     # No generic permissions exist on private tables; every row is reauthorized.
     from rehab.handoff_routing import candidate_sql,routing_day
     actor=frappe.session.user;where=''
-    if not (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s or '+candidate_sql()+')'
+    if not (scheduling._planner() or 'Rehab Auditor' in business_functions()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s or '+candidate_sql()+')'
     if patient:where+=' and r.patient=%(patient)s'
     if status!='all':where+=(' and d.name is null' if status=='Pending' else ' and d.decision=%(status)s')
     names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status,asof=routing_day()),as_dict=True)
@@ -360,12 +361,12 @@ def get_queue(patient=None,status='Pending',page=1):
     from rehab.permissions import is_manager
     return dict(rows=rows[start:start+20],total=total,page=page,has_more=total>start+20,can_manage_routing=is_manager(),external_notifications_sent=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_notice_history(name,page=1):
     r,s,_=read(name)
     from rehab.handoff_routing import summary
     return summary(r,s,page)
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def preview_accept(name,expected_digest,request_id,confirmed=False):
@@ -402,7 +403,7 @@ def read_insurance_receipt(d,value,recompute):
         except frappe.ValidationError:pass
     return d,value,current if recompute else None
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def recover_request(request_id):
     if not staff():deny()
     key=request_key('transfer-request',request_id)
@@ -411,7 +412,7 @@ def recover_request(request_id):
     r,s,_=read(name)
     return dict(found=True,**receipt(r,decision(r),True))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def recover_decision(name,action,request_id):
     if action not in ('accept','reject','withdraw'):frappe.throw('处理操作无效。')
     r,s,_=read(name)

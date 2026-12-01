@@ -1,4 +1,5 @@
 """Controlled treatment planning. Planning never supplies clinical authorization."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import re
 from datetime import datetime, timedelta
@@ -30,13 +31,13 @@ def _deny(message="您没有该治疗排程的操作权限。"):
 
 def _access():
     from rehab.therapy_resources import native_right
-    if frappe.session.user == "Guest" or not (is_manager() or ROLES.intersection(frappe.get_roles()) or native_right("read")):
+    if frappe.session.user == "Guest" or not (is_manager() or ROLES.intersection(business_functions()) or native_right("read")):
         _deny()
 
 
 def _planner():
     from rehab.therapy_resources import native_right
-    return is_manager() or "Rehab Physician" in frappe.get_roles() or native_right("create")
+    return is_manager() or "Rehab Physician" in business_functions() or native_right("create")
 
 
 def _rule(fn, *args, **kwargs):
@@ -49,19 +50,19 @@ def _rule(fn, *args, **kwargs):
 def task_query(user=None):
     user = user or frappe.session.user
     from rehab.therapy_resources import native_right
-    if user == "Guest" or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user)) or native_right("read", user)):
+    if user == "Guest" or not (is_manager(user) or ROLES.intersection(business_functions(user)) or native_right("read", user)):
         return "1=0"
     try:
         result = [f"`tab{TASK}`.patient in ({_query_for('Patient', user)})",
                   f"`tab{TASK}`.company in ({_query_for('Company', user)})"]
     except frappe.PermissionError:
         return "1=0"
-    if not is_manager(user) and not native_right("create",user) and "Rehab Auditor" not in frappe.get_roles(user):
+    if not is_manager(user) and not native_right("create",user) and "Rehab Auditor" not in business_functions(user):
         actor = frappe.db.escape(user)
         from rehab.therapy_resources import installed, STAFF
         collaboration=(f" or exists(select 1 from `tab{STAFF}` sc where sc.parent=`tab{TASK}`.name and sc.parenttype='Rehab Treatment Task' and sc.therapist={actor})" if installed() else "")
         delegated = (f" or exists (select 1 from `tabRehab Nursing Task` nt where nt.treatment_task=`tab{TASK}`.name and nt.assigned_to={actor})"
-                     if "Rehab Nurse" in frappe.get_roles(user) else "")
+                     if "Rehab Nurse" in business_functions(user) else "")
         from rehab.ward_nursing_scope import condition as ward_condition
         ward=ward_condition(f'`tab{TASK}`',user)
         if ward:delegated+=' or '+ward
@@ -69,7 +70,7 @@ def task_query(user=None):
         scope=reading(user)
         pending=' or `tab'+TASK+'`.name in ('+','.join(frappe.db.escape(n) for n in scope['tasks'])+')' if scope and scope['tasks'] else ''
         from rehab.team_lead_scope import condition
-        team_lead=f" or {condition(f'`tab{TASK}`',user)}" if 'Rehab Therapist' in frappe.get_roles(user) else ''
+        team_lead=f" or {condition(f'`tab{TASK}`',user)}" if 'Rehab Therapist' in business_functions(user) else ''
         result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending}{team_lead}{collaboration})")
     return " and ".join(result)
 
@@ -80,23 +81,23 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if action not in ("read", "select", "report", "print") or user == "Guest":
         return False
     from rehab.therapy_resources import native_right
-    if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user)) or native_right("read",user)):
+    if not (is_manager(user) or ROLES.intersection(business_functions(user)) or native_right("read",user)):
         return False
     if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
         return False
     from rehab.transfer_rules import reading
     scope=reading(user)
     pending=bool(scope and (doc.patient,doc.company)==(scope['patient'],scope['company']) and doc.rehab_order in scope['orders'] and doc.name in scope['tasks'])
-    if pending or is_manager(user) or native_right("create",user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by):
+    if pending or is_manager(user) or native_right("create",user) or "Rehab Auditor" in business_functions(user) or user in (doc.assigned_to, doc.scheduled_by):
         return True
     if frappe.db.exists("Rehab Task Collaborator", {"parent":doc.name,"parenttype":TASK,"therapist":user}):
         return True
-    if "Rehab Nurse" in frappe.get_roles(user) and frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}):
+    if "Rehab Nurse" in business_functions(user) and frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}):
         return True
     from rehab.ward_nursing_scope import allows as ward_allows
     if ward_allows(doc.company,doc.department,user):return True
     from rehab.team_lead_scope import allows_task
-    return action in ("read", "select") and "Rehab Therapist" in frappe.get_roles(user) and allows_task(doc,user)
+    return action in ("read", "select") and "Rehab Therapist" in business_functions(user) and allows_task(doc,user)
 
 
 def event_query(user=None):
@@ -190,7 +191,7 @@ def _therapist(user, order):
     if not isinstance(user, str) or not user or len(user) > 140:
         frappe.throw("治疗师账号无效。")
     value = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
-    if not value or not value.enabled or value.user_type != "System User" or "Rehab Therapist" not in frappe.get_roles(user):
+    if not value or not value.enabled or value.user_type != "System User" or "Rehab Therapist" not in business_functions(user):
         frappe.throw("执行人须为已启用且具有康复治疗师角色的系统账号。")
     _check_links(order.patient, order.company, user)
     if not _visible_link('Medical Department',order.clinical_department,user):
@@ -311,7 +312,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     return start, end
 
 
-@frappe.whitelist()
+@business_whitelist()
 @planning_read
 def get_board(date=None, patient=None, status=None, group_by="assigned_to", page=1, company=None, department=None, area=None):
     _access()
@@ -369,11 +370,11 @@ def get_board(date=None, patient=None, status=None, group_by="assigned_to", page
             "progress":workload(overall), "page": page, "has_more": page * 30 < total, "can_plan": _planner(), "can_manage_resources": is_manager()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task(name):
     doc = _read(name)
     linked = bool(doc.get('native_appointment'))
-    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
+    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in business_functions()
     active = doc.status in ACTIVE
     pending_signature = frappe.db.get_value("Rehab Order", doc.rehab_order, "status") == "Awaiting Signature"
     return {"task": _public(doc), "pending_signature": pending_signature, "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
@@ -384,7 +385,7 @@ def get_task(name):
         "can_cancel": active and _planner(), "can_transfer": active and not linked and (own or _planner())}}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_planning_options(rehab_order):
     _access()
     order = _order(rehab_order, planning=True)
@@ -393,7 +394,7 @@ def get_planning_options(rehab_order):
     from rehab.staff_project_scope import allowed
     users = []
     for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
-        if ("Rehab Therapist" in frappe.get_roles(row.name)
+        if ("Rehab Therapist" in business_functions(row.name)
                 and _visible_link("Patient", order.patient, row.name) and _visible_link("Company", order.company, row.name)
                 and allowed(row.name, order.company, order.therapy_type)):
             users.append(row)
@@ -432,7 +433,7 @@ def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipm
     return value
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None,collaborators=None,equipment_list=None,booking_mode="Advance", require_assignment=False):
@@ -490,7 +491,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
     return {"task": _save(doc, "schedule"), "reused": False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def suggest_slots(rehab_order, assigned_to, starts_at, ends_at, duration, room, equipment=None, therapy_team=None):
     _access()
     if not _planner():
@@ -540,7 +541,7 @@ def _locked_task(name, expected_modified):
     return doc, order
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def change_task(name, action, expected_modified, reason="", therapy_session=None):
@@ -566,7 +567,7 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     if action in ('not_completed','cancel'):
         from rehab.prescription_policy import assert_unrecorded
         assert_unrecorded(doc)
-    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
+    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in business_functions()
     target = _rule(transition, doc.status, action, assignee=own, manager=_planner())
     reason = _rule(validate_note, reason or "", "操作原因", required=action in ("not_completed", "cancel"), maximum=2000)
     before = _snapshot(doc)
@@ -636,7 +637,7 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     return doc,before,reason
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0, therapy_team=None, collaborators=None, equipment_list=None, booking_mode=None):
@@ -675,7 +676,7 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     return {"task":saved}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None,episode=None,preview_token=None,handoff=None,request_id=None,effective_from=None,effective_to=None):
@@ -738,14 +739,14 @@ def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reaso
     return prepared,reason
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_transfer_options(name):
     doc = _read(name)
     if not (_planner() or doc.assigned_to == frappe.session.user) or doc.status not in ACTIVE:
         _deny()
     people = []
     for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
-        if (row.name != doc.assigned_to and "Rehab Therapist" in frappe.get_roles(row.name)
+        if (row.name != doc.assigned_to and "Rehab Therapist" in business_functions(row.name)
             and _visible_link("Patient", doc.patient, row.name) and _visible_link("Company", doc.company, row.name)):
             people.append(row)
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":doc.company,"department":doc.department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501) if _planner() else []

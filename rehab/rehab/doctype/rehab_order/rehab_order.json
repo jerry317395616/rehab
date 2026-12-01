@@ -324,29 +324,12 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1,
-   "create": 1,
-   "write": 1
-  },
-  {
    "role": "Rehab Physician",
    "read": 1,
    "select": 1,
    "report": 1,
    "print": 1,
    "create": 1,
-   "write": 1
-  },
-  {
-   "role": "Rehab Clinical Reviewer",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1,
    "write": 1
   },
   {
@@ -357,18 +340,14 @@
    "print": 1
   },
   {
-   "role": "Rehab Auditor",
+   "role": "康复科负责人",
    "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1
+   "select": 1
   },
   {
-   "role": "Rehab Nurse",
+   "role": "登记与预约员",
    "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1
+   "select": 1
   }
  ],
  "sort_field": "modified",

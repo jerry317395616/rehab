@@ -1,4 +1,5 @@
 """Preview and atomically import traceable, unreviewed dictionary entries."""
+from rehab.function_access import business_whitelist
 import uuid
 import hashlib
 from pathlib import Path
@@ -24,7 +25,7 @@ EAR_REFERENCE_SOURCE = ('AcuiQ auricular point-code crosswalk 1.0.4, https://acu
 EAR_REFERENCE_VERSION = 'AcuiQ 1.0.4 excerpt; CSV SHA256 ' + EAR_REFERENCE_SHA256
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def reference():
     """Serve the pinned educational candidate; this never imports or approves it."""
     require_access()
@@ -41,7 +42,7 @@ def reference():
             'sha256': REFERENCE_SHA256}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def ear_reference():
     """Serve a source-qualified literature excerpt as unapproved draft input."""
     require_access()
@@ -95,7 +96,7 @@ def validate_existing(company, rows):
     return existing_parents
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview(company, source_reference, source_version, content):
     source_reference, source_version, rows = prepare(company, source_reference, source_version, content)
     validate_existing(company, rows)
@@ -103,7 +104,7 @@ def preview(company, source_reference, source_version, content):
             "digest": batch_digest(company, source_reference, source_version, rows)}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def commit(company, source_reference, source_version, content, expected_digest):
     source_reference, source_version, rows = prepare(company, source_reference, source_version, content)

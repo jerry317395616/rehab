@@ -1,4 +1,5 @@
 """Team-scoped operations workbench with retained independently reviewed deliverables."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,today
@@ -36,13 +37,13 @@ def revision_dto(r,w,p):
     ready=current(w,r);role=team_role(p);review_allowed=role in ('Reviewer','Coordinator') or is_manager()
     return dict(revision={k:r.get(k) for k in ('name','work','version','status','created_by','reviewer','reviewed_by','reviewed_at','review_note','modified')},content=parsed(r),source_current=ready,can_submit=r.status=='Draft' and w.latest_revision==r.name and can_write(w,p) and p.status=='Active' and w.status=='Open',can_review=r.status=='In Review' and r.reviewer==frappe.session.user and r.created_by!=frappe.session.user and review_allowed and ready and p.status=='Active' and w.status=='Open',can_recall=r.status=='In Review' and can_write(w,p) and p.status=='Active' and w.status=='Open',can_withdraw=r.status=='Approved' and can_manage(p),contract_service_accepted=False)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(company=None):
     if not staff():deny()
     if company:staff_scope(company)
     return dict(can_create=is_manager(),kinds=KINDS,team_roles=TEAM_ROLES,server_date=today(),self=frappe.session.user)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_projects(company,page_number=1,search=''):
     staff_scope(company);access_fields(PROJECT);n=checked(page,page_number)
     term=checked(text,search or '','检索词',100,True).casefold()
@@ -56,7 +57,7 @@ def get_projects(company,page_number=1,search=''):
         if not term or term in ((row['name'] or '')+' '+(row['title'] or '')).casefold():visible.append(row)
     return dict(rows=visible[(n-1)*20:n*20],page=n,has_more=len(visible)>n*20,can_create=is_manager())
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_project(content,request_id):
     if not staff() or not is_manager():deny()
@@ -68,10 +69,10 @@ def create_project(content,request_id):
     if frappe.db.count(PROJECT,{'company':v['company']})>=200:frappe.throw('单机构运营项目达到在线完整范围。')
     p=frappe.get_doc(dict(doctype=PROJECT,company=v['company'],created_by=frappe.session.user,status='Draft',request_key=key,request_digest=sig));assign(p,v);save(p,'create');event(p,'ProjectCreated');return project_dto(p)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_project(name):return project_dto(read_project(name))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def edit_project(name,expected_modified,content):
     actor_lock();p=read_project(name,True);version(p,expected_modified)
@@ -87,7 +88,7 @@ def edit_project(name,expected_modified,content):
     if any(w.assigned_to not in editors or not v['starts_on']<=str(w.due_on)<=v['ends_on'] for w in assigned):frappe.throw('请先转派在办任务或调整截止日期，再移除执行成员或缩短项目期间。')
     assign(p,v);save(p,'project');event(p,'ProjectUpdated','更新团队、目标或项目期间。');return project_dto(p)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_project(name,expected_modified,action,reason=''):
     actor_lock();p=read_project(name,True);version(p,expected_modified)
@@ -100,7 +101,7 @@ def change_project(name,expected_modified,action,reason=''):
     else:frappe.throw('项目状态已变化，请刷新。')
     save(p,'project');event(p,'ProjectStatus',reason);return project_dto(p)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_work(project_name,content,request_id):
     actor_lock();p=read_project(project_name,True);active(p);access_fields(WORK)
@@ -116,7 +117,7 @@ def validate_work(p,v):
     if not str(p.starts_on)<=v['due_on']<=str(p.ends_on):frappe.throw('任务截止日期须在项目期间内。')
     if v['native_task']:native('Task',v['native_task'],p.company,p.native_project)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def edit_work(name,expected_modified,content):
     actor_lock();w,p=read_work(name,True);active(p,w);version(w,expected_modified)
@@ -126,7 +127,7 @@ def edit_work(name,expected_modified,content):
     if w.latest_revision and v['kind']!=w.kind:frappe.throw('已有成果的任务不能更换类别，请新建任务。')
     assign(w,v);save(w,'work');event(p,'WorkUpdated','调整任务要求、期限或执行人。',w);return work_dto(w,p)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_work(name,expected_modified,action,reason):
     actor_lock();w,p=read_work(name,True);active(p,w);version(w,expected_modified)
@@ -142,11 +143,11 @@ def change_work(name,expected_modified,action,reason):
     if w.latest_revision and frappe.db.get_value(REVISION,w.latest_revision,'status')=='In Review':frappe.throw('须先处理待审成果再关闭或取消。')
     w.close_reason=reason;save(w,'work');event(p,'WorkStatus',reason,w);return work_dto(w,p)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_work(name):
     w,p=read_work(name);return work_dto(w,p)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_board(name,kind='',status='',search='',page_number=1):
     p=read_project(name);access_fields(WORK);n=checked(page,page_number);search=checked(text,search,'检索词',100,True)
     if kind and kind not in KINDS:frappe.throw('任务类别无效。')
@@ -172,7 +173,7 @@ def get_board(name,kind='',status='',search='',page_number=1):
         visible.append({**work_dto(w,p)['work'],'revision_status':latest_status,'approved_current':approved})
     return dict(project=project_dto(p),rows=visible[(n-1)*20:n*20],page=n,has_more=len(visible)>n*20,counts=counts,can_create=can_manage(p) and p.status=='Active',contract_service_accepted=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_revision(work_name,content,request_id):
     actor_lock();w,p=read_work(work_name,True);active(p,w);access_fields(REVISION)
@@ -186,16 +187,16 @@ def create_revision(work_name,content,request_id):
     frozen=source(w,v)
     r=frappe.get_doc(dict(doctype=REVISION,project=p.name,work=w.name,company=p.company,created_by=frappe.session.user,version=number,version_key=digest([w.name,number]),status='Draft',request_key=key,request_digest=sig,content_json=canonical(v),content_digest=digest(v),source_json=canonical(frozen),source_digest=digest(frozen)));save(r,'create');w.latest_revision=r.name;save(w,'work');event(p,'RevisionCreated',w=w,r=r);return revision_dto(r,w,p)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_revision(name):return revision_dto(*read_revision(name))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_revisions(work_name,page_number=1):
     w,p=read_work(work_name);n=checked(page,page_number);access_fields(REVISION)
     rows=frappe.get_all(REVISION,filters={'work':w.name},fields=['name','version','status','created_by','reviewed_by','reviewed_at','modified'],order_by='version desc',limit_start=(n-1)*20,limit_page_length=21)
     return dict(rows=rows[:20],page=n,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_revision(name,expected_modified,action,reviewer_user='',note=''):
     actor_lock();r,w,p=read_revision(name,True);version(r,expected_modified)
@@ -228,7 +229,7 @@ def review_revision(name,expected_modified,action,reviewer_user='',note=''):
     else:frappe.throw('成果审核操作无效。')
     save(r,'review');event(p,'Revision'+action.title(),note,w,r);return revision_dto(r,w,p)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(project_name,page_number=1):
     p=read_project(project_name);access_fields(EVENT);n=checked(page,page_number)
     rows=frappe.get_all(EVENT,filters={'project':p.name},fields=['name','work','revision','actor','event_time','action','reason','source_digest'],order_by='creation desc,name desc',limit_start=(n-1)*30,limit_page_length=31)

@@ -1,4 +1,5 @@
 """Source-scoped nursing views; established clinical APIs remain authoritative."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from collections import Counter
 from datetime import timedelta
@@ -39,11 +40,11 @@ def record_rows(names,maximum=10000):
     counts={r.nursing_task:r.n for r in raw};visible=Counter(r.nursing_task for r in rows)
     return rows,{name:visible[name]==counts.get(name,0) for name in names}
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
-    access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),default_scope='mine' if 'Rehab Nurse' in frappe.get_roles() and not S.is_manager() else 'visible',can_assign=N.can_assign(),can_configure=S.is_manager())
+    access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),default_scope='mine' if 'Rehab Nurse' in business_functions() and not S.is_manager() else 'visible',can_assign=N.can_assign(),can_configure=S.is_manager())
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1,treatment_status=''):
     return _queue(date,end_date,scope,view,search,company,department,assigned_to,patient,therapy_type,care_setting,page,treatment_status=treatment_status)
 
@@ -127,11 +128,11 @@ def record_gate(doc,parent,order,record,form):
     except (frappe.ValidationError,frappe.PermissionError) as e:return dict(ready=False,reason=str(e))
     finally:frappe.local.message_log=messages
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workspace(nursing_task):
     doc=nursing_source(nursing_task);parent,order=sources(doc);records,complete=record_rows([doc.name],100)
     if not complete[doc.name]:S._deny('护理执行记录来源范围不完整，须由有权限人员核对。')
-    state=task_state(doc,records);own=doc.assigned_to==frappe.session.user and 'Rehab Nurse' in frappe.get_roles();active=doc.status in N.ACTIVE;has_record=any(r.status in ('Draft','Submitted') for r in records)
+    state=task_state(doc,records);own=doc.assigned_to==frappe.session.user and 'Rehab Nurse' in business_functions();active=doc.status in N.ACTIVE;has_record=any(r.status in ('Draft','Submitted') for r in records)
     person=readable_document('Patient',doc.patient)
     if not person:S._deny('当前患者身份不可读取。')
     admission=current_admission(doc.patient,doc.company,order.get('inpatient_record')) if doc.care_setting in ('Inpatient','Bedside') else None
@@ -140,7 +141,7 @@ def get_workspace(nursing_task):
         capabilities=dict(can_verify=bool(own and active and parent.status in S.ACTIVE and order.status in ('Pending Review','Awaiting Signature','Authorized') and state!='unknown' and not has_record),can_not_complete=bool(own and active and not has_record),can_cancel=bool(N.can_assign() and active and not has_record)),
         timezone=get_system_timezone(),now=str(now_datetime()),his_connected=False)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_record_workspace(nursing_task,record=None):
     context=get_workspace(nursing_task);doc=nursing_source(nursing_task);parent,order=sources(doc);records=context['records']
     chosen=source_record(record,nursing_task) if record else next((source_record(r.name,nursing_task) for r in records if r.status in ('Draft','Submitted')),None)
@@ -151,7 +152,7 @@ def get_record_workspace(nursing_task,record=None):
     if not chosen and form and digest(data['schema'])!=form.schema_digest:frappe.throw('护理表单版本校验失败。')
     gate=record_gate(doc,parent,order,chosen,form)
     if issue:gate=dict(ready=False,reason=issue)
-    own=doc.assigned_to==frappe.session.user and 'Rehab Nurse' in frappe.get_roles();valid=context['view_state']!='unknown'
+    own=doc.assigned_to==frappe.session.user and 'Rehab Nurse' in business_functions();valid=context['view_state']!='unknown'
     data['capabilities']=dict(can_create=bool(own and valid and not any(r.status in ('Draft','Submitted') for r in records) and gate['ready']),can_edit=bool(chosen and own and valid and chosen.status=='Draft' and chosen.recorded_by==frappe.session.user and gate['ready']),can_cancel=bool(chosen and chosen.status=='Draft' and (chosen.recorded_by==frappe.session.user or S.is_manager())))
     task={**context['task'],'execution':context['execution']}
     if W.allowed(S.TASK,{'clinical_notes_snapshot'}):task['clinical_notes_snapshot']=parent.clinical_notes_snapshot
@@ -159,19 +160,19 @@ def get_record_workspace(nursing_task,record=None):
         timezone=get_system_timezone(),now=str(now_datetime()),actual_minutes=actual_minutes(chosen.actual_start,chosen.actual_end) if chosen else None,preview=not bool(chosen),context=context,closure=dict(native_state='来源请在治疗任务中核对',native_session=None,task_status=parent.status))
     return data
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def verify(nursing_task,expected_modified,identity_checked,project_checked,frequency_checked,note=''):
     context=get_workspace(nursing_task)
     if not context['capabilities']['can_verify']:frappe.throw('当前任务不能重新核对；请核对指定护士、任务状态及已有执行记录。',frappe.PermissionError)
     N.verify(nursing_task,expected_modified,identity_checked,project_checked,frequency_checked,note);return get_workspace(nursing_task)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def close_task(nursing_task,expected_modified,action,reason):
     get_workspace(nursing_task);N.close_task(nursing_task,expected_modified,action,reason);return get_workspace(nursing_task)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_record(nursing_task):
     before=get_record_workspace(nursing_task)
@@ -188,18 +189,18 @@ def prepare_record(nursing_task,name):
 def write_record(method,nursing_task,name,**values):
     prepare_record(nursing_task,name);getattr(C,method)(name=name,**values);return get_record_workspace(nursing_task,name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def save_record(nursing_task,name,expected_modified,answers,outcome='',adverse_event=None,adverse_notes='',actual_start=None,actual_end=None):
     return write_record('save_record',nursing_task,name,expected_modified=expected_modified,answers=answers,outcome=outcome,adverse_event=adverse_event,adverse_notes=adverse_notes,actual_start=actual_start,actual_end=actual_end)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def submit_record(nursing_task,name,expected_modified,answers,outcome,adverse_event,adverse_notes='',actual_start=None,actual_end=None):
     return write_record('submit_record',nursing_task,name,expected_modified=expected_modified,answers=answers,outcome=outcome,adverse_event=adverse_event,adverse_notes=adverse_notes,actual_start=actual_start,actual_end=actual_end)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def cancel_record(nursing_task,name,expected_modified,reason):return write_record('cancel_record',nursing_task,name,expected_modified=expected_modified,reason=reason)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_events(nursing_task):
     nursing_source(nursing_task);fields={'nursing_task','action','actor','event_time','from_status','to_status','reason'}
     if not W.allowed(N.EVENT,fields):S._deny('护理流程留痕字段不可完整读取。')
@@ -207,7 +208,7 @@ def get_events(nursing_task):
     if len(rows)>2000 or len(rows)!=frappe.db.count(N.EVENT,{'nursing_task':nursing_task}):S._deny('护理流程留痕来源范围不完整或过多，请限定范围核对。')
     return dict(events=rows)
 
-@frappe.whitelist()
+@business_whitelist()
 def resolve(treatment_task=None,code=None,record=None):
     access()
     if code:
@@ -227,15 +228,15 @@ def resolve(treatment_task=None,code=None,record=None):
     if not person:S._deny('患者身份不可读取。')
     return dict(tasks=rows,selected_nursing=selected,treatment_task=parent.name,patient=parent.patient,patient_name=person.patient_name,therapy_type=parent.therapy_type,can_assign=N.can_assign() and parent.status in S.ACTIVE and not any(r.status in ('Assigned','Verified','Mismatch','Completed') for r in rows))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_assignment_options(treatment_task):
     context=resolve(treatment_task);return {**N.get_options(treatment_task),'context':context}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def assign(treatment_task,assigned_to,requires_execution=1,request_id=None):
     resolve(treatment_task);value=N.assign(treatment_task,assigned_to,requires_execution,request_id);return get_workspace(value['task']['name'])
 
-@frappe.whitelist()
+@business_whitelist()
 def search_points(nursing_task,search='',entry_kind='Body',page=1):
     doc=nursing_source(nursing_task);sources(doc);return CW.search_points(doc.treatment_task,search,entry_kind,page)
 
@@ -252,30 +253,30 @@ def history_rows(nursing_task,scope):
         row['episode']=source.get('inpatient_record') or None;result.append(row)
     return result,'本次就诊的同项目护理归档记录' if scope=='episode' and order.get('inpatient_record') else '未关联就诊的同项目护理归档记录' if scope=='episode' else '本机构全部就诊的同项目护理归档记录'
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(nursing_task,scope='episode',page=1):
     rows,label=history_rows(nursing_task,scope);page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000:frappe.throw('历史页码无效。')
     return dict(records=rows[(page-1)*10:page*10],page=page,has_more=page*10<len(rows),scope_label=label)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history_record(nursing_task,name,scope='episode'):
     rows,label=history_rows(nursing_task,scope)
     if name not in {r.name for r in rows}:S._deny('历史护理记录不在当前患者、项目或就诊范围。')
     target=next(r for r in rows if r.name==name);doc=source_record(name,target.nursing_task);data=C.result(doc);data.update(capabilities=dict(can_edit=False,can_cancel=False),scope_label=label);return data
 
-@frappe.whitelist()
+@business_whitelist()
 def get_clock():
     access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone())
 
-@frappe.whitelist()
+@business_whitelist()
 def get_order_options():
     access()
     if not W.allowed('Rehab Order',{'assigned_therapist'}):S._deny('医嘱人员来源字段不可读取。')
     from rehab.nursing_queries import get_options
     return get_options()
 
-@frappe.whitelist()
+@business_whitelist()
 def get_orders(patient=None,company=None,department=None,therapy_type=None,assigned_to=None,care_setting=None,status=None,order_term=None,start_date=None,end_date=None,inpatient_record=None,bed=None,search='',page=1):
     values=locals()
     access()
@@ -308,10 +309,10 @@ def report_access(args):
             S._deny('护理完成量的归档来源或实际结束时间不一致，须核对原始记录。')
     return rows
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workload(start_date,end_date,period='day',dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
     return N.get_workload(start_date,end_date,period,dimensions,company,department,therapy_type,staff,care_setting)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_workload(start_date,end_date,period='day',dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
     return N.export_workload(start_date,end_date,period,dimensions,company,department,therapy_type,staff,care_setting)

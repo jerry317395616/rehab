@@ -1,4 +1,5 @@
 """Permission-scoped original financial and signature history for a patient visit."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from frappe.model import get_permitted_fields
 from rehab import patient_center_api as pc
@@ -26,7 +27,7 @@ def linked(person,selected,key,fields,episode=None):
     return pc.visible_rows(spec['doctype'],spec['filters'],fields=fields)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_financial_history(patient,encounter='current',page=1,episode=None):
     """Only invoice lines explicitly linked to visible orders or sessions.
 
@@ -70,7 +71,7 @@ def get_financial_history(patient,encounter='current',page=1,episode=None):
     return dict(accessible=True,rows=rows[start:start+pc.PAGE_SIZE],page=page,has_more=len(rows)>start+pc.PAGE_SIZE)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_signature_history(patient,encounter='current',page=1,episode=None):
     """Reuse consent's full participant/source permission checks on each case."""
     person,selected=context(patient,encounter);page=_page(page)
@@ -100,11 +101,11 @@ def get_signature_history(patient,encounter='current',page=1,episode=None):
     return dict(accessible=True,rows=out[start:start+pc.PAGE_SIZE],page=page,has_more=len(out)>start+pc.PAGE_SIZE)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_audit_history(patient,encounter='current',page=1):
     person,selected=context(patient,encounter);page=_page(page)
     from rehab.permissions import is_manager
-    if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):
+    if not (is_manager() or 'Rehab Auditor' in business_functions()):
         return dict(accessible=False,rows=[],page=page,has_more=False)
     if not selected or selected['kind']!='Inpatient Record' or not selected.get('source_access',True):
         frappe.throw('请选择可读取的具体住院记录。',frappe.PermissionError)
@@ -116,7 +117,7 @@ def get_audit_history(patient,encounter='current',page=1):
     return dict(accessible=True,rows=rows[:pc.PAGE_SIZE],page=page,has_more=len(rows)>pc.PAGE_SIZE)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_order_signatures(patient,encounter='current',page=1,episode=None):
     person,selected=context(patient,encounter);page=_page(page)
     fields=['company','therapy_type','status','signature_verified','signature_provider','signature_reference','signed_by','signed_at']

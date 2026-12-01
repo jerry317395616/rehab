@@ -1,4 +1,5 @@
 """Explicit patient-to-caregiver delegation of one arrival; patient ownership is never impersonated."""
+from rehab.function_access import business_whitelist
 import base64,io,json,secrets
 from datetime import timedelta
 import frappe
@@ -93,7 +94,7 @@ def _fresh(doc,role=''):
     from rehab.knowledge_api import fresh_authority
     with fresh_authority():_live(doc,role)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_portal():
     account()
     from rehab.patient_portal_api import get_portal as original
@@ -111,7 +112,7 @@ def get_portal():
         finally:frappe.local.message_log=messages
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(name,delegated=False,page=1,terminal_page=1,station_search=''):
     account()
     if delegated in (True,1,'1'):
@@ -136,7 +137,7 @@ def get_options(name,delegated=False,page=1,terminal_page=1,station_search=''):
     result.update(tasks=visible,unavailable_task_count=unavailable,delegation_policy=POLICY)
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)
 def preview_delegation(name,treatment_task,station,caregiver,expires_at):
     account();grant,person=own(name)
@@ -148,7 +149,7 @@ def preview_delegation(name,treatment_task,station,caregiver,expires_at):
         task=task_view(source),station=target.location,expires_at=str(end),policy=POLICY['text'],policy_digest=digest(POLICY),
         preview_digest=digest([grant.name,source,K.station_snapshot(target),caregiver,str(end),POLICY]),administrative_only=True)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_digest,request_id,confirmed=False):
     account();patient_lock();checked(consent,confirmed);grant,_=own(name,True,True)
@@ -169,7 +170,7 @@ def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_d
     _fresh(doc,'patient')
     return _public(doc,person)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def revoke_delegation(name,expected_modified,reason):
     account();patient_lock();doc=frappe.get_doc(DOCTYPE,checked(text,name,'代办授权'),for_update=True)
@@ -191,7 +192,7 @@ def _pass_result(doc):
     value=_pass_value(doc);buffer=io.BytesIO();pyqrcode.create(value).png(buffer,scale=6,quiet_zone=4)
     return dict(name=doc.name,identity=_public(parent,person),qr_image='data:image/png;base64,'+base64.b64encode(buffer.getvalue()).decode(),task=task_view(source),station=dict(title=station.title,location=station.location),valid_for_seconds=max(0,int((get_datetime(doc.expires_at)-now_datetime()).total_seconds())),administrative_only=True)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)
 @atomic
 def create_pass(name,request_id,confirmed=False):
@@ -211,7 +212,7 @@ def create_pass(name,request_id,confirmed=False):
     _fresh(parent,'caregiver')
     return _pass_result(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def pass_state(name):
     account();doc=frappe.get_doc(DOCTYPE,checked(text,name,'代办到诊码'))
     if doc.kind!='Pass' or doc.created_by!=frappe.session.user:deny()

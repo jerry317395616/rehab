@@ -343,10 +343,10 @@ def transfer_preview(name, expected, receiver=None, lock=False, search=''):
     if len(search)<2:
         return []
     like = '%'+search.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
-    users = frappe.db.sql('''select distinct u.name,u.full_name from tabUser u join `tabHas Role` r
-        on r.parent=u.name and r.parenttype='User' where r.role=%s and u.enabled=1
+    users = frappe.db.sql('''select distinct u.name,u.full_name from tabUser u where (exists (select 1 from `tabHas Role` r where r.parent=u.name and r.parenttype='User' and r.role=%s)
+        or exists (select 1 from `tabRehab Individual Authorization` g where g.account=u.name and g.function_key=%s and g.enabled=1)) and u.enabled=1
         and u.user_type='System User' and u.name!=%s and (u.name like %s or u.full_name like %s)
-        order by u.full_name,u.name limit 81''',(doc.assigned_role,doc.assigned_to,like,like),as_dict=True)
+        order by u.full_name,u.name limit 81''',(doc.assigned_role,doc.assigned_role,doc.assigned_to,like,like),as_dict=True)
     if len(users)>80:
         frappe.throw('匹配人员过多，请输入更具体的姓名或账号。')
     result = []

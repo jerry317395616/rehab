@@ -129,6 +129,7 @@ class PersonnelDirectoryTest(unittest.TestCase):
             CREATE TABLE `tabRehab Personnel Onboarding Receipt` (account TEXT, creation INT);
             CREATE TABLE `tabHas Role` (parenttype TEXT, parent TEXT, role TEXT);
             CREATE TABLE `tabRehab Patient Access` (portal_user TEXT);
+            CREATE TABLE `tabRehab Individual Authorization` (account TEXT, function_key TEXT);
         """)
         for name in ["pending", "no-receipt", "recreated", "patient", "enrolled", "native-patient", "hidden"]:
             self.insert("User", name, user_type="Website User")
@@ -139,6 +140,10 @@ class PersonnelDirectoryTest(unittest.TestCase):
         self.db.execute("INSERT INTO `tabHas Role` VALUES ('User','patient','Rehab Patient Portal')")
         self.db.execute("INSERT INTO `tabHas Role` VALUES ('User','native-patient','Patient')")
         self.db.execute("INSERT INTO `tabRehab Patient Access` VALUES ('enrolled')")
+
+        self.insert("User", "enrolled-terminal", user_type="Website User")
+        self.db.execute("INSERT INTO `tabRehab Personnel Onboarding Receipt` VALUES ('enrolled-terminal',11)")
+        self.db.execute("INSERT INTO `tabRehab Individual Authorization` VALUES ('enrolled-terminal','Rehab Checkin Terminal')")
 
         def select(receipts):
             fragment = self.api._staff_accounts(receipts=receipts, patient_access=True)

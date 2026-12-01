@@ -1,1 +1,5 @@
-{"doctype":"Page","name":"rehab-menu-admin","page_name":"rehab-menu-admin","title":"系统管理入口说明","module":"Rehab","standard":"Yes","system_page":0,"roles":[{"role":"System Manager"},{"role":"Rehab Manager"}]}
+{"doctype":"Page","name":"rehab-menu-admin","page_name":"rehab-menu-admin","title":"系统管理入口说明","module":"Rehab","standard":"Yes","system_page":0,"roles":[
+ {
+  "role": "System Manager"
+ }
+]}

@@ -1,4 +1,5 @@
 """NHC notice discovery; missing pages and access restrictions remain explicit."""
+from rehab.function_access import business_whitelist
 import json,urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -68,7 +69,7 @@ def enqueue():return frappe.enqueue('rehab.quality_national_watch_api.scan',queu
 def tick():
     if not frappe.conf.maintenance_mode and not frappe.conf.pause_scheduler:enqueue()
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def request_scan(company):
     check_company(company,True)
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:frappe.throw('站点维护或调度暂停，暂不能检查。')
@@ -76,17 +77,17 @@ def request_scan(company):
     if recent and recent[0].finished_at and now_datetime()-recent[0].finished_at<timedelta(minutes=1):return dict(queued=False,note='最近一分钟已有检查结果，请刷新后查看。')
     job=enqueue();return dict(queued=bool(job),note='已请求检查国家公开栏目；请刷新查看结果。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_runs(company):
     check_company(company)
     return frappe.get_all(RUN,fields=['name','started_at','finished_at','status'],order_by='creation desc,name desc',limit_page_length=20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_run(company,name):
     check_company(company);doc,value=verified(name)
     return dict(name=doc.name,started_at=doc.started_at,finished_at=doc.finished_at,status=doc.status,content=value,stale=now_datetime()-doc.finished_at>timedelta(hours=30),scope=SCOPE)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def notice_attachments(company,notice):
     check_company(company,True)
     try:url=notice_url(notice);rows=attachments(fetch_notice(url),url)

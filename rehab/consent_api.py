@@ -1,4 +1,5 @@
 """Hospital-authored clinical consent and distinct-party acknowledgement capture."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -21,12 +22,12 @@ def access():
 
 
 def author():
-    return staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles())
+    return staff() and (is_manager() or 'Rehab Physician' in business_functions())
 
 
 def can_issue(doctype, doc=None):
     return bool(author() or (doctype == RUN and doc and doc.actor == frappe.session.user
-        and staff() and 'Rehab Therapist' in frappe.get_roles()))
+        and staff() and 'Rehab Therapist' in business_functions()))
 
 
 def save(doc, action):
@@ -59,7 +60,7 @@ def template_result(doc):
         can_withdraw=author() and doc.status == 'Published', warning=WARNING)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_sources(source_doctype, company, patient=None):
     access()
     if not _visible_link('Company', company) or not field_scope(source_doctype, frappe.session.user): deny()
@@ -68,7 +69,7 @@ def get_sources(source_doctype, company, patient=None):
         # select authorized native task rows, then recheck each exact run.
         filters = {'company': company, 'status': ['in', ['Accepted', 'Completed']]}
         if not author():
-            if 'Rehab Therapist' not in frappe.get_roles(): deny()
+            if 'Rehab Therapist' not in business_functions(): deny()
             filters['assigned_to'] = frappe.session.user
         if patient:
             if not _visible_link('Patient', patient): deny()
@@ -98,7 +99,7 @@ def get_sources(source_doctype, company, patient=None):
     return dict(rows=out, has_more=len(rows)>50)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(company=None, source_doctype=None, source_name=None):
     access(); users=[]; grants=[]
     if company and not _visible_link('Company', company):
@@ -124,7 +125,7 @@ def get_options(company=None, source_doctype=None, source_name=None):
         accesses=grants, company=company, can_author=author(), can_issue=bool(doc and can_issue(source_doctype, doc)), warning=WARNING, provider_status='NotConfigured')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_templates(company=None, page_number=1):
     access(); p=checked(page, page_number)
     companies=frappe.get_list('Company', pluck='name', limit_page_length=5001)
@@ -138,12 +139,12 @@ def get_templates(company=None, page_number=1):
     return dict(rows=out[(p-1)*20:p*20], page=p, has_more=len(out)>p*20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_template(name):
     return template_result(template(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_template(company, family, version, content):
     actor_lock()
@@ -159,7 +160,7 @@ def create_template(company, family, version, content):
     event(doc, 'Created'); return template_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def edit_template(name, expected_digest, content):
     actor_lock(); doc=template(name, True)
@@ -170,7 +171,7 @@ def edit_template(name, expected_digest, content):
     save(doc, 'edit'); event(doc, 'Edited'); return template_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_template(name, expected_digest, reviewer_user):
     actor_lock(); doc=template(name, True)
@@ -182,7 +183,7 @@ def submit_template(name, expected_digest, reviewer_user):
     return template_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_template(name, expected_digest, decision, reason):
     actor_lock(); doc=template(name, True)
@@ -194,7 +195,7 @@ def review_template(name, expected_digest, decision, reason):
     save(doc, 'review'); event(doc, decision, reason); return template_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_template(name, reason):
     actor_lock(); doc=template(name, True)
@@ -212,7 +213,7 @@ def staff_case(name, lock=False):
     who=next((p for p, row in snapshot['participants'].items() if row['user']==frappe.session.user), None)
     if who:
         if not participant(who, frappe.session.user, doc): deny()
-    elif not (is_manager() or 'Rehab Auditor' in frappe.get_roles() or case.issued_by==frappe.session.user):
+    elif not (is_manager() or 'Rehab Auditor' in business_functions() or case.issued_by==frappe.session.user):
         deny()
     if not who:
         source(case.source_doctype, case.source_name, frappe.session.user, lock, ready=False)
@@ -242,11 +243,11 @@ def result(case, snapshot, fresh, party=None, patient=False):
         events=frappe.get_all(EVENT, filters={'consent_case': case.name}, fields=['action', 'actor_name', 'event_time', 'reason'], order_by='creation asc,name asc', limit_page_length=100))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def issue(template_name, source_doctype, source_name, access_name, participants, issue_key):
     actor_lock()
-    if not author() and not (source_doctype == RUN and staff() and 'Rehab Therapist' in frappe.get_roles()): deny()
+    if not author() and not (source_doctype == RUN and staff() and 'Rehab Therapist' in business_functions()): deny()
     issue_key=checked(text, issue_key, '发出请求编号', 80)
     tpl=template(template_name, True)
     if tpl.status!='Published': frappe.throw('请选择已独立审核发布的模板。')
@@ -290,13 +291,13 @@ def issue(template_name, source_doctype, source_name, access_name, participants,
     event(case, 'Issued'); return get_case(case.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_case(name):
     case, snapshot, fresh, party=staff_case(name)
     return result(case, snapshot, fresh, party)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_cases(company=None, patient=None, page_number=1):
     access(); p=checked(page, page_number)
     companies=frappe.get_list('Company', pluck='name', limit_page_length=5001)
@@ -342,7 +343,7 @@ def do_capture(case, snapshot, fresh, party, expected_digest, content):
     event(case, 'Captured '+party+' '+value['decision'], value['reason'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def capture_signature(name, expected_digest, content):
     actor_lock(); case, snapshot, fresh, party=staff_case(name, True)
@@ -350,7 +351,7 @@ def capture_signature(name, expected_digest, content):
     return get_case(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel_case(name, reason):
     actor_lock(); case, snapshot, fresh, party=staff_case(name, True)

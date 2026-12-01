@@ -1,4 +1,5 @@
 """Versioned roster detail changes and replacement of real booking capacity."""
+from rehab.function_access import business_whitelist
 
 import json
 
@@ -65,20 +66,20 @@ def rows_for_ui(rows):
     return result
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     from rehab.roster_detail_console import get_options
     return get_options()
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(starts_on=None, ends_on=None, company="", department="", staff_search="", work_kind="", enabled="", page=1, page_size=20):
     from rehab.roster_detail_console import get_slots
     result = get_slots(starts_on, ends_on, company, department, staff_search, "", work_kind, enabled, page, page_size)
     return dict(rows=result["data"], total=result["total"])
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     from rehab.roster_detail_console import get_detail
     result = get_detail(name)
@@ -164,7 +165,7 @@ def note(value):
     return rule(validate_note, value, "变更原因", required=True, maximum=400)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def adjust(name, expected, starts_at, ends_at, reason, preview_token=None):
@@ -172,7 +173,7 @@ def adjust(name, expected, starts_at, ends_at, reason, preview_token=None):
     return legacy_change(preview_token, dict(action="adjust", name=name, modified=expected, starts_at=starts_at, ends_at=ends_at, reason=reason))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def set_enabled(name, expected, enabled, reason, preview_token=None):
@@ -180,7 +181,7 @@ def set_enabled(name, expected, enabled, reason, preview_token=None):
     return legacy_change(preview_token, dict(action="enable" if cint(enabled) else "disable", name=name, modified=expected, reason=reason))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def swap(first, first_expected, second, second_expected, reason, first_evidence, second_evidence, preview_token=None):

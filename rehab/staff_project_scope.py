@@ -1,4 +1,5 @@
 """The current assignment scope is independent of credentials and shift coverage."""
+from rehab.function_access import requires_supervision, business_functions
 
 import json
 from contextlib import contextmanager
@@ -66,7 +67,7 @@ def can_use_account(therapist, company):
 
     account = frappe.db.get_value("User", therapist, ["enabled", "user_type"], as_dict=True)
     return bool(account and account.enabled and account.user_type == "System User"
-                and "Rehab Therapist" in frappe.get_roles(therapist) and _visible_link("Company", company, therapist)
+                and "Rehab Therapist" in business_functions(therapist) and _visible_link("Company", company, therapist)
                 and therapist_available(therapist, company))
 
 
@@ -121,9 +122,9 @@ def allowed(therapist, company, therapy_type, lock=False):
     if not local_rule(scope, therapy_type):
         return False
     mentor = scope.mentor if scope else None
-    if not mentor and INTERN not in frappe.get_roles(therapist):
+    if not mentor and not requires_supervision(therapist):
         return True
-    if not mentor or not can_use_account(mentor, company) or INTERN in frappe.get_roles(mentor):
+    if not mentor or not can_use_account(mentor, company) or requires_supervision(mentor):
         return False
     teacher = profile(company, mentor, lock)
     return bool((not teacher or not teacher.mentor) and local_rule(teacher, therapy_type)

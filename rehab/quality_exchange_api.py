@@ -3,6 +3,7 @@
 No network submission is implemented. A generated/downloaded package is not
 an external receipt, acknowledgement, or proof of regulatory acceptance.
 """
+from rehab.function_access import business_whitelist
 import base64
 import csv
 import hashlib
@@ -78,7 +79,7 @@ def preview_data(fmt,report,value):
                 total_rows=len(rows)-1,omitted=value['manifest']['omitted'],scope_note=value['manifest']['scope_note'],
                 note='未连接任何监管平台；格式与目标编码须由医院核验，未列入的指标不会导出。')
 
-@frappe.whitelist()
+@business_whitelist()
 def options(reference_report):
     if not writer():frappe.throw('当前账号不能编制交换格式。',frappe.PermissionError)
     report=qa.read(REPORT,reference_report);qa.export_report(report.name);definition=json.loads(report.definition_json)
@@ -86,12 +87,12 @@ def options(reference_report):
         version=report.catalog_version,definition_digest=report.definition_digest,
         metrics=[dict(code=m['code'],title=m['title'],unit=m['unit']) for m in definition['metrics']])
 
-@frappe.whitelist()
+@business_whitelist()
 def list_formats(company):
     check_company(company);require(PROFILE,FORMAT_FIELDS-{'format_json','request_key','request_digest'})
     return frappe.get_list(PROFILE,filters={'company':company},fields=['name','reference_report','status','created_by','reviewed_by','reviewed_at','format_digest','modified'],order_by='creation desc,name desc',limit_page_length=200)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_format(name):
     doc=read(PROFILE,name);require(EVENT,EVENT_FIELDS);value=json.loads(doc.format_json)
     definition=json.loads(qa.read(REPORT,doc.reference_report).definition_json)
@@ -101,7 +102,7 @@ def get_format(name):
         can_review=bool(doc.status=='Pending Review' and writer() and reviewer() and doc.created_by!=frappe.session.user),
         can_withdraw=bool(doc.status=='Approved' and writer() and (is_manager() or doc.reviewed_by==frappe.session.user)))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_format(reference_report,content,request_id):
     if not writer():frappe.throw('当前账号不能编制交换格式。',frappe.PermissionError)
@@ -118,7 +119,7 @@ def create_format(reference_report,content,request_id):
         format_json=canonical(value),format_digest=digest(value),status='Pending Review',created_by=frappe.session.user,request_key=key,request_digest=payload)))
     event(doc,'Created','待独立审核字段、目标编码和适用范围。');return get_format(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_format(name,expected_modified,action,reason,source_confirmed=False,fields_confirmed=False,scope_confirmed=False):
     if action not in ('approve','reject','withdraw'):frappe.throw('交换格式操作无效。')
@@ -139,12 +140,12 @@ def review_format(name,expected_modified,action,reason,source_confirmed=False,fi
         doc.status='Withdrawn';doc.active_key=None;doc.review_note=reason
     save(doc);event(doc,action,reason[:120]);return get_format(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(format,report):
     fmt,_,source,value=current_pair(format,report)
     return preview_data(fmt,source,value)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def generate(format,report,expected_preview_digest,confirmed,request_id):
     if not writer():frappe.throw('当前账号不能生成交换包。',frappe.PermissionError)
@@ -163,7 +164,7 @@ def generate(format,report,expected_preview_digest,confirmed,request_id):
         report_digest=source.content_digest,data_json=encoded,data_digest=digest(value),created_by=frappe.session.user,generated_at=now_datetime(),request_key=key,request_digest=payload)))
     event(fmt,'Generated','仅生成院内交换数据；未发送或取得外部回执。',doc);return get_package(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def generate_batch(format,items,confirmed):
     if not writer():frappe.throw('当前账号不能生成交换包。',frappe.PermissionError)
@@ -174,18 +175,18 @@ def generate_batch(format,items,confirmed):
         packages.append(result['package'])
     return dict(packages=packages,count=len(packages),note='整批已生成或复用院内交换包；未发送至监管平台。')
 
-@frappe.whitelist()
+@business_whitelist()
 def get_package(name):
     doc=read(PACKAGE,name);fmt=read(PROFILE,doc.format)
     return dict(package={k:doc.get(k) for k in ('name','company','format','report','format_digest','report_digest','data_digest','created_by','generated_at')},
         format_status=fmt.status,note='生成不等于已上报；下载前会重新核验当前来源及格式。')
 
-@frappe.whitelist()
+@business_whitelist()
 def list_packages(company):
     check_company(company);require(PACKAGE,PACKAGE_FIELDS)
     return frappe.get_list(PACKAGE,filters={'company':company},fields=['name','format','report','data_digest','created_by','generated_at'],order_by='creation desc,name desc',limit_page_length=200)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def download(name):
     actor_lock();doc=read(PACKAGE,name,True);fmt,_,source,current=current_pair(doc.format,doc.report,True)
@@ -195,7 +196,7 @@ def download(name):
     view=preview_data(fmt,source,value);event(fmt,'Downloaded','下载院内交换数据；未发送或取得外部回执。',doc)
     return dict(filename='rehab-quality-exchange.csv',content=value['csv_base64'],sha256=view['sha256'],omitted=view['omitted'],note=view['note'])
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def download_batch(packages):
     names=checked(normalize_packages,packages);actor_lock();files=[];total=0;expected=None

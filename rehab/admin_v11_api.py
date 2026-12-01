@@ -1,4 +1,5 @@
 """V11 administration read models; original sources and authority stay authoritative."""
+from rehab.function_access import business_whitelist
 import json
 import uuid
 from pathlib import Path
@@ -83,7 +84,7 @@ def capabilities(projected,a):
                 verify=status=='Pending Verification' and user not in {projected.get('created_by'),projected.get('assigned_to')},
                 preview=status in {'Draft','Returned'},simulate=status in {'Draft','Returned'},copy=True)
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 @A.validated
 def workspace(module,view,record=None,native=None,source=None,dataset='rows',mode='native',kinds=None,status=None,search='',company=None,department=None,page=1,actor=None,starts_on=None,ends_on=None):
     spec=definition(module,view);a=A.authority(module,company=company)
@@ -175,7 +176,7 @@ def enrich_listing(listing,module):
                     row['team_name']='、'.join(sorted({permitted[x.parent] for x in members}))
             row['qualification_status']='按项目与执行时点核验'
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @A.atomic
 def copy_version(module,name,expected_version,request_id):
     A.authority(A.section(module),True);doc=frappe.get_doc(RECORD,name,for_update=True);A.project(doc)
@@ -188,7 +189,7 @@ def copy_version(module,name,expected_version,request_id):
     return A.command(module,doc.kind,'save',request_id,data=data)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @A.atomic
 def original_request(source,name,expected_version,action,request_id,extra=None):
     """Query the exact original object; never turn transport failure into a retry."""

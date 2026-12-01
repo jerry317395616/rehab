@@ -1,4 +1,5 @@
 """Scoped workbench projections; original solver and atomic write APIs remain authoritative."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import nowdate,get_datetime,get_system_timezone
@@ -41,13 +42,13 @@ def order_identity(order):
         inpatient_record=order.get('inpatient_record'),patient_encounter=order.get('patient_encounter'),care_setting=order.get('care_setting'))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     return dict(today=nowdate(),timezone=get_system_timezone(),can_plan=S._planner(),max_orders=30,max_sessions=100,max_days=14)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_orders(starts_on=None,ends_on=None,search='',company='',department='',patient='',page=1):
     access(True);left,right=S._rule(date_window,starts_on or nowdate(),ends_on or starts_on or nowdate(),nowdate())
     if not W.allowed('Rehab Order',W.ORDER_FIELDS):S._deny('不能读取候选医嘱字段。')
@@ -70,7 +71,7 @@ def get_orders(starts_on=None,ends_on=None,search='',company='',department='',pa
     return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),starts_on=left,ends_on=right)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_order_options(rehab_order):
     access(True);order=order_source(rehab_order);data=W.get_planning_options(rehab_order)
     data['identity']=order_identity(order);data['risk_digest']=risk_digest(order)
@@ -101,18 +102,18 @@ def context(doc):
     return value
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_run(name):return context(read_run(name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_runs(page=1,status=''):
     access();value=O.get_runs(page,status or None)
     for row in value['runs']:row['operator_name']=frappe.db.get_value('User',row.operator,'full_name') or '未设置姓名'
     return value
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_timeline(name,date,group_by='assigned_to'):
     doc=read_run(name);day=W.day_value(date)
     if not str(doc.starts_on)<=day<=str(doc.ends_on):frappe.throw('请选择方案日期范围内的一天。')
@@ -121,7 +122,7 @@ def get_timeline(name,date,group_by='assigned_to'):
     return timeline(board,value['assignments'],value['manual_jobs'],value['tasks'],doc.status=='Applied')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(requests,policy,request_id):
     access(True);rows=O.rule(O.normalize_requests,requests)
     for row in rows:order_source(row['rehab_order'])
@@ -138,16 +139,16 @@ def preview(requests,policy,request_id):
     result=O.preview(rows,policy,request_id);return get_run(result['run']['name'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def adjust_run(name,expected_modified,changes,reason):
     access(True);read_run(name);O.adjust_run(name,expected_modified,changes,reason);return get_run(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
     access(True);read_run(name);O.apply_run(name,expected_modified,risk_acknowledged,accept_feasible);return get_run(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def cancel_run(name,expected_modified,reason):
     access(True);read_run(name);O.cancel_run(name,expected_modified,reason);return get_run(name)

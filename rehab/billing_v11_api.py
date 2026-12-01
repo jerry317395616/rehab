@@ -1,4 +1,5 @@
 """V11 financial workspaces with source authorization and durable action receipts."""
+from rehab.function_access import business_whitelist
 import importlib,json,uuid
 from functools import wraps
 import frappe
@@ -35,7 +36,7 @@ def module(menu):
     if menu not in MODULES:frappe.throw('费用与医保菜单无效。')
     return importlib.import_module('rehab.billing_v11_'+MODULES[menu])
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
     from rehab.document_v10_api import bootstrap as previous
     result=previous()
@@ -44,7 +45,7 @@ def bootstrap():
     result['version']='v11-billing-20261106'
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def options(patient='',encounter='',episode='',company=''):
     S.access()
@@ -56,7 +57,7 @@ def options(patient='',encounter='',episode='',company=''):
     return dict(companies=[dict(value=x.name,label=x.name) for x in companies],departments=[dict(value=x.name,label=x.name) for x in departments],
         capabilities={k:S.policy.can(k,company) for k in S.policy.ROLES},provider=service,connected=service['his']=='Ready',connection_message=service['message'],connection_scope=service['scope'],now=str(now_datetime()),date=nowdate(),timezone=get_system_timezone())
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def directory(company,search='',selected='',capability='read',department=''):
     S.policy.require('read',company,department)
@@ -70,7 +71,7 @@ def directory(company,search='',selected='',capability='read',department=''):
         if S.policy.can(capability,company,department,row.name):out.append(dict(value=row.name,label=row.full_name or '姓名未登记'))
     return dict(options=out[:100],rows=out[:100],has_more=len(out)>100)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def source_options(patient='',encounter='',episode='',kind='',company='',search=''):
     S.access()
@@ -85,7 +86,7 @@ def source_options(patient='',encounter='',episode='',kind='',company='',search=
         return dict(options=rows)
     return dict(options=[])
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def queue(menu,filters=None,page=1):
     S.access();filters=checked(object_value,frappe.parse_json(filters) or {})
@@ -94,20 +95,20 @@ def queue(menu,filters=None,page=1):
     result['capabilities']={k:S.policy.can(k,filters.get('company',''),filters.get('department','')) for k in S.policy.ROLES}
     return S.plain(result)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def readiness(menu,company,page=1):
     S.access()
     from rehab.billing_v11_readiness import queue as sources
     return S.plain(sources(menu,S.V.ident(company),checked(page_rule,page)))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def detail(menu,name,episode=''):
     S.access()
     return S.plain(module(menu).detail(S.V.ident(name)))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_endpoint
 def preview(menu,action,data):
     S.access();return S.plain(module(menu).preview(action,checked(object_value,frappe.parse_json(data) or {})))
@@ -116,14 +117,14 @@ def receipt_for(doc):
     S.verify_refs(json.loads(doc.refs_json))
     return dict(json.loads(doc.receipt_json),request_id=doc.request_id,found=True,operation=doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     S.access();request=checked(request_id,request)
     name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request,
                                   'action':['not like','execution_charge.%']},'name')
     return receipt_for(frappe.get_doc(S.OP,name)) if name else dict(found=False,request_id=request)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @billing_atomic
 def command(action,request,data):
     S.access()
@@ -147,14 +148,14 @@ def command(action,request,data):
             refs_json=canonical(refs),receipt_json=canonical(dict(result,message=result.get('message') or '本次办理已保存，请核对原始业务回执。')),extra_json=canonical(extra))).insert(ignore_permissions=True)
     return receipt_for(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def history(name):
     doc=S.read(name)
     names=frappe.get_all(S.RECORD,filters={'root_record':doc.root_record},pluck='name',order_by='revision desc',limit_page_length=101)
     if len(names)>100:frappe.throw('版本过多，请按原业务编号申请审计。')
     return dict(versions=[dict(S.public(S.read(n)),events=S.history(S.read(n))) for n in names])
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download_report(name):
     from rehab.billing_v11_reconciliation import download
     download(name);frappe.db.commit()

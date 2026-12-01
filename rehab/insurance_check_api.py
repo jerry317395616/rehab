@@ -2,6 +2,7 @@
 
 No endpoint here changes clinical, scheduling, billing or benefit authority.
 """
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -51,7 +52,7 @@ def project(d,v,is_current):
     return dict(document={k:d.get(k) for k in ('name','company','patient','history_record','source_kind','source_name','stage','status','checked_by','checked_at')},policy=dict(name=v['policy']['name'],title=v['policy_content']['title'],jurisdiction=v['policy_content']['jurisdiction']),result=outcome,finding_count=len(v['result']['findings']),scope=v['scope'],source_current=is_current,resolved_exclusion_count=len(v['resolved_exclusions']),unresolved_issue_count=len(v['unresolved_issues']),acknowledgements=acknowledged[:20],acknowledgements_has_more=len(acknowledged)>20,can_acknowledge=is_current and d.status=='Risk' and not frappe.db.exists(ACK,{'insurance_check':d.name,'confirmed_by':frappe.session.user}) and is_manager(),clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def run(history_record,request_id,confirmed=False):
     authorize();checked(consent,confirmed);actor_lock();history_record=checked(text,history_record,'完整历史封存');key=request_key('insurance-check',request_id);signature=digest([history_record])
@@ -69,17 +70,17 @@ def run(history_record,request_id,confirmed=False):
     return dict(**project(d,v,True),reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(name):return project(*read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_findings(name,page_number=1):
     d,v,is_current=read(name);p=checked(page,page_number);rows=v['result']['findings'];start=(p-1)*20
     return dict(rows=rows[start:start+20],page=p,total=len(rows),has_more=len(rows)>start+20,source_current=is_current,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(history_record,page_number=1):
     authorize();h,_,_=read_history(checked(text,history_record,'完整历史封存'));p=checked(page,page_number)
     rows=frappe.get_all(CHECK,filters={'history_record':h.name,'company':h.company,'patient':h.patient},fields=['name','checked_by','checked_at','stage','status'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
@@ -87,7 +88,7 @@ def get_records(history_record,page_number=1):
     return dict(records=rows[:20],page=p,has_more=len(rows)>20,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def acknowledge(name,reason,request_id,confirmed=False):
     authorize(True);checked(consent,confirmed);actor_lock();d,v,is_current=read(name)
@@ -103,7 +104,7 @@ def acknowledge(name,reason,request_id,confirmed=False):
     return dict(name=ack.name,reused=False,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_acknowledgements(name,page_number=1):
     d,_,is_current=read(name);p=checked(page,page_number)
     rows=frappe.get_all(ACK,filters={'insurance_check':d.name},fields=['name','confirmed_by','confirmed_at','reason'],order_by='creation,name',limit_start=(p-1)*20,limit_page_length=21)

@@ -3,6 +3,7 @@
 All clinical writes go through their existing professional services. A transport
 log or saved endpoint is never treated as a verified clinical business receipt.
 """
+from rehab.function_access import business_functions
 import json
 import uuid
 import frappe
@@ -137,7 +138,7 @@ def activate(doc,data,a):
     cfg=rule_content(data)
     if not doc.reviewed_by or doc.reviewed_by in {doc.created_by,doc.last_edited_by}:frappe.throw('须保留独立专业审核结论后方可生效。')
     from rehab.admin_policy import CLINICAL_ROLES
-    if not frappe.db.get_value('User',doc.reviewed_by,'enabled') or not (CLINICAL_ROLES&set(frappe.get_roles(doc.reviewed_by))):frappe.throw('原专业审核人的有效岗位已变化，请重新进行独立专业审核。')
+    if not frappe.db.get_value('User',doc.reviewed_by,'enabled') or not (CLINICAL_ROLES&set(business_functions(doc.reviewed_by))):frappe.throw('原专业审核人的有效岗位已变化，请重新进行独立专业审核。')
     if doc.valid_to and get_datetime(doc.valid_to)<=now_datetime():frappe.throw('当前专业规则已过有效期，请建立新版本。')
     domain=data['domain']
     if domain=='筛查':

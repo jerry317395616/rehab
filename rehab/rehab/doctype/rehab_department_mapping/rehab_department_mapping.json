@@ -54,20 +54,6 @@
    "write": 1
   },
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1,
-   "create": 1,
-   "write": 1
-  },
-  {
-   "role": "Rehab System Administrator",
-   "read": 1,
-   "select": 1,
-   "create": 1,
-   "write": 1
-  },
-  {
    "role": "Rehab Physician",
    "read": 1,
    "select": 1,
@@ -75,21 +61,7 @@
    "write": 0
   },
   {
-   "role": "Rehab Clinical Reviewer",
-   "read": 1,
-   "select": 1,
-   "create": 0,
-   "write": 0
-  },
-  {
    "role": "Rehab Therapist",
-   "read": 1,
-   "select": 1,
-   "create": 0,
-   "write": 0
-  },
-  {
-   "role": "Rehab Auditor",
    "read": 1,
    "select": 1,
    "create": 0,

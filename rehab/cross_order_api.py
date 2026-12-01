@@ -1,4 +1,5 @@
 """Explicit project groups, independent clinical review and retained versions."""
+from rehab.function_access import business_whitelist, business_functions
 import json,uuid
 import frappe
 from frappe.utils import now_datetime,today
@@ -22,14 +23,14 @@ def deny(message='没有跨医嘱规则的当前操作权限。'):frappe.throw(m
 def access(write=False):
     from rehab.knowledge_api import fresh_authority
     with fresh_authority():
-        if not eligible(frappe.session.user) or not ROLES.intersection(frappe.get_roles()):deny()
-        if write and not (is_manager() or 'Rehab Physician' in frappe.get_roles()):deny('仅康复管理者或医师可制定规则。')
+        if not eligible(frappe.session.user) or not ROLES.intersection(business_functions()):deny()
+        if write and not (is_manager() or 'Rehab Physician' in business_functions()):deny('仅康复管理者或医师可制定规则。')
 
 
 def clinical(user,company):
     from rehab.knowledge_api import fresh_authority
     with fresh_authority():
-        return bool(eligible(user) and {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user)) and _visible_link('Company',company,user))
+        return bool(eligible(user) and {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(business_functions(user)) and _visible_link('Company',company,user))
 
 
 def sources(value,user=None):
@@ -71,18 +72,18 @@ def project(d):
     value=validate_record(d);current=latest(d);actor=frappe.session.user
     fields=('name','company','family','version','status','title','created_by','last_edited_by','reviewer','submitted_at','reviewed_by','reviewed_at','published_at','withdrawn_by','withdrawn_at','review_note','withdraw_reason','modified')
     return dict(rule={k:d.get(k) for k in fields},value=value,is_current=bool(current and current.name==d.name),
-        can_edit=d.status=='Draft' and (is_manager() or 'Rehab Physician' in frappe.get_roles()) and (d.created_by==actor or is_manager()),
+        can_edit=d.status=='Draft' and (is_manager() or 'Rehab Physician' in business_functions()) and (d.created_by==actor or is_manager()),
         can_review=d.status=='Pending Review' and d.reviewer==actor and clinical(actor,d.company),
         can_withdraw=d.status=='Published' and bool(current and current.name==d.name) and clinical(actor,d.company),
         clinical_authorization_granted=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():
-    access();return dict(can_create=is_manager() or 'Rehab Physician' in frappe.get_roles(),history_scope='LocalOnly',notice='规则仅核对本系统已登记的排程和实际记录。须由院方填写并独立审核，不替代医嘱、CA签章、医保或外部HIS核验。')
+    access();return dict(can_create=is_manager() or 'Rehab Physician' in business_functions(),history_scope='LocalOnly',notice='规则仅核对本系统已登记的排程和实际记录。须由院方填写并独立审核，不替代医嘱、CA签章、医保或外部HIS核验。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_rules(company=None,page_number=1):
     access();p=checked(page,page_number);extra='';params=[]
     if company:
@@ -98,11 +99,11 @@ def get_rules(company=None,page_number=1):
     return dict(rules=values,page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_rule(name):return project(read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def create(value,request_id,base=None):
@@ -121,7 +122,7 @@ def create(value,request_id,base=None):
     event(d,'Created','创建院内规则草稿；未启用任何临床剂量。');return dict(**project(d),reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def save_draft(name,expected_modified,value):
@@ -133,7 +134,7 @@ def save_draft(name,expected_modified,value):
     event(d,'DraftUpdated','修改尚未提交的组内项目、期间或限制。');return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def submit(name,expected_modified,reviewer):
@@ -143,7 +144,7 @@ def submit(name,expected_modified,reviewer):
     sources(json.loads(d.content_json),reviewer);d.update(dict(status='Pending Review',reviewer=reviewer,submitted_at=now_datetime()));save(d);event(d,'Submitted','提交另一名临床人员独立审核。');return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def review(name,expected_modified,decision,reason):
@@ -159,7 +160,7 @@ def review(name,expected_modified,decision,reason):
     event(d,d.status,reason);return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def withdraw(name,expected_modified,reason):
@@ -168,7 +169,7 @@ def withdraw(name,expected_modified,reason):
     d.update(dict(status='Withdrawn',withdrawn_by=frappe.session.user,withdrawn_at=now_datetime(),withdraw_reason=reason));save(d);event(d,'Withdrawn',reason);return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_events(name,page_number=1):
     d=read(name);p=checked(page,page_number);fields=['action','actor','event_time','reason']
     if not fields_allowed(EVENT,set(fields)|{'policy','company'}):deny()

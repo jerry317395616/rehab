@@ -1,4 +1,5 @@
 """Dual-review institution controls, explicit order funding and performed allocations."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime,today
@@ -20,7 +21,7 @@ def access(write=False,user=None):
     if not write:
         from rehab.billing_v11_policy import can
         if can('insurance',user=user) or can('insurance_review',user=user):return
-    if not staff(user) or not (is_manager(user) or not write and 'Rehab Auditor' in frappe.get_roles(user)):deny('支付管控资料仅供具备实际来源权限的管理或审计岗位使用。')
+    if not staff(user) or not (is_manager(user) or not write and 'Rehab Auditor' in business_functions(user)):deny('支付管控资料仅供具备实际来源权限的管理或审计岗位使用。')
 
 
 def lock_company(company):
@@ -90,7 +91,7 @@ def set_content(d,v,s):
     d.content_json=canonical(v);d.content_digest=digest(v);d.source_json=canonical(s);d.source_digest=digest(s)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create(k,content,request_id):
     actor_lock();access(True);k=checked(kind,k);v=checked(normalize,k,content);key=request_key('funding-'+k,request_id);lock_company(v['company'])
@@ -104,7 +105,7 @@ def create(k,content,request_id):
     d=frappe.get_doc(dict(doctype=TYPES[k],family=fam,version=number,version_key=digest([fam,number]),request_key=key,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user));set_content(d,v,s);save(d);event(d,'Drafted',None,'登记实际支付管控草稿。');return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update(k,name,expected_modified,content):
     actor_lock();access(True);k=checked(kind,k);d=read(k,name);lock_company(d.company);d=read(k,name,True);version(d,expected_modified)
@@ -114,7 +115,7 @@ def update(k,name,expected_modified,content):
     old=before(d);set_content(d,v,collect(k,v,active=k=='allocation'));d.last_edited_by=frappe.session.user;save(d);event(d,'Updated',old,'更新尚未提交的实际核对依据。');return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit(k,name,expected_modified,reviewer,confirmed=False):
     actor_lock();access(True);checked(consent,confirmed);k=checked(kind,k);d=read(k,name);lock_company(d.company);d=read(k,name,True);version(d,expected_modified);reviewer=checked(text,reviewer,'指定独立支付核对人')
@@ -138,7 +139,7 @@ def apply_allocation(d):
     persist(r,'Held','Hold','对真实已发生服务完成双人财务分配；不补造治疗前预留。',content=content)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review(k,name,expected_modified,decision,reason,confirmed=False):
     actor_lock();access(True);checked(consent,confirmed);k=checked(kind,k);reason=checked(text,reason,'本次独立核对依据',2000);d=read(k,name);lock_company(d.company);d=read(k,name,True);version(d,expected_modified)
@@ -153,7 +154,7 @@ def review(k,name,expected_modified,decision,reason,confirmed=False):
     event(d,'Approved' if decision=='approve' else 'Rejected',old,reason);return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw(k,name,expected_modified,reason):
     actor_lock();access(True);k=checked(kind,k);reason=checked(text,reason,'停止后续使用的真实依据',2000);d=read(k,name);lock_company(d.company);d=read(k,name,True);version(d,expected_modified)
@@ -161,11 +162,11 @@ def withdraw(k,name,expected_modified,reason):
     old=before(d);d.status='Withdrawn';d.withdraw_reason=reason;save(d);event(d,'Withdrawn',old,reason);return project(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(k,name):return project(read(k,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(k,company,insurance_case='',treatment_task='',page_number=1):
     access();k=checked(kind,k);p=checked(page,page_number);native('Company',company)
     if not own_fields(TYPES[k],common_fields(k)):deny()
@@ -188,7 +189,7 @@ def get_records(k,company,insurance_case='',treatment_task='',page_number=1):
     return dict(records=[project(read(k,n)) for n in names[:20]],page=p,has_more=len(names)>20,can_create=can_create)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(k,name,page_number=1):
     d=read(k,name);p=checked(page,page_number)
     if not own_fields(EVENT,{'reference_doctype','reference_name','company','actor','event_time','action','payload_json','payload_digest'}):deny()
@@ -200,7 +201,7 @@ def get_history(k,name,page_number=1):
     return dict(events=result,page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_orders(insurance_case,search='',page_number=1):
     access();from rehab.insurance_case_api import read as read_case
     from rehab.insurance_case_rules import CASE
@@ -212,7 +213,7 @@ def search_orders(insurance_case,search='',page_number=1):
     return dict(orders=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_clinical_status(rehab_order,service_on):
     from rehab.scheduling_api import _order
     from rehab.funding_guard import check,_control

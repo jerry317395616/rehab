@@ -1,4 +1,5 @@
 """Own-patient projections and explicit, revocable hospital-issued delegation."""
+from rehab.function_access import business_whitelist, business_functions
 from contextlib import contextmanager
 from datetime import timedelta
 import json
@@ -71,7 +72,7 @@ def own(name,active=True,lock=False):
 def patient_access(grant,person):
     return dict(name=grant.name,company=grant.company,patient_name=person.patient_name,status=grant.status,expires_on=grant.expires_on,consent=json.loads(grant.consent_json),consent_digest=grant.consent_digest,consented_at=grant.consented_at,care_contact_name=frappe.db.get_value('User',grant.care_contact,'full_name') or '康复团队')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=120,seconds=60,user_based=True,ip_based=False)
 def get_portal(page_number=1):
     if not portal_account():deny('请使用医院已核对的患者本人账号。')
@@ -87,7 +88,7 @@ def get_portal(page_number=1):
         out.append(patient_access(g,person))
     return dict(accesses=out,unavailable_accesses=unavailable,page=p,has_more=len(rows)>100,timezone=get_system_timezone(),server_now=str(now_datetime()),authentication='Current authenticated patient account; hospital verified native Patient.user_id')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def accept_consent(name,consent_digest,confirmed=False):
     patient_lock();grant,person=own(name,False,True)
@@ -97,7 +98,7 @@ def accept_consent(name,consent_digest,confirmed=False):
     grant.status='Active';grant.consented_at=now_datetime();save(grant);event(grant,'Patient consented','患者本人明确同意固定版本的服务范围。')
     return patient_access(grant,person)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def revoke_access(name,reason):
     patient_lock();name=checked(text,name,'授权编号');reason=checked(text,reason,'撤回说明',1000)
@@ -108,9 +109,9 @@ def revoke_access(name,reason):
         grant.update(dict(status='Revoked',active_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=reason));save(grant);event(grant,'Patient revoked',reason)
     return dict(name=grant.name,status=grant.status)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(patient=None,company=None):
-    if not staff() or not (clinician() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not staff() or not (clinician() or 'Rehab Auditor' in business_functions()):deny()
     result=dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),can_create=is_manager(),contacts=[],portal_user=None)
     if patient and company and is_manager():
         if not native_scope(patient,company):deny()
@@ -120,31 +121,42 @@ def get_options(patient=None,company=None):
             if clinician(who) and native_scope(patient,company,who):result['contacts'].append(dict(name=who,full_name=frappe.db.get_value('User',who,'full_name')))
     return result
 
-@frappe.whitelist()
+@business_whitelist()
 def get_team_inbox(company=None,page_number=1):
     from rehab.patient_portal_permissions import base_query
-    if not staff() or not (clinician() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not staff() or not (clinician() or 'Rehab Auditor' in business_functions()):deny()
     if not grant_projection_allowed({'patient','company','status','expires_on','care_contact'}):deny('没有授权目录字段的当前读取权限。')
     p=checked(page,page_number);q=base_query(dt=ACCESS);params=[]
-    if not is_manager() and 'Rehab Auditor' not in frappe.get_roles():q+=' and care_contact=%s';params.append(frappe.session.user)
+    if not is_manager() and 'Rehab Auditor' not in business_functions():q+=' and care_contact=%s';params.append(frappe.session.user)
     if company:q+=' and company=%s';params.append(checked(text,company,'机构'))
     rows=frappe.db.sql(f'select name,patient,company,status,expires_on,care_contact from `tab{ACCESS}` where {q} order by creation desc,name desc limit 21 offset '+str((p-1)*20),params,as_dict=True)
     for row in rows:row['patient_name']=frappe.db.get_value('Patient',row.patient,'patient_name')
     return dict(accesses=rows[:20],page=p,has_more=len(rows)>20)
 
-@frappe.whitelist()
+def delegated_auditor():
+    from rehab.function_access import individual_functions
+    return 'Rehab Auditor' in individual_functions(frappe.session.user) and staff() and not is_manager()
+
+
+@business_whitelist()
 def get_accesses(company=None,patient=None,page_number=1):
-    if not staff() or not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not staff() or not (is_manager() or 'Rehab Auditor' in business_functions()):deny()
     p=checked(page,page_number);filters={k:v for k,v in dict(company=company,patient=patient).items() if v}
+    if delegated_auditor():
+        from rehab.portal_audit import access_list
+        return access_list(filters,p,AFIELDS)
     rows=frappe.get_list(ACCESS,filters=filters,fields=[x for x in AFIELDS if x not in ('consent_json','identity_reference')],order_by='creation desc',limit_start=(p-1)*20,limit_page_length=21)
     return dict(accesses=rows[:20],page=p,has_more=len(rows)>20)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_access(name):
+    if delegated_auditor():
+        from rehab.portal_audit import access_detail
+        return access_detail(checked(text,name,'授权编号'),AFIELDS)
     grant=read(ACCESS,name)
     return dict(access={k:grant.get(k) for k in AFIELDS},can_revoke=is_manager() and grant.status!='Revoked',events=frappe.get_list(EVENT,filters={'access':name},fields=['actor','action','event_time','detail'],order_by='creation desc',limit_page_length=100))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_access(patient,company,portal_user,care_contact,expires_on,identity_reference,request_id,identity_confirmed=False):
     if not staff() or not is_manager() or not native_scope(patient,company):deny()
@@ -162,7 +174,7 @@ def create_access(patient,company,portal_user,care_contact,expires_on,identity_r
     grant=save(frappe.get_doc(dict(doctype=ACCESS,patient=patient,company=company,portal_user=portal_user,care_contact=care_contact,expires_on=date,status='Pending Consent',granted_by=frappe.session.user,granted_at=now_datetime(),identity_reference=reference,consent_json=canonical(POLICY),consent_digest=digest(POLICY),active_key=active,request_key=key,request_digest=payload)))
     event(grant,'Hospital verified','登记实际本人身份核对依据；等待患者本人明确同意。');return get_access(grant.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def revoke_by_hospital(name,expected_modified,reason):
     actor_lock();grant=read(ACCESS,name,True);version(grant,expected_modified)
@@ -179,7 +191,7 @@ def verified_contact_content(raw,expected):
     if canonical(value)!=raw or digest(value)!=expected:frappe.throw('联系方式申请内容或摘要不一致，请联系医院核对。')
     return value
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_messages(name,page_number=1):
     from rehab.patient_message_receipts import projection
     grant,_=own(name);require_projection(grant,MESSAGE,{'body','sender','recipient','sent_at','direction'})
@@ -197,9 +209,9 @@ def lock_grant(name):
     return frappe.get_doc(ACCESS,name,for_update=True)
 
 def staff_message_grant(name,lock=False):
-    if not staff() or not (clinician() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not staff() or not (clinician() or 'Rehab Auditor' in business_functions()):deny()
     grant=lock_grant(name) if lock else frappe.get_doc(ACCESS,checked(text,name,'授权编号'))
-    if not native_scope(grant.patient,grant.company) or (not is_manager() and 'Rehab Auditor' not in frappe.get_roles() and grant.care_contact!=frappe.session.user):deny()
+    if not native_scope(grant.patient,grant.company) or (not is_manager() and 'Rehab Auditor' not in business_functions() and grant.care_contact!=frappe.session.user):deny()
     # Clinicians receive a narrow inbox projection without general grant-document
     # access; these source field levels still apply to their delegated copies.
     if not grant_projection_allowed({'patient','company','care_contact','portal_user','status','expires_on'}):deny()
@@ -241,7 +253,7 @@ def received_messages(company,days,include_receipts=False):
     return visible,n,now
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_received_messages(company,days=7,page_number=1,receipt_state='All'):
     company=checked(text,company,'机构');p=checked(page,page_number)
     if not isinstance(receipt_state,str) or receipt_state not in ('All','Unread','Read','Handled'):frappe.throw('请选择有效的留言处理状态。')
@@ -255,7 +267,7 @@ def get_received_messages(company,days=7,page_number=1,receipt_state='All'):
         days=n,as_of=str(now),receipt_counts=counts,receipt_state=receipt_state,external_notifications_sent=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_received_summary():
     if not clinician():return dict(applicable=False)
     visible,_,now=received_messages(None,1)
@@ -264,7 +276,7 @@ def get_received_summary():
         as_of=str(now),external_notifications_sent=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=12,seconds=60,user_based=True,ip_based=False)
 @atomic
 def send_message(name,body,request_id):
@@ -286,7 +298,7 @@ def append_message(grant,direction,recipient,body,request_id):
         schedule_hint(doc.name,recipient)
     return dict(name=doc.name,reused=False,external_notifications_sent=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def reply_message(name,body,request_id):
     actor_lock()
@@ -295,7 +307,7 @@ def reply_message(name,body,request_id):
     if not fields_allowed(MESSAGE,{'body','sender','recipient','sent_at','direction'}):deny()
     return append_message(grant,'Staff',grant.portal_user,body,request_id)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_team_messages(name,page_number=1):
     from rehab.patient_message_receipts import projection,MESSAGE_FIELDS
     grant=staff_message_grant(name);p=checked(page,page_number)
@@ -308,7 +320,7 @@ def get_team_messages(name,page_number=1):
         except frappe.PermissionError:pass
     return dict(messages=rows[:30],page=p,has_more=len(rows)>30,access=name,patient=grant.patient,company=grant.company,can_reply=can_reply)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_contact_change(name,content,request_id):
     patient_lock();grant,person=own(name,True,True);require_projection(grant,'Patient',{'mobile','phone','modified'})
@@ -321,7 +333,7 @@ def request_contact_change(name,content,request_id):
     doc=save(frappe.get_doc(dict(doctype=CHANGE,access=grant.name,patient=grant.patient,company=grant.company,requested_by=frappe.session.user,requested_at=now_datetime(),status='Submitted',content_json=canonical(c),content_digest=digest(c),patient_modified=person.modified,request_key=key,request_digest=payload)))
     event(grant,'Contact requested','本人提出联系方式申请；不修改登录账号或身份关联。');return dict(name=doc.name,status=doc.status)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_contact_changes(name,page_number=1):
     grant,_=own(name);require_projection(grant,'Patient',{'mobile','phone'});require_projection(grant,CHANGE,{'content_json','content_digest','status','patient_feedback','reviewed_at'})
     p=checked(page,page_number);rows=frappe.get_all(CHANGE,filters={'access':grant.name},fields=['name','content_json','content_digest','status','requested_at','reviewed_at','patient_feedback'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
@@ -332,7 +344,7 @@ def get_contact_changes(name,page_number=1):
             row['content'].pop('email');row['email_hidden']=True
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_owned_contact_change_handles(page_number=1):
     if not portal_account():deny()
     p=checked(page,page_number)
@@ -340,7 +352,7 @@ def get_owned_contact_change_handles(page_number=1):
     rows=frappe.get_all(CHANGE,filters={'requested_by':frappe.session.user,'status':'Submitted'},fields=['name','requested_at'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     return dict(handles=rows[:20],page=p,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel_contact_change(name):
     patient_lock();name=checked(text,name,'申请编号');row=frappe.db.get_value(CHANGE,{'name':name,'requested_by':frappe.session.user},['name','access'],as_dict=True)
@@ -355,9 +367,9 @@ def cancel_contact_change(name):
     if doc.status!='Submitted':frappe.throw('该申请已经处理，不能撤销。')
     doc.update(dict(status='Cancelled',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note='患者本人撤销未处理申请。'));save(doc);event(grant,'Contact cancelled','患者撤销未处理的联系方式申请。');return dict(name=name,status=doc.status)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_team_contact_changes(company=None,page_number=1):
-    if not (clinician() or (staff() and 'Rehab Auditor' in frappe.get_roles())):deny()
+    if not (clinician() or (staff() and 'Rehab Auditor' in business_functions())):deny()
     p=checked(page,page_number);rows=frappe.get_list(CHANGE,filters={'company':company} if company else {},fields=['name','access','patient','company','status','content_json','content_digest','requested_at','modified'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     from frappe.model import get_permitted_fields
     can_resolve=clinician();write_fields=set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))
@@ -369,7 +381,7 @@ def get_team_contact_changes(company=None,page_number=1):
             except frappe.PermissionError:pass
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20,can_resolve=can_resolve)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def resolve_contact_change(name,expected_modified,action,reason,confirmed=False,patient_feedback=''):
     actor_lock()
@@ -390,36 +402,36 @@ def resolve_contact_change(name,expected_modified,action,reason,confirmed=False,
         person.save()
     doc.update(dict(status='Applied' if action=='apply' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason,patient_feedback=feedback));save(doc);event(grant,'Contact '+doc.status,'医护按原生患者权限核对处理联系方式申请。');return dict(name=doc.name,status=doc.status)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_dashboard(name):
     from rehab.patient_portal_sources import dashboard
     grant,person=own(name);return dashboard(grant,person)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_timeline(name,kind,page_number=1):
     from rehab.patient_portal_sources import timeline
     grant,_=own(name);return timeline(grant,kind,checked(page,page_number))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_assessment_detail(name,assessment):
     from rehab.patient_portal_sources import assessment_detail
     grant,_=own(name);return assessment_detail(grant,assessment)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_assessment_comparison(name,assessment,scope='Encounter'):
     from rehab.patient_portal_sources import assessment_comparison
     grant,_=own(name);return assessment_comparison(grant,assessment,scope)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_treatment_history_detail(name,treatment):
     from rehab.patient_portal_sources import treatment_history_detail
     grant,_=own(name);return treatment_history_detail(grant,treatment)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_followup_detail(name,followup):
     from rehab.patient_portal_sources import followup_detail
     grant,_=own(name);return followup_detail(grant,followup)

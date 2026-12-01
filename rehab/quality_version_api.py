@@ -1,4 +1,5 @@
 """Reviewed, company-scoped versions of manually specified source-based ratios."""
+from rehab.function_access import business_whitelist
 import hashlib,json,urllib.error
 import frappe
 from frappe.utils import now_datetime
@@ -60,7 +61,7 @@ def usable(name,company,start,end,lock=False):
     source_relevant(read_candidate(doc.candidate,lock),lock)
     return doc
 
-@frappe.whitelist()
+@business_whitelist()
 def get_catalog(name):
     doc=read(name);require(EVENT,EVENT_FIELDS)
     return dict(catalog={k:doc.get(k) for k in ('name','company','candidate','version','valid_from','valid_to','status','definition_digest','created_by','reviewed_by','reviewed_at','review_note','modified')},
@@ -69,14 +70,14 @@ def get_catalog(name):
                 can_review=bool(doc.status=='Pending Review' and writer() and reviewer() and doc.created_by!=frappe.session.user),
                 can_withdraw=bool(doc.status=='Approved' and writer() and (is_manager() or doc.reviewed_by==frappe.session.user)))
 
-@frappe.whitelist()
+@business_whitelist()
 def list_catalogs(company,approved_only=False):
     check_company(company);require(CATALOG,FIELDS-{'definition_json'})
     filters={'company':company}
     if approved_only in (True,1,'1','true'):filters['status']='Approved'
     return frappe.get_list(CATALOG,filters=filters,fields=['name','version','valid_from','valid_to','status','created_by','reviewed_by','definition_digest'],order_by='creation desc',limit_page_length=200)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_catalog(company,candidate,definition,request_id):
     check_company(company,True);require(CATALOG,FIELDS);require(EVENT,EVENT_FIELDS)
@@ -94,7 +95,7 @@ def create_catalog(company,candidate,definition,request_id):
         status='Pending Review',definition_json=canonical(value),definition_digest=digest(value),created_by=frappe.session.user,request_key=key,request_digest=payload)))
     event(doc,'Created','提交版本定义，须由独立临床人员逐项核对原文与公式。');return get_catalog(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_catalog(name,expected_modified,action,reason,source_confirmed=False,formula_confirmed=False,period_confirmed=False):
     if action not in ('approve','reject','withdraw'):frappe.throw('版本操作无效。')

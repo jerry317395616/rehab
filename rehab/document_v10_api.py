@@ -1,4 +1,5 @@
 """V10 document and quality workflows with source-bound, auditable commands."""
+from rehab.function_access import business_whitelist
 import importlib,json
 import frappe
 from frappe.utils import nowdate,now_datetime,get_system_timezone
@@ -16,7 +17,7 @@ def module(menu):
     if menu not in MODULES:frappe.throw('文书与质控菜单无效。')
     return importlib.import_module('rehab.document_v10_'+MODULES[menu])
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
     from rehab.treatment_v9_api import bootstrap as previous
     result=previous()
@@ -24,7 +25,7 @@ def bootstrap():
     result['version']='v10-documents-20261106'
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options(patient='',encounter='',episode=''):
     S.access()
     from rehab.clinical_v8_api import options as previous
@@ -33,29 +34,29 @@ def options(patient='',encounter='',episode=''):
     result['now']=str(now_datetime());result['date']=nowdate();result['timezone']=get_system_timezone()
     return result
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def directory(company,search='',selected=''):
     from rehab.clinical_v8_api import directory as previous
     return previous(company,search,selected)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def source_options(patient,encounter,episode='',kind=''):
     from rehab.document_v10_sources import source_options as read
     with S.queue_cache():return read(patient,encounter,episode)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def queue(menu,filters=None,page=1,page_size=20):
     S.access()
     from rehab.document_v10_document_rules import document_page_size
     size=checked(document_page_size,page_size)
     with S.queue_cache():return S.plain(module(menu).queue(checked(object_value,frappe.parse_json(filters) or {}),checked(page_rule,page),**({'page_size':size} if menu=='01' else {})))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def detail(menu,name,episode=''):
     S.access()
     with S.queue_cache():return S.plain(module(menu).detail(S.V.ident(name),**({'episode':episode} if menu in ('01','02') else {})))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(menu,action,data):
     S.access()
     with S.queue_cache():return S.plain(module(menu).preview(action,checked(object_value,frappe.parse_json(data) or {})))
@@ -64,13 +65,13 @@ def receipt_for(doc):
     S.verify_refs(json.loads(doc.refs_json))
     return dict(json.loads(doc.receipt_json),request_id=doc.request_id,found=True,operation=doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     S.access();request=checked(request_id,request)
     name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request},'name')
     return receipt_for(frappe.get_doc(S.OP,name)) if name else dict(found=False,request_id=request)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request,data):
     S.access()
@@ -92,19 +93,19 @@ def command(action,request,data):
             refs_json=canonical(refs),receipt_json=canonical(dict(result,message=result.get('message') or '本次办理已保存，请核对原始业务回执。')),extra_json=canonical(extra))).insert(ignore_permissions=True)
     return receipt_for(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def history(name):
     doc=S.read(name)
     names=frappe.get_all(S.RECORD,filters={'root_record':doc.root_record},pluck='name',order_by='revision desc',limit_page_length=101)
     if len(names)>100:frappe.throw('版本过多，请按原业务编号申请审计。')
     return dict(versions=[dict(S.public(S.read(n)),events=S.history(S.read(n))) for n in names])
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download_package(name):
     from rehab.document_v10_metrics import download_package as download
     result=download(name);frappe.db.commit();return result
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download_report(name):
     from rehab.document_v10_metrics import download_report as download
     result=download(name);frappe.db.commit();return result

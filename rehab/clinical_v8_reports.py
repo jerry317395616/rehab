@@ -1,4 +1,5 @@
 """Read-only reports, independent amendments/void review and audited outputs."""
+from rehab.function_access import business_whitelist
 import base64,html,json
 from urllib.parse import quote
 import frappe
@@ -195,7 +196,7 @@ def order_output(order,key,data,request):
     return prepare_output(doc,html_shell(body),data.get('format','pdf'))
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name):
     name=S.V.ident(name);owned=frappe.db.get_value(S.RECORD,{'name':name,'kind':'Output','author':frappe.session.user},['name','content_digest'],as_dict=True)
     try:

@@ -199,32 +199,12 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1
-  },
-  {
    "role": "Rehab Physician",
    "read": 1,
    "select": 1
   },
   {
    "role": "Rehab Therapist",
-   "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Nurse",
-   "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Clinical Reviewer",
-   "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Auditor",
    "read": 1,
    "select": 1
   }

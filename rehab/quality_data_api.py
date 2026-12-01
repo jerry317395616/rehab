@@ -1,3 +1,4 @@
+from rehab.function_access import business_whitelist
 import csv,io,json,traceback,uuid
 import frappe
 from frappe.utils import now_datetime
@@ -37,7 +38,7 @@ def event(doc,action,reason):save(frappe.get_doc(dict(doctype=EVENT,reference_ty
 def assign_resource(doc,value):
     c=checked(resource_content,value);doc.content_json=canonical(c);doc.content_digest=digest(c);doc.period_start=c['start'];doc.period_end=c['end'];doc.basis=c['basis']
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(company=None):
     access();people=[]
     if company and not _visible_link('Company',company):frappe.throw('无权读取所选机构。',frappe.PermissionError)
@@ -46,7 +47,7 @@ def get_options(company=None):
             if reviewer(row.name) and _visible_link('Company',company,row.name):people.append(row)
     return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),variables=VARIABLES,resource_fields=RESOURCES,can_resources=bool(is_manager() and writer()),can_request=writer(),reviewers=people)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_resource(name):
     doc=read(LEDGER,name);own=doc.created_by==frappe.session.user or is_manager()
     return dict(resource={k:doc.get(k) for k in RESOURCE_FIELDS},content=json.loads(doc.content_json),
@@ -54,14 +55,14 @@ def get_resource(name):
         can_review=doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
         can_withdraw=doc.status=='Verified' and writer() and (own or doc.reviewed_by==frappe.session.user),can_copy=bool(is_manager() and writer() and doc.status in ('Verified','Superseded','Withdrawn')))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_resources(company=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
     rows=frappe.get_list(LEDGER,filters={'company':company} if company else {},fields=RESOURCE_FIELDS,order_by='period_end desc,creation desc',limit_start=(page-1)*20,limit_page_length=21)
     return dict(resources=rows[:20],page=page,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_resource(company,content,request_id,correction_of=None):
     access()
@@ -77,7 +78,7 @@ def create_resource(company,content,request_id,correction_of=None):
     doc=frappe.get_doc(dict(doctype=LEDGER,company=company,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,correction_of=correction_of,request_key=key,request_digest=payload))
     assign_resource(doc,c);save(doc);event(doc,'Created','建立期间资源台账；不根据排班或系统账号推测注册医护人数。');return get_resource(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_resource(name,expected_modified,content):
     actor_lock();doc=read(LEDGER,name,True);version(doc,expected_modified)
@@ -88,7 +89,7 @@ def update_resource(name,expected_modified,content):
         if any(before[k]!=c[k] for k in ('start','end','basis')):frappe.throw('修订不能改变资源期间和口径。')
     assign_resource(doc,c);doc.last_edited_by=frappe.session.user;save(doc);event(doc,'Edited','更新未提交资源台账。');return get_resource(name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_resource(name,expected_modified,action,reason,assigned_reviewer=None,confirmed=False):
     actor_lock();doc=read(LEDGER,name,True);version(doc,expected_modified);reason=checked(text,reason,'核验说明',2000);caps=get_resource(name)
@@ -111,7 +112,7 @@ def change_resource(name,expected_modified,action,reason,assigned_reviewer=None,
     else:frappe.throw('当前状态或权限不允许此资源操作。',frappe.PermissionError)
     doc.review_note=reason;save(doc);event(doc,action,reason);return get_resource(name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_dataset(company,start,end,mode,department=None,resource_ledger=None,coverage_reference='',request_id=None):
     access();checked(period,start,end)
@@ -171,7 +172,7 @@ def data_of(doc):
     if snapshot_digest(data,json.loads(doc.refs_json))!=doc.data_digest:frappe.throw('冻结数据集摘要不一致。')
     return data
 
-@frappe.whitelist()
+@business_whitelist()
 def get_dataset(name,page=1):
     doc=read(DATASET,name);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -186,7 +187,7 @@ def get_dataset(name,page=1):
         can_recall=doc.review_status=='In Review' and writer() and own,can_withdraw=doc.review_status=='Approved' and writer() and (own or doc.reviewed_by==frappe.session.user))
     return out
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def missing_operands(name,operand,page=1):
     from rehab.quality_data_rules import missing_operand_rows
     doc=read(DATASET,name);data=data_of(doc);page=checked(int,page)
@@ -196,14 +197,14 @@ def missing_operands(name,operand,page=1):
     return dict(**result,data_digest=doc.data_digest,as_of=data['as_of'])
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_datasets(company=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
     rows=frappe.get_list(DATASET,filters={'company':company} if company else {},fields=DATA_FIELDS,order_by='creation desc',limit_start=(page-1)*20,limit_page_length=21)
     return dict(datasets=rows[:20],page=page,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def check_dataset(name):
     from rehab.quality_data_sources import source_state
     doc=read(DATASET,name);data=data_of(doc);state=source_state(doc,data)
@@ -214,7 +215,7 @@ def require_ready(name):
     if doc.review_status!='Approved' or not ready(data) or check_dataset(name)['state']!='Current':frappe.throw('源数据集尚未核验完整或原始依据已变化，请重新采集、审核。')
     return doc,data
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_dataset(name,expected_modified,action,reason,assigned_reviewer=None,coverage_confirmed=False,definitions_confirmed=False):
     actor_lock();doc=read(DATASET,name,True);version(doc,expected_modified);reason=checked(text,reason,'数据集核验说明',2000);caps=get_dataset(name);data=data_of(doc)
@@ -232,12 +233,12 @@ def change_dataset(name,expected_modified,action,reason,assigned_reviewer=None,c
     else:frappe.throw('当前状态或权限不允许此数据集操作。',frappe.PermissionError)
     doc.review_note=reason;save(doc);event(doc,action,reason);return get_dataset(name)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(reference_type,name):
     if reference_type not in (LEDGER,DATASET):frappe.throw('记录类型无效。')
     read(reference_type,name);return frappe.get_list(EVENT,filters={'reference_type':reference_type,'reference_name':name},fields=['actor','action','reason','event_time','digest'],order_by='creation desc',limit_page_length=100)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_dataset_page(name,page=1):
     if not all(frappe.has_permission(dt,'export') for dt in ('Patient','Inpatient Record')):frappe.throw('台账须有原生患者和住院导出权限。',frappe.PermissionError)
     result=get_dataset(name,page);doc=result['dataset']
@@ -249,7 +250,7 @@ def export_dataset_page(name,page=1):
         out.writerow(["'"+str(x) if str(x).lstrip().startswith(('=','+','-','@','\t','\r')) else str(x) for x in cells])
     return dict(content=stream.getvalue(),data_digest=doc['data_digest'],has_more=result['has_more'],admissions=result['summary']['admissions'])
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_report_from_dataset(name,request_id,correction_of=None,operand_mapping=None):
     from rehab import quality_api as qa

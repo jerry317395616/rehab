@@ -1,4 +1,5 @@
 """Read-only patient workbench, preserving each source's row and field permissions."""
+from rehab.function_access import business_whitelist, business_functions
 from datetime import date
 import re
 import frappe
@@ -31,7 +32,7 @@ IP_FIELDS = {'patient','company','medical_department','status','admitted_datetim
 
 
 def access():
-    if not has_app_permission() or not (is_manager() or ROLES.intersection(frappe.get_roles())):
+    if not has_app_permission() or not (is_manager() or ROLES.intersection(business_functions())):
         frappe.throw('您没有患者中心的访问权限。', frappe.PermissionError)
 
 
@@ -179,7 +180,7 @@ def grouped_counts(dt, patients, filters):
     return result
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name',therapist='',therapy_type=''):
     return _queue(**locals())
 
@@ -435,7 +436,7 @@ def resource_labels(rows):
             if k in r:r[k+'_label']=labels.get(r[k])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(patient,section,encounter='current',page=1,episode=None):
     access();person=patient_doc(patient);page=_page(page)
     if section not in SPECS:frappe.throw('业务板块无效。')
@@ -449,7 +450,7 @@ def get_records(patient,section,encounter='current',page=1,episode=None):
     return dict(doctype=spec['doctype'],title=spec['title'],accessible=available,scope=spec['scope'],scope_label=spec['scope_label'],reason=spec.get('reason'),rows=rows[:PAGE_SIZE],page=page,has_more=len(rows)>PAGE_SIZE)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_profile(patient):
     """Project only individually permitted fields from the native patient record."""
     access();person=patient_doc(patient);meta=frappe.get_meta('Patient')
@@ -493,7 +494,7 @@ def timeline_cases(person,selected,episode=None):
     return items
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_timeline(patient,encounter='current',page=1,episode=None):
     """Read actual, authorized transition events; never infer an event from modified."""
     access();person=patient_doc(patient);page=_page(page)
@@ -541,7 +542,7 @@ def get_timeline(patient,encounter='current',page=1,episode=None):
         unavailable=unavailable,scope='本次康复过程的明确关联' if episode else '所选就诊及标注为患者级的记录' if selected else '患者全部记录')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_workspace(patient,encounter='current',episode=None):
     access();person=patient_doc(patient);options,selected,episode=episode_context(person,_text(encounter,'就诊',160),episode)
     day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]
@@ -564,7 +565,7 @@ def get_workspace(patient,encounter='current',episode=None):
                 assigned_to=row.get('assigned_to') or row.get('clinical_reviewer'),treatment_task=row.get('treatment_task'),scope='episode' if episode else view_section_scope(person,selected,key)['scope'])
             item['action_label']='查看评估' if key=='assessments' else '查看医嘱' if key=='orders' else '查看任务' if key=='treatments' else '查看护理'
             if key=='assessments' and row.assigned_to==frappe.session.user:item['action_label']='填写评估'
-            if key=='orders' and row.status=='Pending Review' and row.clinical_reviewer==frappe.session.user and 'Rehab Clinical Reviewer' in frappe.get_roles():item['action_label']='审核医嘱'
+            if key=='orders' and row.status=='Pending Review' and row.clinical_reviewer==frappe.session.user and 'Rehab Clinical Reviewer' in business_functions():item['action_label']='审核医嘱'
             if key=='treatments' and row.status in ('Scheduled','Accepted'):
                 item['execution_state']='执行条件待核验'
                 if allowed('Rehab Order',{'status','signature_verified'}):
@@ -596,4 +597,4 @@ def get_workspace(patient,encounter='current',episode=None):
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',episode=episode['episode'] if episode else None,metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
         recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',care_summary=summary,allergy=allergy,date=day,timezone=get_system_timezone(),
         capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and live_visit and (not selected or selected.get('source_access',True))),
-            can_assign_assessment=bool((is_manager() or 'Rehab Physician' in frappe.get_roles()) and live_visit)))
+            can_assign_assessment=bool((is_manager() or 'Rehab Physician' in business_functions()) and live_visit)))

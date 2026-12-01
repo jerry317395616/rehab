@@ -311,9 +311,6 @@ export default function RoleManagement({ refresh }: { refresh: number }) {
               setSearch(value.trim());
             }}
           />,
-          <Button key="create" type="primary" onClick={() => setEditor({})}>
-            新增角色
-          </Button>,
         ]}
       />
       {editor && (

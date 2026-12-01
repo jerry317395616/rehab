@@ -1,3 +1,4 @@
+from rehab.function_access import business_whitelist
 import csv,io,json,traceback
 import frappe
 from frappe.utils import now_datetime
@@ -15,7 +16,7 @@ def access():
     if not staff():frappe.throw('无权访问全院筛查统计。',frappe.PermissionError)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     from rehab.quality_permissions import reader,writer
@@ -35,7 +36,7 @@ def read(name):
     return doc
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_census(company,department=None,request_id=None):
     access();filters(company,department);actor_lock();key=request_key('census',request_id);payload=digest([company,department or ''])
@@ -114,7 +115,7 @@ def build(name):
     finally:frappe.set_user(original)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_census(name,page=1):
     doc=read(name);page=checked(int,page)
     if not 1<=page<=100000:frappe.throw('页码无效。')
@@ -131,7 +132,7 @@ def get_census(name,page=1):
     return result
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_censuses(company=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -139,7 +140,7 @@ def get_censuses(company=None,page=1):
     return dict(runs=rows[:20],page=page,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_page(name,page=1):
     for dt in ('Patient','Inpatient Record'):
         if not frappe.has_permission(dt,'export'):frappe.throw('台账需要原生患者与住院记录的导出权限。',frappe.PermissionError)

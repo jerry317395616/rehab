@@ -1,4 +1,5 @@
 """Private immutable billing evidence with source-authorized download and replay."""
+from rehab.function_access import business_whitelist
 import hashlib
 import json
 import uuid
@@ -71,7 +72,7 @@ def authorized_file(name,skip_record=None):
     return file
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def upload(record,expected_modified,request):
     try:uuid.UUID(str(request))
@@ -104,7 +105,7 @@ def upload(record,expected_modified,request):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     S.access()
     name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request,'action':'evidence.upload'},'name')
@@ -114,7 +115,7 @@ def receipt(request):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name):
     file=authorized_file(name);data=file.get_content()
     evidence=frappe.get_doc(S.RECORD,file.attached_to_name)

@@ -1,4 +1,5 @@
 """Equipment workbench projections, with the original write APIs as authority."""
+from rehab.function_access import business_whitelist
 from collections import Counter, defaultdict
 from datetime import timedelta
 
@@ -46,7 +47,7 @@ def scoped_rows(doctype, names, fields, extra=None):
     return values
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     now = now_datetime()
@@ -54,7 +55,7 @@ def get_options():
                 default_scope='mine' if not E.is_manager() else 'all')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(company=None, department=None, search='', view='all', page=1, starts_at=None, ends_at=None):
     access()
     page = E.rule(E.integer, page, '页码')
@@ -108,7 +109,7 @@ def get_queue(company=None, department=None, search='', view='all', page=1, star
                 timezone=get_system_timezone(), basis='按授权设备统计；待办为设备数，一台设备可同时属于多个分类。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_context(name):
     access()
     # The existing detail endpoint applies row permissions and owns the source rules.
@@ -125,7 +126,7 @@ def get_context(name):
     return result
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_inspection(name):
     access()
     body = {'schema_snapshot', 'schema_digest', 'answers_json', 'notes', 'content_digest'}
@@ -134,7 +135,7 @@ def get_inspection(name):
     return E.get_inspection(name)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_affected(name, hold):
     access()
     E.resource(name)
@@ -151,7 +152,7 @@ def get_affected(name, hold):
     return dict(readable=True, rows=rows[:30], has_more=len(rows) > 30)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_events(name):
     access()
     E.resource(name)

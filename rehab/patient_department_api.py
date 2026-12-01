@@ -1,4 +1,5 @@
 """Explicit, immutable actual department entry records, tied to source visits."""
+from rehab.function_access import business_whitelist, business_functions
 from contextvars import ContextVar
 import frappe
 from frappe.model.document import Document
@@ -29,18 +30,18 @@ def latest(person,selected):
     return frappe.db.get_value(DT,{'patient':person.name,'company':selected['company'],'encounter_key':selected['key'],'department':selected['department']},
         ['name','entered_at','recorded_at','recorded_by','evidence','previous'],as_dict=True,order_by='creation desc, name desc')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_entry(patient,encounter):
     person,selected=context(patient,encounter)
-    roles=set(frappe.get_roles());can_write=bool(is_manager() or roles.intersection({'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse','Rehab Therapist'}))
+    roles=set(business_functions());can_write=bool(is_manager() or roles.intersection({'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse','Rehab Therapist'}))
     return dict(entry=latest(person,selected),department=selected['department'],can_write=can_write,
         notice='人工登记的实际入科时间；HIS 接口未接通，不以入院或床位入住时间推算。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def record_entry(patient,encounter,entered_at,evidence,expected_previous='',request_id=None,confirmed=False):
     person,selected=context(patient,encounter)
-    if not (is_manager() or set(frappe.get_roles()).intersection({'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse','Rehab Therapist'})):
+    if not (is_manager() or set(business_functions()).intersection({'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse','Rehab Therapist'})):
         frappe.throw('当前岗位不能登记入科时间。',frappe.PermissionError)
     if confirmed not in (True,1,'1') or not entered_at:frappe.throw('请核对患者、就诊和实际入科时间。')
     at=get_datetime(entered_at);now=now_datetime()

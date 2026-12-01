@@ -1,4 +1,5 @@
 """Versioned directory and independent manual credential review. No clinical execution API."""
+from rehab.function_access import business_whitelist, business_functions
 import json,uuid
 import frappe
 from frappe.utils import now_datetime,today
@@ -21,23 +22,23 @@ CREDENTIAL_HEADER={'name','company','practitioner','qualification_code','status'
 
 def credential_reader():
     from rehab.insurance_sources import insurance_reader
-    return review_user() or 'Rehab Auditor' in frappe.get_roles() or insurance_reader()
+    return review_user() or 'Rehab Auditor' in business_functions() or insurance_reader()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():
     require_staff()
-    return dict(can_create=is_manager(),can_read_credentials=credential_reader(),can_read_enforcement=is_manager() or 'Rehab Auditor' in frappe.get_roles(),clinical_checks_active=False)
+    return dict(can_create=is_manager(),can_read_credentials=credential_reader(),can_read_enforcement=is_manager() or 'Rehab Auditor' in business_functions(),clinical_checks_active=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_catalog_import_template(schema):
     manager()
     from rehab.insurance_import_rules import template,MAX_BYTES
     return dict(csv=checked(template,schema),max_bytes=MAX_BYTES,max_rows=1000)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_catalog_import(company,payor,schema,content,existing_catalog=None):
     """Read-only mapping preflight. Saving/reviewing still checks original sources."""
     manager()
@@ -52,7 +53,7 @@ def preview_catalog_import(company,payor,schema,content,existing_catalog=None):
                 notice='仅核对目录映射及来源，不导入价格、报销比例、支付条件或临床规则。填入草稿后仍须核对实际政策依据、保存并独立审核；保存与审核时重新核查来源。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_source(kind,search='',page_number=1,code_system=None):
     require_staff();p=checked(page,page_number);kind=checked(text,kind,'医保来源类型')
     # An explicit allowlist prevents this source picker becoming a general
@@ -71,7 +72,7 @@ def search_source(kind,search='',page_number=1,code_system=None):
     return dict(sources=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_credentials(company,page_number=1):
     require_staff();company=checked(text,company,'机构');p=checked(page,page_number)
     if not credential_reader() or not _visible_link('Company',company) or not own_fields(CREDENTIAL,CREDENTIAL_HEADER) or not fields_allowed('Healthcare Practitioner',FIELDS['Healthcare Practitioner']):deny()
@@ -141,11 +142,11 @@ def creator_check(dt,value):
     with current_sources():return policy_sources(value) if dt==POLICY else credential_sources(value)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_policy(name):return result(read(POLICY,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_credential(name):return result(read(CREDENTIAL,name))
 
 
@@ -157,15 +158,15 @@ def history(dt,name,page_number):
     return dict(events=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_policy_history(name,page_number=1):return history(POLICY,name,page_number)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_credential_history(name,page_number=1):return history(CREDENTIAL,name,page_number)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_policies(company,payor=None,page_number=1):
     require_staff();company=checked(text,company,'机构');p=checked(page,page_number)
     if not _visible_link('Company',company) or not own_fields(POLICY,HEADER):deny()
@@ -179,7 +180,7 @@ def get_policies(company,payor=None,page_number=1):
     return dict(policies=rows[:20],page=p,has_more=len(rows)>20,can_create=is_manager())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_policy(content,request_id,previous_policy=None):
     actor_lock();value=checked(normalize_policy,content);snapshot=creator_check(POLICY,value)
@@ -199,7 +200,7 @@ def create_policy(content,request_id,previous_policy=None):
     log(doc,'Policy drafted','建立未发布的目录及规则草稿；不启用诊疗或计费校验。');return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_credential(content,request_id):
     actor_lock();value=checked(normalize_credential,content);snapshot=creator_check(CREDENTIAL,value)
@@ -223,12 +224,12 @@ def update(dt,name,expected_modified,content):
     save(doc);log(doc,'Draft updated','修改尚未提交审核的医保配置。');return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_policy(name,expected_modified,content):return update(POLICY,name,expected_modified,content)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_credential(name,expected_modified,content):return update(CREDENTIAL,name,expected_modified,content)
 
@@ -244,12 +245,12 @@ def submit(dt,name,expected_modified,reviewer,confirmed):
     doc.update(dict(status='Pending Review',reviewer=reviewer,submitted_at=now_datetime()));save(doc);log(doc,'Review requested','申请指定岗位实际核对政策依据或资质档案。');return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_policy(name,expected_modified,reviewer,confirmed=False):return submit(POLICY,name,expected_modified,reviewer,confirmed)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_credential(name,expected_modified,reviewer,confirmed=False):return submit(CREDENTIAL,name,expected_modified,reviewer,confirmed)
 
@@ -273,12 +274,12 @@ def review(dt,name,expected_modified,decision,reason,confirmed):
     save(doc);log(doc,'Review '+decision,reason);return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_policy(name,expected_modified,decision,reason,confirmed=False):return review(POLICY,name,expected_modified,decision,reason,confirmed)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_credential(name,expected_modified,decision,reason,confirmed=False):return review(CREDENTIAL,name,expected_modified,decision,reason,confirmed)
 
@@ -294,11 +295,11 @@ def withdraw(dt,name,expected_modified,reason):
     doc.status='Withdrawn';doc.withdraw_reason=checked(text,reason,'停止使用的实际依据',2000);save(doc);log(doc,'Withdrawn',doc.withdraw_reason);return dict(name=doc.name,status=doc.status,modified=doc.modified)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_policy(name,expected_modified,reason):return withdraw(POLICY,name,expected_modified,reason)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_credential(name,expected_modified,reason):return withdraw(CREDENTIAL,name,expected_modified,reason)

@@ -1,4 +1,5 @@
 """Frappe API for the three V15 workbench entries."""
+from rehab.function_access import business_whitelist
 import csv
 from io import StringIO
 
@@ -15,7 +16,7 @@ ROLE_NAMES = {'Rehab Physician':'康复医师','Rehab Therapist':'治疗师','Re
 ACTION_MENU = dict(layout='01', nudge='01', transfer='01', receive='01', read='03', retry='03', report='02')
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
     from rehab.specialty_v14_api import bootstrap as prior
     from rehab.admin_role_api import apply_visibility
@@ -31,7 +32,7 @@ def bootstrap():
     return apply_visibility(result)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def options(menu):
     S.require(menu)
     return dict(roles=[dict(value=r,label=label) for r,label in ROLE_NAMES.items() if r in S.roles()],
@@ -48,7 +49,7 @@ def default_layout():
     return dict(cards=DEFAULT_CARDS,hidden=['workload'],company='',department='',window='today',order='due')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def personal(role, day, company='', department=''):
     S.require('01')
     D.window(day)
@@ -92,13 +93,13 @@ def personal(role, day, company='', department=''):
                 layout_version=str(layout.modified) if layout else '')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def task(kind, name):
     S.require('01')
     return T.serialize(T.source(kind,name),True)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def verify(kind,name,version,bedside=0,confirmed=0):
     S.require('01')
     doc = T.source(kind,name)
@@ -110,20 +111,20 @@ def verify(kind,name,version,bedside=0,confirmed=0):
     return T.serialize(doc)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def candidates(name,version,receiver=None,search=''):
     S.require('01')
     value = T.transfer_preview(name,version,receiver,search=search)
     return dict(eligible=True) if receiver else value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def transfer_detail(name):
     S.require('01')
     return T.transfer_view(name)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def department(company,department,day,cutoff=None,snapshot=None):
     S.require('02')
     result = D.overview(company,department,day,cutoff)
@@ -132,31 +133,31 @@ def department(company,department,day,cutoff=None,snapshot=None):
     return result
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def inbox(day=None):
     S.require('03')
     return M.inbox(day)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def message(name,sender=0):
     S.require('03')
     return M.message(name,str(sender)=='1')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def failures(company,department):
     S.require('03')
     return M.failures(company,department)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def channel(name):
     S.require('03')
     return M.external(name)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def receipt(action,request_id):
     S.require(ACTION_MENU.get(action))
     if action=='retry' and not S.authorized(S.OPS):
@@ -246,7 +247,7 @@ def apply(action,data,request_id):
     S.deny()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request_id,data):
     S.require(ACTION_MENU.get(action))
@@ -258,7 +259,7 @@ def command(action,request_id,data):
     return S.once(action,request_id,args,lambda:apply(action,args,request_id))
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name):
     S.require('02')
     doc=S.find(name,'report')

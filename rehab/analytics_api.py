@@ -1,4 +1,5 @@
 """Permission-scoped multidimensional actual operations and accounting reports."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from rehab.economics_rules import request,aggregate,DIMENSIONS,COST_DIMENSIONS,number,n,exact_arithmetic
 from rehab.economics_sources import access,collect,Native,deny
@@ -8,14 +9,14 @@ from rehab.protocol_api import checked
 from rehab.patient_portal_rules import digest,page
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():
-    access();roles=set(frappe.get_roles());admin=frappe.session.user=='Administrator'
+    access();roles=set(business_functions());admin=frappe.session.user=='Administrator'
     finance=admin or bool(roles&{'Accounts User','Accounts Manager'})
     return dict(dimensions=list(DIMENSIONS),can_finance=finance,can_manage=admin or {'Rehab Manager','Accounts Manager'}<=roles,can_read_economics=finance and (admin or bool(roles&{'Rehab Manager','Rehab Auditor'})))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @exact_arithmetic
 def get_report(company,starts_on,ends_on,dimensions,filters=None,financial=False):
     if financial is not True and financial is not False:frappe.throw('请选择运营或原生财务分析。')
@@ -30,7 +31,7 @@ def get_report(company,starts_on,ends_on,dimensions,filters=None,financial=False
         return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_sources(company,starts_on,ends_on,dimensions,filters=None,financial=False,page_number=1,source_digest=None):
     if financial is not True and financial is not False:frappe.throw('来源用途无效。')
     access(financial);q=checked(request,company,starts_on,ends_on,dimensions,filters);p=checked(page,page_number)

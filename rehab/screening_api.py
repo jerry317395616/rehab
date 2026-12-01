@@ -1,4 +1,5 @@
 """Reviewed early rehabilitation screening, inbox, and atomic assessment dispatch."""
+from rehab.function_access import business_whitelist, business_functions
 import csv
 import io
 import json
@@ -32,11 +33,11 @@ def can_write():
 
 
 def can_assign():
-    return staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles())
+    return staff() and (is_manager() or 'Rehab Physician' in business_functions())
 
 
 def can_screen():
-    return staff() and (is_manager() or bool({'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles())))
+    return staff() and (is_manager() or bool({'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(business_functions())))
 
 
 def save(doc, action):
@@ -92,7 +93,7 @@ def validate_content(content,company):
         if not _visible_link('Company',company,route['recipient']) or not _visible_link('Medical Department',route['department'],route['recipient']) or not allowed(value,route['recipient']):
             frappe.throw('临床通知接收人须具备所选机构、科室及规则原始字段的读取权限。')
     recipient=value['recipient']
-    if not staff(recipient) or not _visible_link('Company',company,recipient) or not allowed(value,recipient) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(recipient)):
+    if not staff(recipient) or not _visible_link('Company',company,recipient) or not allowed(value,recipient) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(business_functions(recipient)):
         frappe.throw('收件人须为已启用、可读本机构及所需原始字段的康复医护系统账号。')
     return value
 
@@ -104,7 +105,7 @@ def rule_result(doc):
                 can_withdraw=doc.status in ('Published','Scheduled') and can_write(),can_copy=can_write(),active=active(doc))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(company=None):
     access()
     users=[]
@@ -116,7 +117,7 @@ def get_options(company=None):
     return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),users=users,can_write=can_write(),can_review=reviewer(),can_assign=can_assign(),can_screen=can_screen())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_rules(company=None,status=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -129,11 +130,11 @@ def get_rules(company=None,status=None,page=1):
     return dict(rules=rows[:20],page=page,has_more=len(rows)>20)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_rule(name):return rule_result(read(RULE,name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_rule(company,content,request_id,copy_from=None):
     access()
@@ -156,7 +157,7 @@ def create_rule(company,content,request_id,copy_from=None):
     event(doc,'Created','建立独立规则草稿。');return rule_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_rule(name,expected_modified,content):
     actor_lock();doc=read(RULE,name,True);version(doc,expected_modified)
@@ -165,7 +166,7 @@ def update_rule(name,expected_modified,content):
     save(doc,'edit');event(doc,'Edited','修改草稿，未发布。');return rule_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_rule(name,expected_modified,action,reason,assigned_reviewer=None,confirmed=False):
     from rehab.knowledge_rules import confirmation
@@ -252,7 +253,7 @@ def recipient_ready(doc,source):
     user=doc.recipient;value=json.loads(doc.content_json)
     links=[('Inpatient Record',source['admission']),('Patient',source['patient']),('Company',source['company']),('Medical Department',source['department'])]
     if source['vital']:links.append(('Vital Signs',source['vital']['name']))
-    if not staff(user) or not allowed(value,user) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(user)) or any(name and not _visible_link(dt,name,user) for dt,name in links):
+    if not staff(user) or not allowed(value,user) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(business_functions(user)) or any(name and not _visible_link(dt,name,user) for dt,name in links):
         frappe.throw('指定收件人已停用或不能读取本次临床来源，请先由管理者修订规则收件人。')
 
 
@@ -301,7 +302,7 @@ def case_chain(rule,admission):
     return checked(ordered_cases,rows,rule,admission)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_radar(company,department=None,page=1):
     filters(company,department);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -312,7 +313,7 @@ def get_radar(company,department=None,page=1):
     return dict(available=True,rows=rows,page=page,has_more=more,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页的可见在院患者；未匹配不代表低风险。',can_assign=can_assign())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_ledger(company,department=None):
     filters(company,department)
     if not all(frappe.has_permission(dt,'export') for dt in ('Patient','Inpatient Record')):frappe.throw('导出台账需要患者和住院记录的原生导出权限。',frappe.PermissionError)
@@ -326,7 +327,7 @@ def export_ledger(company,department=None):
     return dict(filename='康复筛查台账-'+str(at.date())+'.csv',content='\ufeff'+data.getvalue(),patients=len(rows),as_of=str(at),unavailable_rules=unavailable)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def screen_admission(admission,rule):
     access()
@@ -366,7 +367,7 @@ def screen_admission(admission,rule):
     dispatch(case,doc,current);return case_result(case)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def screen_batch(items):
     access()
@@ -394,11 +395,11 @@ def case_result(case):
                 can_assign=can_assign() and case.status=='Confirmed' and case.review_digest==current['source_digest'] and current['active'] and current['match']['state']=='Matched')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_case(name):return case_result(read(CASE,name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_inbox(company=None,status=None,mine=1,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -412,7 +413,7 @@ def get_inbox(company=None,status=None,mine=1,page=1):
     return dict(cases=rows[:20],page=page,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_attention():
     """Pending screening notices, subject to the current native source scope."""
     access()
@@ -435,7 +436,7 @@ def get_my_attention():
                 as_of=str(now_datetime()),external_delivery_proven=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_case(name,expected_modified,source_digest,decision,reason):
     actor_lock();case=read(CASE,name,True);version(case,expected_modified)
@@ -447,7 +448,7 @@ def review_case(name,expected_modified,source_digest,decision,reason):
     save(case,'review');event(read(RULE,case.rule),decision,case.review_note,case,source_digest,current['source']);return case_result(case)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def assign_batch(cases,assignments,stage,due_date,remarks,request_id):
     access()
@@ -479,13 +480,13 @@ def assign_batch(cases,assignments,stage,due_date,remarks,request_id):
     return get_batch(batch.name)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_batch(name):
     doc=read(BATCH,name)
     return dict(name=doc.name,actor=doc.actor,cases=json.loads(doc.cases_json),tasks=[_public_task(_read_task(n)) for n in json.loads(doc.tasks_json)])
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_events(rule=None,screening_case=None):
     access()
     if screening_case:doc=read(CASE,screening_case);rule=doc.rule
@@ -497,7 +498,7 @@ def get_events(rule=None,screening_case=None):
     return rows
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_event(name):
     doc=read(EVENT,name)
     if not doc.source_json:frappe.throw('本事件没有冻结临床输入；历史摘要不能还原为输入快照。')

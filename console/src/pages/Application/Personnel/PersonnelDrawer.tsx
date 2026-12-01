@@ -67,7 +67,6 @@ const identityNames = { user: '账号', employee: '员工', practitioner: '医�
 const recommended: Partial<Record<Kind, string>> = {
   Doctor: 'Rehab Physician',
   Therapist: 'Rehab Therapist',
-  Nurse: 'Rehab Nurse',
 };
 
 function identityLabel(person: PersonnelRow) {

@@ -1,4 +1,5 @@
 """Native follow-up workspace. Existing clinical APIs remain authoritative."""
+from rehab.function_access import business_whitelist, business_functions
 import inspect
 import json
 import re
@@ -61,9 +62,9 @@ def target(doctype,name):
     if doctype==F.TASK:value['inpatient_record']=F.read(F.PLAN,value['task']['followup_plan']).inpatient_record
     if doctype==F.TEMPLATE:
         doc=F.read(doctype,name)
-        change=F.can_plan() and (F.is_manager() or doc.created_by==frappe.session.user or 'Rehab Clinical Reviewer' in frappe.get_roles())
+        change=F.can_plan() and (F.is_manager() or doc.created_by==frappe.session.user or 'Rehab Clinical Reviewer' in business_functions())
         value['can_change']=change and doc.status in ('Draft','Published')
-        value['can_publish']=change and doc.status=='Draft' and (frappe.session.user=='Administrator' or bool(set(F.CLINICAL_ROLES).intersection(frappe.get_roles())))
+        value['can_publish']=change and doc.status=='Draft' and (frappe.session.user=='Administrator' or bool(set(F.CLINICAL_ROLES).intersection(business_functions())))
     return value
 
 
@@ -84,7 +85,7 @@ def result(doc):
                          accepted=True,target_doctype=doctype,target_name=name,original_target=original,result=current))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request_id,data):
     F.catalog_access();actor_lock()
@@ -109,7 +110,7 @@ def command(action,request_id,data):
     return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request_id):
     F.catalog_access();identity=request_key(request_id)
     if not frappe.db.exists(COMMAND,identity):return dict(found=False,request_id=request_id)
@@ -118,39 +119,39 @@ def receipt(request_id):
     return dict(found=True,**result(doc))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def options(inpatient_record=None):
     return decorate(dict(F.get_options(inpatient_record),actor=frappe.session.user))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def detail(doctype,name):
     if doctype in B.PARENTS and not frappe.db.exists(doctype,name):
         return decorate(B.get_event(B.deletion_proof(doctype,name)))
     return decorate(target(doctype,name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def history(name,kind='events',page=1):
     return decorate(F.get_history(name,kind,page))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def bank_queue(view='questions',values=None,page=1):
     return decorate(B.queue(view,values,page))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def bank_options(company=None,department=None,entity=None,search='',diagnosis=None):
     return decorate(B.options(company,department,entity,search,diagnosis))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def bank_history(doctype,name,page=1):
     return decorate(B.history(doctype,name,page))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def queue(view='plans',values=None,page=1):
     F.catalog_access() if view in ('templates','commands') else F.access()
     values=F.rule(parsed,values or {})

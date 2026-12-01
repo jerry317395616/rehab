@@ -1,4 +1,5 @@
 """Read-only schedule views and previews; existing locked write APIs remain authoritative."""
+from rehab.function_access import business_whitelist, business_functions
 from collections import defaultdict, Counter
 from datetime import timedelta
 import frappe
@@ -148,7 +149,7 @@ def order_execution(order):
     return value
 
 
-@frappe.whitelist()
+@business_whitelist()
 @planning_read
 def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting='',admission_view='current',encounter_key='',appointment=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
@@ -311,13 +312,13 @@ def capacity(order):
     except ValueError as e:return dict(planned=order.sessions_planned,used=None,remaining=None,verified=False,reason=str(e))
 
 
-@frappe.whitelist()
+@business_whitelist()
 @planning_read
 def get_orders(date=None,search='',company='',department='',patient='',page=1,care_setting='',encounter_key='',appointment=''):
     access()
     from rehab.team_lead_scope import leads_group, pending_order_names
     scoped_lead=not S._planner()
-    if scoped_lead and ('Rehab Therapist' not in frappe.get_roles() or not leads_group(frappe.session.user)):
+    if scoped_lead and ('Rehab Therapist' not in business_functions() or not leads_group(frappe.session.user)):
         S._deny('仅排程人员和当前治疗组长可读取待排医嘱池。')
     if care_setting not in ('',*CARE_SETTINGS,'Unknown'):frappe.throw('就诊类型无效。')
     if not allowed('Rehab Order',ORDER_FIELDS):S._deny('待排医嘱字段不可读取。')
@@ -362,7 +363,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
     return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前日期有效且有剩余计划次数的候选医嘱，不代表患者当天已有预约；未核验的剩余次数明确标记。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_discharge_pending(scope='visible',search='',company='',department='',patient='',area='',page=1):
     """Authorized unresolved tasks across dates; no automatic task changes."""
     access();filters=common(company,department,patient,area);search=text(search,'检索词',100)
@@ -386,7 +387,7 @@ def get_discharge_pending(scope='visible',search='',company='',department='',pat
                 scope_note='仅显示当前账号可见的未关闭任务；原预约和资源保留，须逐项核对后处理。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 @planning_read
 def get_context(name):
     access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
@@ -411,7 +412,7 @@ def get_context(name):
     from rehab.patient_center_api import age
     identity=dict(patient=doc.patient,patient_name=person.patient_name if person else task.get('patient_name'),sex=person.get('sex') if person else None,age=age(person.get('dob')) if person else None,
         inpatient_record=order.get('inpatient_record') if order else None,care_setting=order.get('care_setting') if order else None)
-    own=doc.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles();active=doc.status in S.ACTIVE
+    own=doc.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions();active=doc.status in S.ACTIVE
     can_replan=task['admission_state'] in ('outpatient','inpatient')
     capabilities=dict(can_accept=own and doc.status=='Scheduled' and task['execution']['order_ready'],can_complete=own and doc.status=='Accepted' and task['execution']['order_ready'] and get_datetime(doc.ends_at)<=now_datetime(),
         can_not_complete=own and active,can_reschedule=active and can_replan and not linked and S._planner(),can_transfer=active and can_replan and not linked and (own or S._planner()),can_cancel=active and S._planner())
@@ -422,7 +423,7 @@ def get_context(name):
                 assignment=assignment_context(order) if order and S._planner() else None)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_planning_options(rehab_order):
     access()
     order=read_order(rehab_order)
@@ -443,7 +444,7 @@ def get_planning_options(rehab_order):
     return data
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_clock():
     access()
     return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone())
@@ -461,7 +462,7 @@ def planning_context(rehab_order,assigned_to,task_name=None,expected_modified=No
     return order
 
 
-@frappe.whitelist()
+@business_whitelist()
 def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,native_appointment=None):
     from rehab.optimization_api import public_diagnostics
     from rehab.optimization_conflicts import entry
@@ -482,7 +483,7 @@ def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,t
     finally:frappe.local.message_log=messages
 
 
-@frappe.whitelist()
+@business_whitelist()
 def suggest_slots(rehab_order,assigned_to,starts_at,ends_at,duration,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,step=15,native_appointment=None):
     order=planning_context(rehab_order,assigned_to,task_name,expected_modified);duration=S._rule(S.integer,duration,'治疗时长');step=S._rule(S.integer,step,'时段步长')
     if task_name and native_appointment:frappe.throw('现有任务不能重新绑定预约。')

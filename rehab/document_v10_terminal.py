@@ -1,4 +1,5 @@
 """Short-lived single-document capability, isolated from hospital staff sessions."""
+from rehab.function_access import business_whitelist
 import hashlib,hmac,json,secrets,math
 from datetime import timedelta
 from urllib.parse import quote
@@ -78,13 +79,13 @@ def terminal_view(session,doc,body):
     return dict(name=doc.name,title=doc.title,revision=doc.revision,patient_display=(name[:1]+'*'*(max(1,len(name)-1))),signer_display=(signer[:1]+'*'*(max(1,len(signer)-1))),
         mode=body['mode'],sections=sections if session.status=='Open' else [],expires_at=body['expires_at'],expires_in=max(0,int((get_datetime(body['expires_at'])-now_datetime()).total_seconds())),status=session.status,capture=body.get('receipt'),document_digest=doc.content_digest)
 
-@frappe.whitelist(allow_guest=True,methods=['POST'])
+@business_whitelist(allow_guest=True,methods=['POST'])
 @rate_limit(limit=60,seconds=60)
 def get_session(token):
     session,doc,body=authorized(token)
     return terminal_view(session,doc,body)
 
-@frappe.whitelist(allow_guest=True,methods=['POST'])
+@business_whitelist(allow_guest=True,methods=['POST'])
 @rate_limit(limit=20,seconds=60)
 @atomic
 def capture(token,request,strokes,confirmed=False):
@@ -108,7 +109,7 @@ def capture(token,request,strokes,confirmed=False):
         frappe.get_doc(dict(doctype=S.EVENT,record=evidence.name,actor='Guest',action='Patient Terminal Captured',after_digest=evidence.content_digest,snapshot_json=canonical(receipt),note='签署人通过限定文书会话本人确认；非CA证书签名。')).insert(ignore_permissions=True)
     return receipt
 
-@frappe.whitelist(allow_guest=True,methods=['POST'])
+@business_whitelist(allow_guest=True,methods=['POST'])
 @atomic
 def close(token):
     session,doc,body=authorized(token,True)

@@ -1,3 +1,4 @@
+from rehab.function_access import business_functions
 import frappe
 from rehab.assessment_api import _query_for,_visible_link
 from rehab.protocol_permissions import fields_allowed
@@ -17,7 +18,7 @@ def dataset_query(user=None):
     if not reader(user) or not allowed(user):return '1=0'
     try:
         from rehab.permissions import is_manager
-        institutional='1=1' if is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) else '1=0'
+        institutional='1=1' if is_manager(user) or 'Rehab Auditor' in business_functions(user) else '1=0'
         q=[f'{t}.company in ({_query_for("Company",user)})',f"((coalesce({t}.department,'')='' and {institutional}) or {t}.department in ({_query_for('Medical Department',user)}))",
            f"(coalesce({t}.resource_ledger,'')='' or {t}.resource_ledger in ({_query_for(LEDGER,user)}))"]
         if not fields_allowed(LEDGER,{'content_json','content_digest','period_start','period_end','basis','reviewed_by','reviewed_at'},user):q.append(f"coalesce({t}.resource_ledger,'')=''")

@@ -1,4 +1,5 @@
 """Administrative arrival queue. Never claims, starts, signs or charges treatment."""
+from rehab.function_access import business_whitelist
 import json
 import secrets
 from datetime import timedelta
@@ -254,7 +255,7 @@ def command(action, data, request):
     return dict(S.public(doc), arrival=state(task), clinical_execution_changed=False, billing_created=False), S.refs_for(doc), dict(patient=task.patient, encounter=encounter)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def display(company=None, area=None, scope=None):
     """Only masked call facts leave this endpoint, including for dedicated display users."""
     from rehab.display_api import context
@@ -279,7 +280,7 @@ def display(company=None, area=None, scope=None):
                 message='请备好就诊凭证，留意叫号；到场后仍须接受治疗前核验。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def kiosk_status():
     from rehab.kiosk_api import get_status
     return dict(get_status(), idle_timeout_seconds=45, staff_access=False)
@@ -324,7 +325,7 @@ def _kiosk_receipt(station, token, grant):
                     staff_access=False, administrative_only=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=60, seconds=60, user_based=True, ip_based=False)
 def kiosk_preview(value):
     if isinstance(value, str) and value.startswith('rehab-delegated:v9:'):
@@ -338,7 +339,7 @@ def kiosk_preview(value):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=60, seconds=60, user_based=True, ip_based=False)
 @atomic
 def kiosk_confirm(value, preview_digest, request_id, confirmed=False):
@@ -360,7 +361,7 @@ def kiosk_confirm(value, preview_digest, request_id, confirmed=False):
     return _kiosk_receipt(station, token, grant)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=10, seconds=60, user_based=True, ip_based=False)
 @atomic
 def kiosk_help(request_id):

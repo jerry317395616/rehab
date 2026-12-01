@@ -1,4 +1,5 @@
 """Permission projections for each supported source, including native field levels."""
+from rehab.function_access import business_functions
 import frappe
 from frappe.model import get_permitted_fields
 from rehab.alert_rules import SOURCES, INSTITUTIONAL_KINDS
@@ -31,7 +32,7 @@ EXTRA = {
 def eligible(user):
     state = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
     return bool(user != 'Guest' and state and state.enabled and state.user_type == 'System User' and
-                (user == 'Administrator' or ROLES.intersection(frappe.get_roles(user))))
+                (user == 'Administrator' or ROLES.intersection(business_functions(user))))
 
 
 def fields_allowed(kind, user):

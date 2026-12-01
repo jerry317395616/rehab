@@ -1,4 +1,5 @@
 """Audited hospital aggregates; no invented clinical denominator or automatic upload."""
+from rehab.function_access import business_whitelist
 import csv,io,json,hashlib,uuid,urllib.request,urllib.error
 import frappe
 from datetime import date
@@ -79,7 +80,7 @@ def require_current_mapping(doc):
         frappe.throw('报表的映射或指标版本快照已变化。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(company=None,department=None):
     access();people=[]
     if company and not scope(company,department):frappe.throw('无权读取该机构或科室的质控范围。',frappe.PermissionError)
@@ -90,7 +91,7 @@ def get_options(company=None,department=None):
         variables=VARIABLES,metrics=METRICS,source_page=SOURCE_PAGE,source_primary_pdf=NHC_PDF_URL,source_sha256=PDF_SHA,goal_page=GOAL_PAGE,data_mode='Hospital verified aggregates',regulatory_connection='Not Configured')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_reports(company=None,department=None,status=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -100,7 +101,7 @@ def get_reports(company=None,department=None,status=None,page=1):
     return dict(reports=rows[:20],page=page,has_more=len(rows)>20)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_report(name):return result(read(REPORT,name))
 
 
@@ -110,7 +111,7 @@ def assign_content(doc,content):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_report(company,department,content,request_id,correction_of=None,catalog=None):
     access()
@@ -145,7 +146,7 @@ def create_report(company,department,content,request_id,correction_of=None,catal
     assign_content(doc,value);save(doc);event(doc,'Created','建立人工核验汇总草稿；未连接监管平台。');return get_report(doc.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_report(name,expected_modified,content):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified)
@@ -160,7 +161,7 @@ def update_report(name,expected_modified,content):
     assign_content(doc,value);doc.last_edited_by=frappe.session.user;save(doc);event(doc,'Edited','修改未提交草稿。');return get_report(doc.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_report(name,expected_modified,action,reason,assigned_reviewer=None,data_confirmed=False,version_confirmed=False):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified);reason=checked(text,reason,'审核说明',2000);caps=result(doc)
@@ -195,13 +196,13 @@ def change_report(name,expected_modified,action,reason,assigned_reviewer=None,da
     doc.review_note=reason;save(doc);event(doc,action,reason);return get_report(doc.name)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name):
     doc=read(REPORT,name)
     return frappe.get_list(EVENT,filters={'report':doc.name},fields=['actor','action','reason','event_time','content_digest'],order_by='creation desc',limit_page_length=100)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_report(name):
     doc=read(REPORT,name)
     if doc.status!='Approved':frappe.throw('仅当前审核版可以导出正式院内核验文件。')
@@ -220,7 +221,7 @@ def export_report(name):
     return dict(filename='康复质控-'+str(doc.period_end)+'.csv',content='\ufeff'+output.getvalue(),definition_digest=doc.definition_digest,content_digest=doc.content_digest,regulatory_connection='Not Configured')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_trend(company,metric,department=None,from_date=None,to_date=None,catalog_version=None):
     access()
     if not scope(company,department):frappe.throw('无权查看此质控范围。',frappe.PermissionError)
@@ -247,7 +248,7 @@ class FixedRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.URLError('Source redirect requires review')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def check_source(company,source):
     access()
     if not writer() or not _visible_link('Company',company):frappe.throw('仅质控维护人员可以比对来源。',frappe.PermissionError)
@@ -269,13 +270,13 @@ def check_source(company,source):
     return dict(name=doc.name,source=source,status=status,checked_at=doc.checked_at,note=note,observed_sha256=observed)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_source_checks(company):
     access()
     return frappe.get_list(CHECK,filters={'company':company},fields=['name','source','status','checked_at','observed_sha256','note'],order_by='creation desc',limit_page_length=30)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def trend_options(company,department=None):
     access()
     if not scope(company,department):frappe.throw('无权查看此质控范围。',frappe.PermissionError)

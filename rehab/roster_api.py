@@ -1,4 +1,5 @@
 """Scoped weekly templates and real availability projections."""
+from rehab.function_access import business_whitelist
 
 import json
 from contextlib import contextmanager
@@ -149,32 +150,32 @@ def organization_options(route):
     )
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     from rehab.roster_console import get_options
     return get_options()
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def choices(company, kind, search=""):
     from rehab.roster_console import search_options
     return search_options(company, "person" if kind == "staff" else kind, search)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(company="", department="", therapist="", week="", search="", enabled=None, page=1, page_size=20):
     from rehab.roster_console import get_plans
     result = get_plans(company, department, therapist, search, enabled, week, page, page_size)
     return dict(rows=result["data"], total=result["total"])
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     from rehab.roster_console import get_plan
     return get_plan(name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save(values, name=None, expected=None):
@@ -184,7 +185,7 @@ def save(values, name=None, expected=None):
     return detail(result["name"])
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def set_enabled(name, expected, enabled, reason):
@@ -236,7 +237,7 @@ def project_slot(slot, projects, evidence):
                                 roster_slot=slot.name, enabled=1)).insert(ignore_permissions=True)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def generate(name, expected, starts_on, ends_on, therapists, preview_token=None):
@@ -250,7 +251,7 @@ def generate(name, expected, starts_on, ends_on, therapists, preview_token=None)
     return confirm_generation(dict(token=preview_token))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def history(name, page=1, page_size=10):
     from rehab.roster_console import get_generated
     result = get_generated(name, page, page_size)

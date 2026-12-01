@@ -3,6 +3,7 @@
 Called inside admin_api.command's actor lock, object lock, and idempotent transaction.
 No command runs shell code, a deployment, a database restore, or a vendor request.
 """
+from rehab.function_access import business_functions
 import json
 import re
 import html
@@ -264,21 +265,17 @@ def activate_output(record,data,actor):
     if not frappe.has_permission(dt,'read',user=user):frappe.throw('人员尚无此业务读取岗位，输出授权不自动授予读取权限。')
     for action in actions:
         if not frappe.has_permission(dt,action):denied('不能授予超出本人范围的输出权限。')
-    role_name='Rehab Output - '+digest(record.name)[:24]
-    if frappe.db.exists('Role',role_name):frappe.throw('该申请已有输出角色，请查询原回执，不能重复创建。')
-    role=native_doc('Role',dict(role_name=role_name,desk_access=1))
-    from frappe.permissions import add_permission
-    name=add_permission(dt,role.name,permlevel=0)
-    perm=frappe.get_doc('Custom DocPerm',name) if name else frappe.get_doc(dict(doctype='Custom DocPerm',parent=dt,parenttype='DocType',parentfield='permissions',role=role.name,permlevel=0,if_owner=0))
-    for key in ('read','write','create','submit','cancel','delete','share','report','email','select','print','export'):
-        if perm.meta.has_field(key):perm.set(key,1 if key in actions else 0)
-    perm.save(ignore_permissions=True) if name else perm.insert(ignore_permissions=True)
-    target=frappe.get_doc('User',user,for_update=True);target.check_permission('write')
-    target.append('roles',dict(role=role.name));target.save();frappe.clear_cache(user=user)
-    return dict(user=user,role=role.name,source_owned=True,doctype=dt,actions=actions,patient_scope_changed=False,clinical_signing_granted=False,notice='仅授予本申请的独立输出动作。原岗位、患者数据范围和每次下载来源权限继续核验，到期收回本申请角色。')
+    target.check_permission('write')
+    if record.assigned_to!=user or not record.company:denied('请核对被授权人员和所属机构。')
+    return dict(user=user,scope='rehab_business',doctype=dt,actions=sorted(set(actions)),
+                company=record.company,granted_by=actor['user'],patient_scope_changed=False,
+                notice='授权在审批有效期内用于本机构的康复业务输出，每次按账号和来源核对。')
+
 
 def revoke_output(record):
     activation=result(record).get('activation') or {};role=activation.get('role');user=activation.get('user')
+    if activation.get('scope')=='rehab_business' and user==record.assigned_to:
+        return  # The request's Active/Revoked status is authoritative.
     if not activation.get('source_owned') or role!='Rehab Output - '+digest(record.name)[:24] or user!=record.assigned_to:frappe.throw('输出授权来源不一致，不能变更人员角色。')
     target=frappe.get_doc('User',user,for_update=True)
     target.set('roles',[row for row in target.roles if row.role!=role]);target.save(ignore_permissions=True)
@@ -382,7 +379,7 @@ def handle(doc,action,data,extra,actor):
             approvals=current.get('plan_approvals') or {}
             if set(approvals)!={'business','it'} or approvals['business']['actor']==approvals['it']['actor']:frappe.throw('缺少本版独立双审批。')
             for slot,roles in [('business',{'Rehab Business Approver','Rehab Manager'}),('it',TECH_ROLES)]:
-                if not roles&set(frappe.get_roles(approvals[slot]['actor'])):frappe.throw('原审批岗位已失效，须重新审批。')
+                if not roles&set(business_functions(approvals[slot]['actor'])):frappe.throw('原审批岗位已失效，须重新审批。')
                 if not approvals[slot].get('at') or get_datetime(approvals[slot]['at'])>start:frappe.throw('实际执行须发生在本版双审批完成之后。')
             if not get_datetime(data['window_start'])<=start<=end<=get_datetime(data['window_end']):frappe.throw('实际执行不在本版批准窗口内。')
             required(extra,'backup_reference','backup_verified_at','deployed_version')

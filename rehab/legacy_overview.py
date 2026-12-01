@@ -1,4 +1,5 @@
 """Compatibility patient endpoints with the same current-source checks as new pages."""
+from rehab.function_access import business_functions
 import frappe
 from rehab.overview_sources import readable, visible
 
@@ -112,5 +113,5 @@ def overview(name):
     return dict(patient=person,
                 patient_field_availability={key: readable('Patient', {key}) for key in OPTIONAL_FIELDS},
                 sections={key: section(person['name'], *spec) for key, spec in SOURCES.items()},
-                capabilities=dict(can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles()),
+                capabilities=dict(can_assign_assessment=bool(is_manager() or 'Rehab Physician' in business_functions()),
                                   can_create_order=bool(frappe.has_permission('Rehab Order', 'create'))))

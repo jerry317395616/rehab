@@ -1,4 +1,5 @@
 """Private multidisciplinary communication and clinician-authored rehabilitation summaries."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime,get_system_timezone
@@ -18,7 +19,7 @@ MAX_LINEAGE=25
 def deny():frappe.throw('当前账号无权访问此病例记录或其原始来源。',frappe.PermissionError)
 def can_write(user=None):
     user=user or frappe.session.user
-    return bool(staff(user) and (is_manager(user) or WRITE_ROLES.intersection(frappe.get_roles(user))))
+    return bool(staff(user) and (is_manager(user) or WRITE_ROLES.intersection(business_functions(user))))
 def access():
     if not staff():deny()
 def save(doc,action):
@@ -101,7 +102,7 @@ def current(doc,visited=None):
     payload=checked(parse,doc.payload_json)
     if digest(payload)!=doc.payload_digest or canonical(payload)!=doc.payload_json:deny()
     user=frappe.session.user
-    if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or user in payload['participants']):deny()
+    if not (is_manager(user) or 'Rehab Auditor' in business_functions(user) or user in payload['participants']):deny()
     for item in payload['sources']:source(person,selected,doc.company,item)
     if doc.related_note:
         try:parent=frappe.get_doc(NOTE,doc.related_note)
@@ -135,7 +136,7 @@ def event(doc,action):
     save(frappe.get_doc(dict(doctype=EVENT,case_note=doc.name,actor=frappe.session.user,action=action,event_time=now_datetime(),
         revision=doc.revision,snapshot_json=canonical(snapshot),snapshot_digest=digest(snapshot))),'event')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(patient,company,encounter='all'):
     person,selected=context(patient,company,encounter)
     users=[]
@@ -146,7 +147,7 @@ def get_options(patient,company,encounter='all'):
             if participant_ok(row.name,person,company,selected):users.append(dict(name=row.name,full_name=row.full_name))
     return dict(users=users,can_write=can_write(),warning=WARNING)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_sources(patient,company,encounter='all'):
     person,selected=context(patient,company,encounter)
     if not can_write():deny()
@@ -163,7 +164,7 @@ def get_sources(patient,company,encounter='all'):
     return dict(sources=out,truncated=truncated)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_summary_sources(patient,company,encounter,sources):
     from rehab.case_summary_rules import summary_facts
     person,selected=context(patient,company,encounter)
@@ -184,7 +185,7 @@ def preview_summary_sources(patient,company,encounter,sources):
         if source(person,selected,company,item)['modified']!=item['modified']:frappe.throw('整理期间来源已变化，请重新核对。')
     return dict(**result,sources=refs,as_of=str(now_datetime()),timezone=get_system_timezone(),writes_performed=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_notes(patient,encounter='all',page_number=1,episode=None):
     access();person=pc.patient_doc(patient);p=checked(page,page_number)
     audit_selected=None
@@ -208,12 +209,12 @@ def get_notes(patient,encounter='all',page_number=1,episode=None):
         record(person,audit_selected,'case_notes')
     return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,can_write=can_write(),warning=WARNING)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_note(name):
     doc,person,selected,payload=read(name)
     return result(doc,person,selected,payload)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(name):
     doc,person,selected,payload=read(name);out=[]
     rows=frappe.get_all(EVENT,filters={'case_note':doc.name},fields=['name','actor','action','event_time','revision','snapshot_json','snapshot_digest'],order_by='event_time desc,creation desc,name desc',limit_page_length=1001)
@@ -221,7 +222,7 @@ def get_history(name):
     for row in rows:
         snap=json.loads(row.snapshot_json);v=checked(parse,snap['payload'])
         if digest(snap)!=row.snapshot_digest:deny()
-        if not (is_manager() or 'Rehab Auditor' in frappe.get_roles() or frappe.session.user in v['participants']):continue
+        if not (is_manager() or 'Rehab Auditor' in business_functions() or frappe.session.user in v['participants']):continue
         messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
             for item in v['sources']:source(person,selected,doc.company,item)
@@ -230,7 +231,7 @@ def get_history(name):
         out.append(dict(actor=row.actor,action=row.action,event_time=str(row.event_time),revision=row.revision,status=snap['status'],payload=v))
     return dict(rows=out,warning=WARNING)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create(patient,company,encounter,kind,payload,request_id,related_note=None):
     actor_lock();person,selected=context(patient,company,encounter)
@@ -255,7 +256,7 @@ def create(patient,company,encounter,kind,payload,request_id,related_note=None):
     event(doc,'Posted' if status=='Posted' else 'DraftCreated')
     return result(doc,person,selected,payload)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def edit(name,revision,payload):
     actor_lock();doc,person,selected,old=read(name,True)
@@ -267,7 +268,7 @@ def edit(name,revision,payload):
     doc.payload_json=canonical(value);doc.payload_digest=digest(value);doc.revision+=1
     save(doc,'edit');event(doc,'DraftEdited');return result(doc,person,selected,value)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def archive(name,revision,confirmed=False):
     actor_lock();doc,person,selected,payload=read(name,True)
@@ -280,21 +281,22 @@ def archive(name,revision,confirmed=False):
     save(doc,'archive');event(doc,'Archived');return result(doc,person,selected,payload)
 
 
-def output_permission(doctype,name,permission):
+def output_permission(doctype,name,permission,company=None):
     """Require the native per-document output permission, not only list visibility."""
     doc=pc.readable_document(doctype,name)
-    if not doc or not doc.has_permission(permission):
+    from rehab.admin_grants import approved_output
+    if not doc or not (doc.has_permission(permission) or approved_output(doc,permission,company)):
         frappe.throw('当前账号缺少患者、就诊或关联来源的'+('打印' if permission=='print' else '导出')+'权限。',frappe.PermissionError)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def prepare_summary_output(name,mode):
     if mode not in ('print','export'):frappe.throw('输出方式无效。')
     doc,person,selected,payload=read(name)
     if doc.kind!='Summary' or doc.status!='Archived':frappe.throw('仅可输出已系统内归档的康复小结。')
-    output_permission('Patient',person.name,mode)
-    if selected:output_permission(selected['kind'],selected['name'],mode)
+    output_permission('Patient',person.name,mode,doc.company)
+    if selected:output_permission(selected['kind'],selected['name'],mode,doc.company)
     chain=[];node=doc;seen=set();checked_sources=set()
     while node:
         if node.name in seen or len(seen)>=MAX_LINEAGE:deny()
@@ -306,7 +308,7 @@ def prepare_summary_output(name,mode):
             spec=pc.section_scope(person,selected,item['section'])
             key=(spec['doctype'],item['name'])
             if key not in checked_sources:
-                output_permission(*key,mode);checked_sources.add(key)
+                output_permission(*key,mode,node.company);checked_sources.add(key)
             live=source(person,selected,node.company,item)
             sources.append(dict(section=item['section'],doctype=spec['doctype'],title=spec['title'],name=item['name'],
                 scope=item['scope'],recorded_modified=item['modified'],changed=live['modified']!=item['modified']))

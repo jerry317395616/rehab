@@ -1,4 +1,5 @@
 """Master edits serialize with planning; existing active reservations are retained."""
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import get_datetime
 from rehab.assessment_api import _visible_link
@@ -69,7 +70,7 @@ def validate_master(doc):
         if retiring_projection(doc, old):
             return
         enabled = frappe.db.get_value("User", doc.therapist, ["enabled", "user_type"], as_dict=True)
-        if not enabled or not enabled.enabled or enabled.user_type != "System User" or "Rehab Therapist" not in frappe.get_roles(doc.therapist):
+        if not enabled or not enabled.enabled or enabled.user_type != "System User" or "Rehab Therapist" not in business_functions(doc.therapist):
             frappe.throw("班次人员须为已启用的康复治疗师系统账号。")
         if not _visible_link("Therapy Type", doc.therapy_type) or not _visible_link("Company", doc.company, doc.therapist):
             frappe.throw("治疗师或当前账号没有对应基础资料权限。", frappe.PermissionError)

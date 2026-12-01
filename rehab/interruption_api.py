@@ -3,6 +3,7 @@
 This app owns every row. No review creates CA proof, billable completion, or an
 HIS receipt. Original treatment times, owner and amount are never rewritten.
 """
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime,get_datetime,get_system_timezone
@@ -69,7 +70,7 @@ def source(name,lock=False):
 
 def can_review(order,user=None):
     user=user or frappe.session.user
-    return bool(staff(user) and {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user)) and
+    return bool(staff(user) and {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(business_functions(user)) and
         user in (order.requested_by,order.clinical_reviewer))
 
 def events(handoff,lock=False):
@@ -81,8 +82,8 @@ def events(handoff,lock=False):
 def last_review(rows):return next((row for row in reversed(rows) if row.action=='Review'),None)
 def makeup(rows):return next((row for row in rows if row.action=='Makeup'),None)
 def receiver_ok(task,order,user):
-    return bool(base(task,order,user) and {'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse'}.intersection(frappe.get_roles(user)))
-def own(task,run):return bool(run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
+    return bool(base(task,order,user) and {'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse'}.intersection(business_functions(user)))
+def own(task,run):return bool(run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions())
 
 def public_handoff(handoff):
     if not handoff:return None
@@ -95,7 +96,7 @@ def public_event(row):
     value['actor_name']=execution.workstation.staff_name(row.actor)
     return value
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_state(name):
     task,order,run,handoff=source(name)
     rows=events(handoff);review=last_review(rows);followup=makeup(rows)
@@ -115,7 +116,7 @@ def get_state(name):
         makeup_task=followup.related_task if followup else None,
         status='MakeupScheduled' if followup else 'Reviewed' if review else 'PendingReview' if handoff else 'NeedsHandoff' if run.status=='Interrupted' else 'Running')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def register(name,expected_modified,receiver,reason,handling,request_id,amount=None,unit=None,result=None,reaction=None,time_mode='Now',actual_end='',entry_reason=''):
@@ -137,7 +138,7 @@ def register(name,expected_modified,receiver,reason,handling,request_id,amount=N
         recorded_at=now_datetime(),facts_digest=facts_digest(run),request_key=key,request_digest=payload)))
     return dict(handoff=public_handoff(handoff),execution=execution.public(run),recovered=False,billing_created=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def query_registration(name,request_id):
     task,order,run,handoff=source(name)
     if not own(task,run):deny()
@@ -157,7 +158,7 @@ def append(handoff,rows,action,request_id,content,decision='',review_event=None,
         facts_digest=handoff.facts_digest,request_key=key,request_digest=fingerprint)))
     return row,False
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def receive(name,request_id,acknowledged=0):
     task,order,run,handoff=source(name,True)
@@ -167,7 +168,7 @@ def receive(name,request_id,acknowledged=0):
     row,reused=append(handoff,rows,'Received',request_id,'本人已阅读原中断事实、患者反应及现场处理，接收临床交接待办。')
     return dict(event=public_event(row),recovered=reused)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review(name,decision,content,expected_review,request_id,acknowledged=0):
     task,order,run,handoff=source(name,True)
@@ -194,7 +195,7 @@ def management(name,review_event,content):
     if not current or current.name!=review_event or current.facts_digest!=handoff.facts_digest:frappe.throw('请引用原中断执行的最新授权医师复核意见。')
     return task,order,run,handoff,rows,current,text(content,'本次后续处理说明',2000)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def save_handling(name,review_event,content,request_id):
     task,order,run,handoff,rows,current,content=management(name,review_event,content)
@@ -211,7 +212,7 @@ def target_order(task,run,name,lock=False):
         frappe.throw('补做医嘱须明确关联原康复疗程，不能混入其他次疗程。')
     return order
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_makeup_options(name,rehab_order=None):
     task,order,run,handoff=source(name)
     if not handoff or not scheduling._planner() or not scheduling.task_permission(task,'read'):deny()
@@ -227,7 +228,7 @@ def get_makeup_options(name,rehab_order=None):
     options['suggested_defaults']=defaults
     return options
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def create_makeup(name,review_event,content,rehab_order,assigned_to,starts_at,ends_at,room,request_id,equipment=None,therapy_team=None,risk_acknowledged=0):
@@ -251,7 +252,7 @@ def create_makeup(name,review_event,content,rehab_order,assigned_to,starts_at,en
     append(handoff,rows,'Makeup',request_id,content,review_event=current.name,related_task=new_task,payload=payload)
     return dict(task=new_task,recovered=False,billing_created=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_queue(page=1,status='',patient=''):
     if not staff():deny()
     from rehab.patient_center_api import _page

@@ -1,4 +1,5 @@
 """Immutable source captures; none of these endpoints authorizes a clinical action."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -54,7 +55,7 @@ def project(d,h,current):
     return dict(document={k:d.get(k) for k in ('name','company','patient','source_kind','source_name','captured_by','captured_at','source_complete')},counts=h['counts'],source_current=current,scope=h['scope'],time_zone=h.get('time_zone'),timezone_configured=h.get('timezone_configured',False),financial_totals=totals[:20] if totals is not None else None,financial_totals_count=len(totals) if totals is not None else None,financial_totals_has_more=totals is not None and len(totals)>20,medical_policy_authorized=False,clinical_execution_authorized=False,insurance_rule_check_performed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def capture(source_kind,source_name,request_id,confirmed=False):
     authorize();checked(consent,confirmed);actor_lock();k=checked(normalize_source_kind,source_kind);name=checked(text,source_name,'实际历史来源');key=request_key('insurance-history',request_id);signature=digest([k,name])
@@ -68,19 +69,19 @@ def capture(source_kind,source_name,request_id,confirmed=False):
     return dict(**project(d,h,True),reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(name):
     d,h,current=read(name);return project(d,h,current)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_rows(name,section,page_number=1):
     if section not in ('services','plans','charges','clinical_documents','clinical_records','execution_records','financial_totals','issues'):frappe.throw('请选择实际服务、现场执行、有效排程、收费流水、临床表单、财务汇总或来源问题。')
     d,h,current=read(name);p=checked(page,page_number);rows=h.get(section) or [];start=(p-1)*20
     return dict(rows=rows[start:start+20],page=p,has_more=len(rows)>start+20,total=len(rows),unavailable=h.get(section) is None,not_captured=section not in h,source_current=current,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(source_kind,source_name,page_number=1):
     authorize();k=checked(normalize_source_kind,source_kind);name=checked(text,source_name,'实际历史来源');p=checked(page,page_number);value=collect(k,name);a=value['anchor']
     rows=frappe.get_all(SNAPSHOT,filters={'source_kind':k,'source_name':name,'company':a['company'],'patient':a['patient']},fields=['name','captured_by','captured_at','source_complete'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)

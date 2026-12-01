@@ -65,6 +65,10 @@ def _staff_accounts(receipts, patient_access):
         ))"""
     dedicated = f"""NOT EXISTS (SELECT 1 FROM `tabHas Role` pr WHERE pr.parenttype = 'User'
         AND pr.parent = {account}.name AND pr.role = 'Rehab Patient Portal')"""
+    if frappe.db.table_exists("Rehab Individual Authorization"):
+        dedicated += f""" AND NOT EXISTS (SELECT 1 FROM `tabRehab Individual Authorization` identity_grant
+            WHERE identity_grant.account = {account}.name
+            AND identity_grant.function_key IN ('Rehab Patient Portal', 'Rehab Checkin Terminal'))"""
     if patient_access:
         dedicated += f" AND NOT EXISTS (SELECT 1 FROM `tabRehab Patient Access` pa WHERE pa.portal_user = {account}.name)"
     return f" AND ({kind}) AND {dedicated}"

@@ -1,5 +1,15 @@
 {
  "doctype":"Page","name":"rehab-medical-template-categories","page_name":"rehab-medical-template-categories",
  "title":"病历文档分类","module":"Rehab","standard":"Yes",
- "roles":[{"role":"Rehab Manager"},{"role":"Rehab Physician"},{"role":"Rehab Clinical Reviewer"},{"role":"Rehab Therapist"},{"role":"Rehab Nurse"},{"role":"康复系统管理员"}]
+ "roles":[
+  {
+   "role": "Rehab Physician"
+  },
+  {
+   "role": "Rehab Therapist"
+  },
+  {
+   "role": "康复系统管理员"
+  }
+ ]
 }

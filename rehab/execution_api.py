@@ -1,4 +1,5 @@
 """Guarded actual treatment lifecycle. A saved end is neither a signature nor a charge."""
+from rehab.function_access import business_whitelist, business_functions
 from datetime import timedelta
 import frappe
 from frappe.utils import now_datetime,get_datetime
@@ -37,7 +38,7 @@ def _read(name,lock=False):
     return task,order,run
 
 def _own(task,run):
-    if not run or run.actor!=frappe.session.user or task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in frappe.get_roles():
+    if not run or run.actor!=frappe.session.user or task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in business_functions():
         frappe.throw('仅本次原执行人可保存观察、结束或中断事实。',frappe.PermissionError)
 
 def _version(run,expected):
@@ -63,7 +64,7 @@ def require_run(task,ended=False,start=None,end=None,writer=False):
     if not run or run.actor!=task.assigned_to or run.patient!=task.patient or run.company!=task.company or run.rehab_order!=task.rehab_order:
         frappe.throw('请先在治疗工作站完成现场核验并保存实际开始。')
     if run.status=='Interrupted':frappe.throw('该执行已中断，不能作为完整治疗提交或完成；请进入异常与交接处理。')
-    if writer and (run.actor!=frappe.session.user or 'Rehab Therapist' not in frappe.get_roles()):
+    if writer and (run.actor!=frappe.session.user or 'Rehab Therapist' not in business_functions()):
         frappe.throw('本次临床治疗记录须由原责任治疗师本人填写。',frappe.PermissionError)
     if ended and run.status!='Ended':frappe.throw('请先明确登记实际结束、完成量和患者反应。')
     if start is not None and abs(get_datetime(run.actual_start)-get_datetime(start))>timedelta(microseconds=1):
@@ -72,20 +73,20 @@ def require_run(task,ended=False,start=None,end=None,writer=False):
         frappe.throw('临床记录的实际起止须与已保存的本次结束流水一致。')
     return run
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_execution(name):
     task,order,run=_read(name)
     rows=frappe.get_all(OBSERVATION,filters={'execution':run.name},fields=['name','content','observed_at','actor'],
         order_by='creation desc,name desc',limit_page_length=100) if run else []
     for row in rows:row['actor_name']=workstation.staff_name(row.actor)
-    own=bool(run and run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
+    own=bool(run and run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions())
     from rehab.execution_draft_api import latest,public as draft_public
     from frappe.utils import get_system_timezone
     return dict(execution=public(run),observations=rows,can_record=bool(own and run.status=='Running'),can_complete=bool(own and run.status=='Ended'),can_query_request=own,units=UNITS,
         draft=draft_public(latest(run),run) if own else None,can_save_draft=bool(own and run.status=='Running'),time_zone=get_system_timezone(),
         server_now=str(now_datetime()),note='实际执行、临床提交、签名与费用分别核对。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def start(name,episode,expected_modified,identity_check,risk_check,actual_location,location_confirmed,request_id):
@@ -149,7 +150,7 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     with operation('start'):doc.insert(ignore_permissions=True)
     return dict(execution=public(doc),recovered=False,billing_created=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def observe(name,expected_modified,content,request_id):
@@ -170,7 +171,7 @@ def observe(name,expected_modified,content,request_id):
     with operation('observe'):doc.insert(ignore_permissions=True)
     return dict(observation=doc.name,recovered=False,billing_created=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=0,time_mode='Now',actual_end='',entry_reason='',draft_revision='',medical_template=''):

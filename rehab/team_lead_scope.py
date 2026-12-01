@@ -1,4 +1,5 @@
 """Read scope from a current lead and an explicit native team booking."""
+from rehab.function_access import requires_supervision
 
 from contextvars import ContextVar
 from functools import wraps
@@ -25,8 +26,8 @@ def planning_read(function):
 def condition(task, user, team_reference=None):
     if not _planning.get() or not frappe.get_meta("Rehab Therapy Team").has_field("team_lead"):
         return "1=0"
-    from rehab.staff_project_scope import INTERN, SCOPE
-    if INTERN in frappe.get_roles(user):
+    from rehab.staff_project_scope import SCOPE
+    if requires_supervision(user):
         return "1=0"
     try:
         departments = _query_for("Medical Department", user)

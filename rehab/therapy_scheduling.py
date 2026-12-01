@@ -1,4 +1,5 @@
 """Console entry points for single treatment bookings and personal collaboration."""
+from rehab.function_access import business_whitelist, business_functions
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -8,7 +9,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_context(therapy_type):
     A.checked("Therapy Type", therapy_type)
     return A.no_store(
@@ -23,7 +24,7 @@ def access(therapy_type):
     S._access()
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_tasks(therapy_type, current=1, page_size=20, status=None, rehab_order=None):
     access(therapy_type)
     filters = dict(therapy_type=therapy_type)
@@ -51,7 +52,7 @@ def get_tasks(therapy_type, current=1, page_size=20, status=None, rehab_order=No
     return A.no_store(dict(data=rows, total=int(total[0].total) if total else 0, success=True))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def search_orders(therapy_type, keyword=""):
     access(therapy_type)
     if not S._planner():
@@ -77,7 +78,7 @@ def search_orders(therapy_type, keyword=""):
     )
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_planning(rehab_order):
     result = S.get_planning_options(rehab_order)
     A.checked("Therapy Type", result["order"]["therapy_type"])
@@ -100,7 +101,7 @@ def get_planning(rehab_order):
     return A.no_store(result)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def schedule(data):
     value = A.payload(
         data,
@@ -127,7 +128,7 @@ def schedule(data):
     )
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task(name):
     result = S.get_task(name)
     task = S._read(name)
@@ -138,7 +139,7 @@ def get_task(name):
         (r for r in task.get("rehab_collaborators") or [] if r.therapist == frappe.session.user),
         None,
     )
-    participant = bool(row and "Rehab Therapist" in frappe.get_roles())
+    participant = bool(row and "Rehab Therapist" in business_functions())
     from rehab.transfer_api import basic
 
     if not basic(task):
@@ -161,7 +162,7 @@ def get_task(name):
     return A.no_store(result)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def participation(name, expected_modified, action):
@@ -170,7 +171,7 @@ def participation(name, expected_modified, action):
         (r for r in task.get("rehab_collaborators") or [] if r.therapist == frappe.session.user),
         None,
     )
-    if not row or "Rehab Therapist" not in frappe.get_roles() or task.status != "Accepted":
+    if not row or "Rehab Therapist" not in business_functions() or task.status != "Accepted":
         S._deny("只有本任务的协作治疗师可以本人登记参与情况。")
     before = S._snapshot(task)
     now = now_datetime()

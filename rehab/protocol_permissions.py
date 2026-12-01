@@ -1,4 +1,5 @@
 """Company-scoped libraries; patient application receipts do not grant access."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from rehab.assessment_api import _visible_link, _query_for
@@ -55,7 +56,7 @@ def query(user=None):
         result = f'`tab{PROTOCOL}`.company in ({_query_for("Company", user)})'
     except frappe.PermissionError:
         return '1=0'
-    if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user)):
+    if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user)):
         result += f" and (`tab{PROTOCOL}`.status in ('Published','Superseded','Withdrawn') or `tab{PROTOCOL}`.created_by={frappe.db.escape(user)})"
     return result
 
@@ -69,7 +70,7 @@ def use_query(user=None):
         result += f" and (coalesce(`tab{USE}`.source_assessment,'')='' or `tab{USE}`.source_assessment in ({_query_for('Rehab Assessment Task', user)}))"
     except frappe.PermissionError:
         return '1=0'
-    if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)):
+    if not (is_manager(user) or 'Rehab Auditor' in business_functions(user)):
         result += f' and `tab{USE}`.actor={frappe.db.escape(user)}'
     return result + f" and `tab{USE}`.status='Applied' and " + output_scope(user)
 
@@ -87,7 +88,7 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     if doc.doctype == PROTOCOL:
         return bool(_visible_link('Company', doc.company, user) and (is_manager(user) or reviewer(user) or
-                    'Rehab Auditor' in frappe.get_roles(user) or doc.created_by == user or
+                    'Rehab Auditor' in business_functions(user) or doc.created_by == user or
                     doc.status in ('Published', 'Superseded', 'Withdrawn')))
     if doc.doctype == USE:
         if doc.status != 'Applied':
@@ -102,5 +103,5 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return bool(_visible_link('Patient', doc.patient, user) and _visible_link('Company', doc.company, user) and
                     (not doc.source_assessment or fields_allowed('Rehab Assessment Task', SOURCE_FIELDS, user)) and
                     (not doc.source_assessment or _visible_link('Rehab Assessment Task', doc.source_assessment, user)) and
-                    (doc.actor == user or is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)))
+                    (doc.actor == user or is_manager(user) or 'Rehab Auditor' in business_functions(user)))
     return doc.doctype == EVENT and _visible_link(PROTOCOL, doc.protocol, user)

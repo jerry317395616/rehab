@@ -1,4 +1,5 @@
 """Permission-checked comparisons of untrusted public extraction snapshots."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from rehab.protocol_api import checked
@@ -30,20 +31,20 @@ def pair(company,kind,left,right):
     meta_a,a=source(company,kind,left);meta_b,b=source(company,kind,right)
     return meta_a,a,meta_b,b
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def compare(company,kind,left,right):
     meta_a,a,meta_b,b=pair(company,kind,left,right)
     result=checked(compare_text,a,b)
     return dict(left=meta_a,right=meta_b,comparison=result,
                 note='仅比较 PDF 提取的指标区段文字；排版、扫描及识别可能造成差异或遗漏，不证明政策一致、有效或最新版。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def section(company,kind,left,right,code):
     meta_a,a,meta_b,b=pair(company,kind,left,right)
     return dict(left=meta_a,right=meta_b,section=checked(get_text_section,a,b,code),field_clues=checked(compare_fields,a,b,code),
                 note='区段为自动提取线索，请对照两个原文件和完整上下文核对。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def evidence_versions(company,name):
     check_company(company);doc,_=evidence(name)
     rows=frappe.get_all(EVIDENCE,filters={'source_url':doc.source_url},fields=['name','sha256','observed_at'],

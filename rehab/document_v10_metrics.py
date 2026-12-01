@@ -43,7 +43,7 @@ def clinical_export_rights(ref):
         if not export_allowed(S.read(ref['name'])):S.deny('临床来源的调阅权限不包含独立导出权。')
     else:native_output_rights(ref['doctype'],ref['name'],'export')
     from rehab.case_note_api import output_permission
-    output_permission('Patient',item['patient'],'export')
+    output_permission('Patient',item['patient'],'export',item.get('company'))
     return item
 
 def material(ref):

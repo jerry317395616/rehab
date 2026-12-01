@@ -1,4 +1,5 @@
 """Read sealed prices and create a real, reviewable invoice for a completed task."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.model import get_permitted_fields
@@ -34,7 +35,7 @@ def existing_invoice(task,lock=False):
     return dict(invoice=found[0][0],docstatus=found[0][1])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_pricing(task):
     t,r=access_prices(task);p=json.loads(r.content_json).get('pricing');current=False
     if p:
@@ -44,7 +45,7 @@ def get_pricing(task):
     return dict(task=t.name,status=r.status,reservation_modified=str(r.modified),pricing_current=current,pricing=dict(row=p['row'],currency=p['currency'],billing_uom=p['billing_uom'],price_list=p['price_list'],money_precision=p['environment']['precisions']['insurance_coverage_amount'],rounding_method=p['environment']['settings']['effective_rounding_method']) if p else None,existing_invoice=found,creation_blocked_reason=blocked or '',can_create_invoice=bool(not found and not blocked and is_manager() and t.status=='Completed' and r.status=='Held' and current and frappe.has_permission('Sales Invoice','create')),medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_invoice(task,expected_modified,confirmed=False):
     actor_lock();checked(consent,confirmed);d,existing=_prepare_invoice(task,expected_modified)

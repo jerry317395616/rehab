@@ -1,4 +1,5 @@
 """Current native scopes constrain every service projection and patient submission."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from frappe.utils import now_datetime, get_datetime
@@ -21,7 +22,7 @@ FORM_FIELDS = {'name', 'company', 'title', 'family', 'version', 'status', 'revie
 
 def operator(user=None):
     user = user or frappe.session.user
-    return staff(user) and (is_manager(user) or bool({'Rehab Physician', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Clinical Reviewer'} & set(frappe.get_roles(user))))
+    return staff(user) and (is_manager(user) or bool({'Rehab Physician', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Clinical Reviewer'} & set(business_functions(user))))
 
 
 def visible(dt, name, fields, user=None):

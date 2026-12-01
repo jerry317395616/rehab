@@ -1,4 +1,5 @@
 """Maintenance for the native, organization-scoped acupuncture dictionary."""
+from rehab.function_access import business_whitelist
 
 import json
 
@@ -51,7 +52,7 @@ def kind_filter(entry_kind):
     return entry_kind
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     require_access()
     companies = frappe.get_list("Company", fields=["name as value", "name as label"], order_by="name",
@@ -59,7 +60,7 @@ def options():
     return dict(companies=companies, can_create=is_manager() and frappe.has_permission(DT, "create"))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def meridians(company, search=""):
     require_access()
     catalog.require_company(company)
@@ -71,7 +72,7 @@ def meridians(company, search=""):
     return [dict(value=row.name, label=f"{row.entry_name} · {row.standard_code}") for row in rows]
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(entry_kind, company="", status="", search="", standard_code="", pinyin="", location="",
               clinical_effects="", page=1, page_size=20):
     require_access()
@@ -114,7 +115,7 @@ def directory(entry_kind, company="", status="", search="", standard_code="", pi
     return dict(rows=rows, total=total[0].total if total else 0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     require_access()
     doc = read(name)
@@ -135,7 +136,7 @@ def content_fields(kind):
             ("clinical_effects", "主治功效", 2000))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def save(values, name=None, expected_modified=None):
@@ -178,7 +179,7 @@ def treatment_reference(doc):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def transition(name, expected_modified, action, note):

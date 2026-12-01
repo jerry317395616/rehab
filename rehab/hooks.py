@@ -4,19 +4,18 @@ app_publisher = "Rehabilitation Project"
 app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
-before_migrate = "rehab.install.ensure_roles"
 app_home = "/desk/rehab-home"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
 web_include_js = ['/assets/rehab/js/admin_login_help.js?v=20261106']
 after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response","rehab.admin_v11_audit.record_denied_response"]
 before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session","rehab.clinical_v8_files.guard","rehab.treatment_v9_files.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
-role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 ione_navigation_filters = ["rehab.console_menu.filter_sidebars"]
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
+    "Page": ["rehab.specialist_pages.RestrictedRehabPage"],
     'File':['rehab.treatment_v9_files.TreatmentFileMixin','rehab.clinical_v8_files.ClinicalFileMixin','rehab.admin_evidence.AdminFileMixin','rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -554,3 +553,8 @@ for _department_scoped_type in ('Rehab Therapy Team', 'Rehab Staff Roster Plan',
     doc_events[_department_scoped_type]['validate'] = (
         [_prior_validate] if isinstance(_prior_validate, str) else list(_prior_validate)
     ) + ['rehab.department_mapping.guard_selection']
+
+after_install = [*after_install, 'rehab.job_permissions.install']
+after_migrate = [*after_migrate, 'rehab.job_permissions.install']
+after_install = [*after_install, 'rehab.six_job_migration.migrate']
+after_migrate = [*after_migrate, 'rehab.six_job_migration.migrate']

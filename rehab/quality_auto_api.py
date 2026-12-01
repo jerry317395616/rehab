@@ -1,4 +1,5 @@
 """Durable, bounded extraction of public candidate attachments; never approves policy."""
+from rehab.function_access import business_whitelist
 import copy,hashlib,json
 import frappe
 from frappe.utils import now_datetime
@@ -154,14 +155,14 @@ def has_work():
 def tick():
     if not frappe.conf.maintenance_mode and not frappe.conf.pause_scheduler and has_work():enqueue()
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def request(company):
     check_company(company,True)
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:frappe.throw('站点维护或调度暂停，暂不能提取。')
     if not has_work():return dict(queued=False,note='当前没有待处理的自动提取步骤。')
     job=enqueue();return dict(queued=bool(job),note='已请求处理一个步骤；可刷新提取进度。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_batch(company,watch_run):
     check_company(company);run,_=verify_run(watch_run)
     name=frappe.db.get_value(BATCH,{'watch_run':run.name},'name')
@@ -170,13 +171,13 @@ def get_batch(company,watch_run):
     return dict(available=True,name=doc.name,status=doc.status,last_step_at=doc.last_step_at,state=value,
                 note='自动提取仅是公开转载的未审核线索；适用性、原文及版本需独立核对。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_evidence(company,name):
     check_company(company);doc,value=evidence(name)
     return dict(name=doc.name,source_url=doc.source_url,sha256=doc.sha256,observed_at=doc.observed_at,extraction=value,
                 note='逐页文本、候选代码均未经临床复核，不代表最新版。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def same_content_sources(company,name):
     check_company(company);doc,_=evidence(name)
     rows=frappe.get_all(EVIDENCE,filters={'sha256':doc.sha256},fields=['name','source_url','sha256','observed_at'],order_by='observed_at desc,name desc',limit_page_length=51)
@@ -184,7 +185,7 @@ def same_content_sources(company,name):
         note='仅按文件字节 SHA-256 一致分组；不同摘要可能仍是同一文件的不同版本，不自动合并或确认政策适用。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_regional_batch(company,watch_run):
     check_company(company)
     from rehab.quality_sx_watch_api import verified as verify_regional
@@ -195,7 +196,7 @@ def get_regional_batch(company,watch_run):
     return dict(available=True,name=doc.name,status=doc.status,last_step_at=doc.last_step_at,state=value,
         note='陕西公开附件为未审核线索；必须核对原文、适用性并独立复核。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_national_batch(company,watch_run):
     check_company(company)
     from rehab.quality_national_watch_api import verified as verify_national

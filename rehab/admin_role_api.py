@@ -141,7 +141,7 @@ def apply_visibility(boot):
 def role_row(role, doc=None):
     data = admin.parsed(doc.data_json, {}) if doc else {}
     return dict(
-        name=role.name, label=data.get("label") or role.name, code=data.get("code"),
+        name=role.name, label=data.get("label") or frappe._(role.name), code=data.get("code"),
         managed=bool(data.get("managed")), restricted=bool(data.get("restricted")),
         menus=data.get("menus") or [], disabled=bool(role.disabled),
         version=str(doc.modified if doc else role.modified), protected=role.name in SYSTEM_ROLES,
@@ -207,27 +207,21 @@ def save_role(label, menus, restricted=False, name=None, code=None, expected_ver
         frappe.throw("请选择有效的康复菜单。")
     if type(restricted) is not bool:
         frappe.throw("请选择是否按角色限制菜单。")
-    if name:
-        role = frappe.get_doc("Role", identifier(name), for_update=True)
-        role.check_permission("write")
-        if role.name in SYSTEM_ROLES:
-            admin.deny("此系统角色由原生权限管理维护。")
-        doc = configuration(role.name)
-        previous = role_row(role, doc)
-        if expected_version != previous["version"]:
-            frappe.throw("角色配置已更新，请刷新后编辑。")
-        managed = previous["managed"]
-        code = previous["code"]
-        label = label.strip() if managed else role.name
-    else:
-        code = str(code or "").strip().upper()
-        if not re.fullmatch(r"[A-Z0-9_-]{2,40}", code):
-            frappe.throw("角色编码须为 2 至 40 位字母、数字、下划线或连字符。")
-        role = frappe.get_doc(dict(doctype="Role", role_name=PREFIX + code, desk_access=1)).insert()
-        doc, managed = None, True
-        label = label.strip()
+    if not name:
+        frappe.throw("康复应用使用六个固定岗位。专项操作请在康复个人专项授权中按人配置。")
+    role = frappe.get_doc("Role", identifier(name), for_update=True)
+    role.check_permission("write")
+    if role.name in SYSTEM_ROLES:
+        admin.deny("此系统角色由原生权限管理维护。")
+    doc = configuration(role.name)
+    previous = role_row(role, doc)
+    if expected_version != previous["version"]:
+        frappe.throw("角色配置已更新，请刷新后编辑。")
+    managed = previous["managed"]
+    code = previous["code"]
+    label = label.strip() if managed else role.name
     data = dict(label=label, code=code, managed=managed, restricted=restricted, menus=sorted(set(menus)))
-    saved = log_config(role, doc, data, "修改角色" if name else "新增角色", str(uuid.uuid4()))
+    saved = log_config(role, doc, data, "修改角色", str(uuid.uuid4()))
     return role_row(role, saved)
 
 

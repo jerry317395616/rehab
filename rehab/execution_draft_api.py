@@ -1,4 +1,5 @@
 """Original-actor-only, append-versioned end drafts and request preparation."""
+from rehab.function_access import business_whitelist, business_functions
 import frappe
 from frappe.utils import now_datetime,get_datetime
 from rehab.execution_rules import operation
@@ -72,7 +73,7 @@ def resolved_template(task,run,name,current=None,lock=True):
     return snapshot(name,run.company,task.department,run.patient,run.encounter_key,run.episode,lock=lock,kind='Treatment')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def save_draft(name,expected_modified,form_kind,content_json,request_id,draft_revision=''):
@@ -91,7 +92,7 @@ def save_draft(name,expected_modified,form_kind,content_json,request_id,draft_re
     return receipt(row,row,run)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def prepare_finish(name,expected_modified,form_kind,content_json,request_id,draft_revision=''):
@@ -114,7 +115,7 @@ def prepare_finish(name,expected_modified,form_kind,content_json,request_id,draf
     return dict(**receipt(row,row,run),prepared=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def discard_draft(name,expected_modified,draft_revision,request_id):
@@ -148,13 +149,13 @@ def consume(run,current,request_id):
     append(run,current,'Consumed',current.form_kind,raw,request_key('execution-draft-consume',request_id),digest([run.name,current.name,run.end_request_key]),request_id)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def query_request(name,method,request_id):
     from rehab.execution_api import _read,_own,public as execution_public
     from rehab.execution_rules import OBSERVATION
     task,order,run=_read(name,True)
-    if task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in frappe.get_roles():frappe.throw('只能核对本人原执行请求。',frappe.PermissionError)
+    if task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in business_functions():frappe.throw('只能核对本人原执行请求。',frappe.PermissionError)
     if run:_own(task,run)
     if method not in ('start','observe','finish','prepare_finish'):frappe.throw('原请求类型无效。')
     prefix={'start':'execution-start','observe':'execution-observe','finish':'execution-finish','prepare_finish':'execution-draft-prepare'}[method]

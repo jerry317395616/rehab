@@ -140,11 +140,5 @@
    "hidden": 1
   }
  ],
- "permissions": [
-  {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1
-  }
- ]
+ "permissions": []
 }

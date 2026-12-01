@@ -1,4 +1,5 @@
 """Set-based current scope of every copied patient and vital reference."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from rehab.assessment_api import _query_for
@@ -15,7 +16,7 @@ def query(user=None):
     if not staff(user) or not allowed(dict(age_min=None,age_max=None,vitals=[]),user):return '1=0'
     try:
         clauses=[f'{t}.company in ({_query_for("Company",user)})']
-        if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)):clauses.append(f'{t}.actor={frappe.db.escape(user)}')
+        if not (is_manager(user) or 'Rehab Auditor' in business_functions(user)):clauses.append(f'{t}.actor={frappe.db.escape(user)}')
         definitions=[]
         if fields_allowed(RULE,{'title','content_json','content_digest'},user):
             for row in frappe.get_all(RULE,fields=['name','content_json'],limit_page_length=10001):

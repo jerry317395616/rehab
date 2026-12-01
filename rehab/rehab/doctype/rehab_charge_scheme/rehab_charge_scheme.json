@@ -104,28 +104,6 @@
  "is_submittable": 1,
  "permissions": [
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "write": 1,
-   "create": 1,
-   "delete": 1,
-   "submit": 1,
-   "cancel": 0,
-   "export": 0,
-   "share": 0
-  },
-  {
-   "role": "Rehab System Administrator",
-   "read": 1,
-   "write": 1,
-   "create": 1,
-   "delete": 1,
-   "submit": 1,
-   "cancel": 0,
-   "export": 0,
-   "share": 0
-  },
-  {
    "role": "System Manager",
    "read": 1,
    "write": 1,
@@ -148,29 +126,7 @@
    "share": 0
   },
   {
-   "role": "Rehab Clinical Reviewer",
-   "read": 1,
-   "write": 0,
-   "create": 0,
-   "delete": 0,
-   "submit": 0,
-   "cancel": 0,
-   "export": 0,
-   "share": 0
-  },
-  {
    "role": "Rehab Therapist",
-   "read": 1,
-   "write": 0,
-   "create": 0,
-   "delete": 0,
-   "submit": 0,
-   "cancel": 0,
-   "export": 0,
-   "share": 0
-  },
-  {
-   "role": "Rehab Auditor",
    "read": 1,
    "write": 0,
    "create": 0,

@@ -1,4 +1,5 @@
 """Current-authority projections and recipient-only append-only receipts."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,get_system_timezone
@@ -92,7 +93,7 @@ def projection(doc,grant,reader,patient=False,active=False):
         can_handle=can_act and not patient and doc.direction=='Patient' and value['state']=='Read',
         can_reopen=can_act and not patient and doc.direction=='Patient' and value['state']=='Handled')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def acknowledge(message,action,expected_version,request_id,note=''):
     P=portal()
@@ -128,7 +129,7 @@ def acknowledge(message,action,expected_version,request_id,note=''):
     with screening_operation('patient-message-receipt'):event.insert(ignore_permissions=True)
     return dict(receipt=projection(doc,grant,reader,patient),event=event.name,acted_at=event.acted_at,reused=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(message,page_number=1):
     doc,grant,reader,patient,fingerprint=subject(message)
     authority=committed_authority(doc.name,fingerprint,patient)

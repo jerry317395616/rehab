@@ -1,4 +1,5 @@
 """VR clinical state and a dedicated patient preparation terminal."""
+from rehab.function_access import business_whitelist
 from datetime import timedelta
 import secrets
 
@@ -78,7 +79,7 @@ def prepare(data, request):
     return store.create('VRSession', '05', 'VR认知训练准备', content, status='Prepared', **scope)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def issue_terminal(name, modified):
     actor_lock()
@@ -96,7 +97,7 @@ def issue_terminal(name, modified):
     return dict(url='/rehab/vr-prepare#'+token)
 
 
-@frappe.whitelist(allow_guest=True, methods=['POST'])
+@business_whitelist(allow_guest=True, methods=['POST'])
 @rate_limit(limit=40, seconds=60, user_based=False, ip_based=True)
 @atomic
 def terminal(token, action='read'):

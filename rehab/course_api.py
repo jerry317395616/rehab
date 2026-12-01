@@ -1,4 +1,5 @@
 """Order-scoped courses, mandatory milestones and immutable observation records."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import get_datetime,get_system_timezone,now_datetime,sanitize_html
@@ -140,14 +141,14 @@ def _draft_plan(doc,order,nodes,clinical_reference,continuation_reason):
     for row in values:doc.append('nodes',{**row,'required_vitals':json.dumps(row['required_vitals'],ensure_ascii=False)})
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(rehab_order):
     require_access()
     from rehab.scheduling_api import _order
     order=_order(rehab_order);assignees=[]
     if _can_assign():
         for user in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
-            roles=set(frappe.get_roles(user.name))
+            roles=set(business_functions(user.name))
             if not roles.intersection(ROLES) or not all(_visible_link(dt,name,user.name) for dt,name in
                 (('Patient',order.patient),('Company',order.company),('Rehab Order',order.name))):continue
             assignees.extend({'name':user.name,'full_name':user.full_name,'role':role} for role in ROLES if role in roles)
@@ -171,11 +172,11 @@ def _result(doc):
         'can_activate':doc.status=='Draft' and can_review('TCM'),'can_close':doc.status=='Active' and can_review('TCM')},
         'node_states':{r.node_key:{'complete':r.node_key in evaluations,'ready':doc.status=='Active' and
             counts['completed']==(r.session_number if r.stage=='Final' else r.session_number-1),
-            'can_evaluate':doc.status=='Active' and r.node_key not in evaluations and r.assigned_to==frappe.session.user and r.assigned_role in frappe.get_roles()}
+            'can_evaluate':doc.status=='Active' and r.node_key not in evaluations and r.assigned_to==frappe.session.user and r.assigned_role in business_functions()}
             for r in doc.nodes}}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_context(rehab_order):
     require_access()
     from rehab.scheduling_api import _order
@@ -186,7 +187,7 @@ def get_context(rehab_order):
         'ca_connected':False,'basis':'节点评估是院内记录，不替代真实 CA 签章，也不产生治疗或收费。'}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_course(rehab_order,nodes,clinical_reference='',continuation_reason='',request_id=None):
     require_access()
@@ -210,7 +211,7 @@ def create_course(rehab_order,nodes,clinical_reference='',continuation_reason=''
     _event(doc,'course_create');return {**_result(doc),'reused':False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def save_course(name,expected_modified,nodes,clinical_reference='',continuation_reason=''):
     require_access()
@@ -221,7 +222,7 @@ def save_course(name,expected_modified,nodes,clinical_reference='',continuation_
     _save(doc,'course_draft',before);return _result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def activate_course(name,expected_modified,review_note):
     require_access()
@@ -298,22 +299,22 @@ def _evaluation_result(doc):
     course=_read(doc.care_course);node=_node(course,doc.node_key);doc.apply_fieldlevel_read_permissions()
     return {'evaluation':{k:doc.get(k) for k in EVALUATION_FIELDS},'node':json.loads(doc.node_snapshot),
         'observations':json.loads(doc.observations_json),'assessment':json.loads(doc.assessment_snapshot or '{}'),
-        'can_edit':course.status=='Active' and doc.status=='Draft' and doc.recorded_by==frappe.session.user and node.assigned_role in frappe.get_roles()}
+        'can_edit':course.status=='Active' and doc.status=='Draft' and doc.recorded_by==frappe.session.user and node.assigned_role in business_functions()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_evaluation(name):return _evaluation_result(_evaluation(name))
 
 
 def _node_access(doc,node):
     if doc.status!='Active':frappe.throw('该疗程当前不能填写节点评估。')
-    if node.assigned_to!=frappe.session.user or node.assigned_role not in frappe.get_roles():frappe.throw('仅节点指定的相应角色执行人可以评估。',frappe.PermissionError)
+    if node.assigned_to!=frappe.session.user or node.assigned_role not in business_functions():frappe.throw('仅节点指定的相应角色执行人可以评估。',frappe.PermissionError)
     counts=progress(doc,lock=True);expected=node.session_number if node.stage=='Final' else node.session_number-1
     if counts['completed']!=expected:frappe.throw('尚未到达该评估节点，或已越过其执行位置，请核对疗程进度。')
     return counts
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_evaluation(care_course,node_key):
     doc,order=_locked(care_course);node=_node(doc,node_key);_node_access(doc,node);_check_policy(doc,order)
@@ -354,7 +355,7 @@ def _assessment(node,name,course,earliest,complete):
     return {key:task.get(key) for key in ('name','assessment_template','template_digest','stage','total_score','scale_min','scale_max','conclusion','recommendations','submitted_by','submitted_at')}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def save_evaluation(name,expected_modified,observations,observed_at=None,clinical_summary='',adverse_event=None,adverse_notes='',assessment_task=None,submit=0):
     original=_evaluation(name);course,order=_locked(original.care_course);node=_node(course,original.node_key)
@@ -383,7 +384,7 @@ def save_evaluation(name,expected_modified,observations,observed_at=None,clinica
     return _evaluation_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def cancel_evaluation(name,expected_modified,reason):
     original=_evaluation(name);course,order=_locked(original.care_course)
@@ -396,7 +397,7 @@ def cancel_evaluation(name,expected_modified,reason):
     _event(course,'evaluation_cancel',reason=doc.cancel_reason,evaluation=doc.name);return _evaluation_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def close_course(name,expected_modified,action,reason=''):
     require_access()
@@ -420,14 +421,14 @@ def close_course(name,expected_modified,action,reason=''):
     _save(doc,'course_complete' if action=='complete' else 'course_terminate',before,reason);return _result(doc)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_events(care_course):
     doc=_read(care_course)
     return {'events':frappe.get_list(EVENT,filters={'care_course':doc.name},fields=['action','actor','event_time','reason','evaluation'],
         order_by='creation asc',limit_page_length=500)}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_comparison(care_course):
     doc=_read(care_course);completed=_completed_evaluations(doc);points=[]
     for node in doc.nodes:

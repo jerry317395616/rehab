@@ -80,9 +80,9 @@ def native_output_rights(doctype,name,mode,seen=None):
     seen.add(identity)
     if doctype=='Rehab Clinical Workspace':
         native=S.V8.read(name);body=json.loads(native.content_json)
-        output_permission('Patient',native.patient,mode)
+        output_permission('Patient',native.patient,mode,native.company)
         visit='Inpatient Record' if native.encounter_key.startswith('ip:') else 'Patient Encounter'
-        output_permission(visit,native.encounter_key[3:],mode)
+        output_permission(visit,native.encounter_key[3:],mode,native.company)
         if native.kind=='ReportChange':return native_output_rights(native.source_doctype,native.source_name,mode,seen)
         if native.kind not in ('Summary','Plan','Goal','MDT') or not frappe.has_permission('Rehab Clinical Record',mode):S.deny('当前岗位缺少临床文书独立输出权限。')
         refs=list(body.get('evidence',[]))+list(body.get('case_pack',[]))+list(body.get('source_refs',[]))
@@ -93,7 +93,7 @@ def native_output_rights(doctype,name,mode,seen=None):
     if doctype=='Rehab Consent Case':
         from rehab.consent_api import staff_case
         native,_,_,_=staff_case(name)
-        output_permission('Patient',native.patient,mode)
+        output_permission('Patient',native.patient,mode,native.company)
         return native_output_rights(native.source_doctype,native.source_name,mode,seen)
     if doctype=='Rehab Treatment Execution':
         from rehab.document_v10_sources import read_source
@@ -111,7 +111,8 @@ def export_allowed(doc,mode='export'):
     if mode not in ('print','export'):return False
     messages=list(getattr(frappe.local,'message_log',[]) or [])
     try:
-        if not frappe.has_permission('Patient',mode,doc=doc.patient):return False
+        from rehab.case_note_api import output_permission
+        output_permission('Patient',doc.patient,mode,doc.company)
         if doc.kind=='DocumentIndex':
             from rehab.document_v10_sources import effective_source
             ref=effective_source(doc);return bool(native_output_rights(ref['doctype'],ref['name'],mode))

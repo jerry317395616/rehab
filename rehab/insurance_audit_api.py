@@ -1,4 +1,5 @@
 """Audited POST-only navigation of frozen evidence across actual actors."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -18,7 +19,7 @@ DISCLAIMER=dict(source_current=None,current_recheck_performed=False,clinical_exe
 
 
 def access():
-    if not staff() or not (frappe.session.user=='Administrator' or 'Rehab Auditor' in frappe.get_roles()):deny('完整医保审计证据须由具有原始来源权限的独立审计岗位查看。')
+    if not staff() or not (frappe.session.user=='Administrator' or 'Rehab Auditor' in business_functions()):deny('完整医保审计证据须由具有原始来源权限的独立审计岗位查看。')
     if not own_fields(TYPES['check'],{'name','company','patient','actor','payload_json','payload_digest','fingerprint'}) or not own_fields(ACCESS,{'name','company','patient','actor','purpose','response_digest'}):deny()
 
 
@@ -39,11 +40,11 @@ def receipt(company,patient,check,operation,section,number,purpose,request_id,da
     return dict(**data,audit_access=d.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():access();return dict(sections=SECTIONS,**DISCLAIMER)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def get_records(company,patient,purpose,request_id,page_number=1,confirmed=False):
     access();checked(audit_consent,confirmed);actor_lock();company=checked(text,company,'审计机构');patient=checked(text,patient,'审计患者');p=checked(page,page_number)
@@ -78,7 +79,7 @@ def related(d,a,kind,p):
     return rows
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def get_section(name,section,purpose,request_id,page_number=1,confirmed=False):
     access();checked(audit_consent,confirmed);actor_lock();p=checked(page,page_number)

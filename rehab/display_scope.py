@@ -3,6 +3,7 @@
 Display accounts get no patient, treatment, native company or asset permission.
 Each grant is constrained by its issuer's current task/shift/area permissions.
 """
+from rehab.function_access import business_functions, dedicated_identity
 import frappe
 from frappe.model.document import Document
 from rehab.assessment_api import _visible_link,_query_for
@@ -14,8 +15,8 @@ DISPLAY_ROLE='Rehab Operations Display'
 
 def display_only(user=None):
     user=user or frappe.session.user
-    roles=set(frappe.get_roles(user))
-    return DISPLAY_ROLE in roles and roles <= {DISPLAY_ROLE,'All','Desk User','Guest'}
+    roles=set(business_functions(user))
+    return (DISPLAY_ROLE in roles or dedicated_identity(user, DISPLAY_ROLE)) and roles <= {DISPLAY_ROLE,'All','Desk User','Guest'}
 
 
 def native_query(user=None):
@@ -33,7 +34,7 @@ def query(user=None):
     user=user or frappe.session.user
     if user=='Guest':return '1=0'
     if display_only(user):return '1=0'
-    if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)):return '1=0'
+    if not (is_manager(user) or 'Rehab Auditor' in business_functions(user)):return '1=0'
     try:return 'company in ('+_query_for('Company',user)+')'
     except frappe.PermissionError:return '1=0'
 
@@ -43,7 +44,7 @@ def permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     if user=='Guest' or action not in ('read','select','create','write'):return False
     if display_only(user):return False
     if action in ('create','write') and not is_manager(user):return False
-    return bool((is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)) and _visible_link('Company',doc.company,user))
+    return bool((is_manager(user) or 'Rehab Auditor' in business_functions(user)) and _visible_link('Company',doc.company,user))
 
 
 def read_scope(name):

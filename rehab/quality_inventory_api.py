@@ -1,4 +1,5 @@
 """Persist, independently review and export hospital-authored inventory revisions."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -52,13 +53,13 @@ def current_sources(value,lock=False):
         if report.company!=value['company'] or report.content_digest!=source['content_digest'] or report.definition_digest!=source['definition_digest']:
             frappe.throw('评审清单的来源报表已变化，请重新编制。')
 
-@frappe.whitelist()
+@business_whitelist()
 def list_inventories(company):
     check_company(company);require(INVENTORY,FIELDS-{'request_key','request_digest'})
     if not sources_readable(frappe.session.user):frappe.throw('缺少来源字段权限。',frappe.PermissionError)
     return frappe.get_list(INVENTORY,filters={'company':company},fields=['name','status','created_by','reviewed_by','reviewed_at','content_digest','modified'],order_by='creation desc,name desc',limit_page_length=200)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_inventory(name):
     doc,value=read(name);require(EVENT,EVENT_FIELDS)
     return dict(inventory={k:doc.get(k) for k in ('name','company','status','created_by','reviewed_by','reviewed_at','review_note','content_digest','modified')},
@@ -67,7 +68,7 @@ def get_inventory(name):
         can_withdraw=bool(doc.status=='Approved' and writer() and (is_manager() or doc.reviewed_by==frappe.session.user)),
         note='清单审核仅确认编制内容及来源；不代表条款达标或评审通过。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_inventory(company,reports,criteria,request_id):
     if not writer():frappe.throw('当前账号不能编制评审清单。',frappe.PermissionError)
@@ -86,7 +87,7 @@ def create_inventory(company,reports,criteria,request_id):
     for row in rows:doc.append('source_reports',dict(report=row['name'],content_digest=row['content_digest'],definition_digest=row['definition_digest']))
     save(doc);event(doc,'Created','待独立审核条款、适用依据和关联来源。');return get_inventory(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_inventory(name,expected_modified,action,reason,source_confirmed=False,criteria_confirmed=False,scope_confirmed=False):
     if action not in ('approve','reject','withdraw'):frappe.throw('评审清单操作无效。')
@@ -103,7 +104,7 @@ def review_inventory(name,expected_modified,action,reason,source_confirmed=False
         doc.status='Withdrawn';doc.review_note=reason
     save(doc);event(doc,action,reason[:500]);return get_inventory(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def export_inventory(name,purpose,confirmed=False):
     actor_lock();doc,value=read(name,True)

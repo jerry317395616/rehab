@@ -4,6 +4,7 @@ No regulator is contacted and no grading, compliance decision, or policy
 applicability is inferred. Every report must independently pass the existing
 current-source export gate in the same transaction.
 """
+from rehab.function_access import business_whitelist
 import base64
 import hashlib
 import json
@@ -19,7 +20,7 @@ from rehab.quality_rules import REPORT,EVENT
 from rehab.screening_api import atomic
 from rehab.screening_rules import text
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def export(company,reports,purpose,confirmed=False,criteria=None,inventory_name=None):
     qa.access();company=checked(text,company,'机构',140);purpose=checked(text,purpose,'材料用途',300)

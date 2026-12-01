@@ -1,4 +1,5 @@
 """Append-only onsite checks. These APIs never start, complete or charge treatment."""
+from rehab.function_access import business_whitelist, business_functions
 from datetime import timedelta
 import hmac
 import frappe
@@ -51,7 +52,7 @@ def _scope(name,episode,expected_modified=None,lock=False):
 
 
 def _own(task,parent):
-    if task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in frappe.get_roles():
+    if task.assigned_to!=frappe.session.user or 'Rehab Therapist' not in business_functions():
         frappe.throw('仅本任务当前责任治疗师可登记现场核验。',frappe.PermissionError)
     if task.status!='Accepted':frappe.throw('请先领取本次治疗任务。')
     if parent.status!='Active':frappe.throw('本次康复疗程已结束，仅可查询历史核验。')
@@ -156,7 +157,7 @@ def _code_matches(value,task):
     return hmac.compare_digest(value,code_value(doc))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_state(name,episode):
     task,order,parent,snapshot=_scope(name,episode)
     names=frappe.get_all(CHECK,filters=dict(treatment_task=task.name,episode=parent.name),pluck='name',
@@ -179,7 +180,7 @@ def get_state(name,episode):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)
 @atomic
 @controlled_write
@@ -216,7 +217,7 @@ def verify_identity(name,episode,expected_modified,method,request_id,patient_id=
     return _save(task,parent,snapshot,'Identity',method,note,key,payload,inputs)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def confirm_risk(name,episode,expected_modified,identity_check,keys,onsite_clear,request_id):

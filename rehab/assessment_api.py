@@ -1,4 +1,5 @@
 """Permission-aware rehabilitation assessment assignment and completion APIs."""
+from rehab.function_access import business_whitelist
 import json
 import re
 
@@ -220,7 +221,7 @@ def _rule(function, *args, **kwargs):
         frappe.throw(str(error))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workbench(patient=None, status=None, stage=None, search="", page=1):
     _require_access()
     page = _rule(integer, page, "页码")
@@ -253,7 +254,7 @@ def get_workbench(patient=None, status=None, stage=None, search="", page=1):
             "page": page, "page_size": 20, "can_assign": _can_assign()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_assignment_options(patient):
     _require_access()
     if not _can_assign():
@@ -300,7 +301,7 @@ def _assignee(user, role, patient, company):
     _check_links(patient, company, user)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def assign_assessments(patient, company, care_setting, department, stage, due_date,
                        assignments, remarks="", request_id=None, inpatient_record=None, patient_encounter=None):
     _require_access()
@@ -415,7 +416,7 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
     return {"tasks": tasks, "reused": False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task(name):
     return _task_result(_read_task(name))
 
@@ -455,17 +456,17 @@ def _save_result(name, responses, conclusion, recommendations, expected_modified
     return _task_result(doc)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def save_assessment(name, responses, conclusion="", recommendations="", expected_modified=None, assessed_at=None):
     return _save_result(name, responses, conclusion, recommendations, expected_modified, False, assessed_at)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def submit_assessment(name, responses, conclusion="", recommendations="", expected_modified=None, assessed_at=None):
     return _save_result(name, responses, conclusion, recommendations, expected_modified, True, assessed_at)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview_rule_score(name, responses, expected_modified, complete=False):
     from rehab.assessment_runtime import calculate
     from frappe.utils import cint
@@ -477,7 +478,7 @@ def preview_rule_score(name, responses, expected_modified, complete=False):
     return result
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def cancel_task(name, reason, expected_modified=None):
     doc = _editable_task(name, expected_modified, "can_cancel")
     reason = _rule(validate_note, reason or "", "取消原因", required=True, maximum=2000)
@@ -488,7 +489,7 @@ def cancel_task(name, reason, expected_modified=None):
     return _task_result(doc)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_comparison(patient, template):
     _require_access()
     _check_links(patient)

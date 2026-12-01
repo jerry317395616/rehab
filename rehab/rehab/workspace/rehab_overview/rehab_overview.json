@@ -256,22 +256,10 @@
  "quick_lists": [],
  "roles": [
   {
-   "role": "Rehab Manager"
-  },
-  {
    "role": "Rehab Physician"
   },
   {
-   "role": "Rehab Clinical Reviewer"
-  },
-  {
    "role": "Rehab Therapist"
-  },
-  {
-   "role": "Rehab Auditor"
-  },
-  {
-   "role": "Rehab Nurse"
   }
  ],
  "sequence_id": 1,

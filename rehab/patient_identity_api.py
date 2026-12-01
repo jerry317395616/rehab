@@ -1,4 +1,5 @@
 """Hospital-verified, independently reviewed replacement of a patient account."""
+from rehab.function_access import business_whitelist
 import frappe
 from frappe.model import get_permitted_fields
 from frappe.utils import now_datetime
@@ -52,7 +53,7 @@ def projection(doc):
     return {field: doc.get(field) for field in FIELDS}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_requests(company, page_number=1):
     manager(); company = checked(text, company, '机构')
     from rehab.assessment_api import _visible_link
@@ -65,12 +66,12 @@ def list_requests(company, page_number=1):
     return dict(requests=rows[:20], page=p, has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_request(name):
     return dict(request=projection(read(name)))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_request(patient, company, new_user, identity_reference, request_id, identity_confirmed=False):
     patient=checked(text,patient,'患者');company=checked(text,company,'机构');new_user=checked(text,new_user,'新本人账号')
@@ -96,7 +97,7 @@ def create_request(patient, company, new_user, identity_reference, request_id, i
     return dict(request=projection(save(draft)))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def decide_request(name, expected_modified, action, reason, identity_confirmed=False):
     actor_lock(); doc=read(name,True);version(doc,expected_modified)

@@ -1,4 +1,5 @@
 """Department-targeted internal screening notices without permission grants."""
+from rehab.function_access import business_whitelist
 from contextvars import ContextVar
 import json
 import frappe
@@ -85,7 +86,7 @@ def counts(case):
     if len(rows)>MAX:frappe.throw('科室通知过多，请联系管理员核对。')
     return dict(ready=sum(x.state=='Ready' for x in rows),blocked=sum(x.state=='Permission Blocked' for x in rows))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_notices(page=1):
     from rehab.referral_api import clinical_physician
     user=frappe.session.user
@@ -110,7 +111,7 @@ def get_my_notices(page=1):
     return dict(rows=rows[(page-1)*20:page*20],page=page,has_more=len(rows)>page*20,
         notice='站内通知仅说明当时筛查匹配，临床资料可能已变化；请重新核对，不能视为接诊结论或已送达外部 HIS。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_notice(name):
     from rehab.referral_api import clinical_physician
     from rehab.screening_rules import text

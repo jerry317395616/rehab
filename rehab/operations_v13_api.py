@@ -1,4 +1,5 @@
 """Scoped HTTP entry points for V13 department operations and equipment."""
+from rehab.function_access import business_whitelist
 import csv
 from html import escape
 from io import StringIO
@@ -16,7 +17,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
 
-@frappe.whitelist(allow_guest=True, methods=['GET'])
+@business_whitelist(allow_guest=True, methods=['GET'])
 def bootstrap():
     from rehab.billing_v11_api import bootstrap as prior
     result = prior()
@@ -40,7 +41,7 @@ def check_section(section, company=None, department=None):
     S.scope(section, company, department)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def options(section):
     check_section(section)
     companies = frappe.get_list('Company', fields=['name'], limit_page_length=2001, order_by='name')
@@ -61,7 +62,7 @@ def options(section):
                             'Rehab Therapist', 'Rehab Nurse', 'Rehab Discipline Operator'))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def queue(section, company, department='', search='', page=1, device=''):
     check_section(section, company, department)
     page = int(page)
@@ -84,7 +85,7 @@ def queue(section, company, department='', search='', page=1, device=''):
     return dict(rows=records[(page-1)*20:page*20], total=len(records), page=page, has_more=page*20 < len(records))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def detail(section, name, source='record'):
     check_section(section)
     if source == 'device' and section.startswith('10/'):
@@ -119,7 +120,7 @@ def detail(section, name, source='record'):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(section, action, company, department='', data=None):
     check_section(section, company, department)
     args = arguments(data)
@@ -253,7 +254,7 @@ def request_output(args):
     return dict(S.public(out, body=False), url='/api/method/rehab.operations_v13_api.download?'+urlencode({'name':out.name}))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def download(name):
     identity = frappe.get_doc(S.RECORD, S.text(name,'输出编号',140))
     if identity.kind != 'Output' or identity.author != frappe.session.user:
@@ -358,7 +359,7 @@ COMMANDS = {
 }
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def command(section, action, request_id, company, department='', data=None):

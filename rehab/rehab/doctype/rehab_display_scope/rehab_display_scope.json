@@ -74,29 +74,5 @@
    "permlevel": 1
   }
  ],
- "permissions": [
-  {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1,
-   "create": 1,
-   "write": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Manager",
-   "permlevel": 1,
-   "read": 1,
-   "write": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "permlevel": 1,
-   "read": 1
-  }
- ]
+ "permissions": []
 }

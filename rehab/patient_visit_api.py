@@ -1,4 +1,5 @@
 """Hospital-issued one-time arrival codes; no task execution, signature or charge."""
+from rehab.function_access import business_whitelist, business_functions
 import base64
 import io
 import json
@@ -22,7 +23,7 @@ CODE_VIEW = {'name', 'access', 'treatment_task', 'issued_by', 'issued_at', 'expi
 CHECKIN_VIEW = {'name', 'access', 'patient', 'company', 'treatment_task', 'visit_code', 'confirmed_by', 'confirmed_at', 'status', 'voided_at', 'void_reason', 'source_json', 'source_digest', 'modified'}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_accesses(company, search='', page_number=1):
     from rehab.patient_portal_permissions import base_query
     from rehab.assessment_api import _query_for
@@ -32,7 +33,7 @@ def get_accesses(company, search='', page_number=1):
         deny()
     p = checked(page, page_number); search = checked(text, search, '患者检索', 100, True)
     dt = 'Rehab Patient Access'; q = base_query(dt=dt); params = [company]
-    if not is_manager() and 'Rehab Auditor' not in frappe.get_roles():
+    if not is_manager() and 'Rehab Auditor' not in business_functions():
         who = frappe.db.escape(frappe.session.user)
         q += f' and (`tab{dt}`.care_contact={who} or exists (select 1 from `tabRehab Treatment Task` vt where vt.patient=`tab{dt}`.patient and vt.company=`tab{dt}`.company and vt.assigned_to={who} and vt.name in ({_query_for("Rehab Treatment Task",frappe.session.user)})))'
     if search:
@@ -69,7 +70,7 @@ def issued_result(doc, grant):
         task=task_view(source), server_now=str(now_datetime()), clinical_execution_changed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(name, page_number=1):
     grant = staff_grant(checked(text, name, '本人授权编号'))
     p = checked(page, page_number)
@@ -97,7 +98,7 @@ def get_options(name, page_number=1):
         patient=grant.patient, company=grant.company, token_lifetime_seconds=TOKEN_SECONDS)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20, seconds=60, user_based=True, ip_based=False)
 @atomic
 def issue_code(name, treatment_task, identity_reference, request_id, identity_confirmed=False):
@@ -151,7 +152,7 @@ def own_code(grant, value, for_update=False):
     return doc
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=30, seconds=60, user_based=True, ip_based=False)
 def preview_code(name, value):
     grant, _ = own(name)
@@ -164,7 +165,7 @@ def preview_code(name, value):
         policy=VISIT_POLICY, policy_digest=digest(VISIT_POLICY), clinical_execution_changed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=20, seconds=60, user_based=True, ip_based=False)
 @atomic
 def confirm_checkin(name, value, policy_digest, request_id, confirmed=False):
@@ -196,7 +197,7 @@ def confirm_checkin(name, value, policy_digest, request_id, confirmed=False):
     return dict(name=result.name, status=result.status, confirmed_at=result.confirmed_at, reused=False, clinical_execution_changed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_checkins(name, page_number=1):
     grant, _ = own(name); require_fields(CHECKIN, CHECKIN_VIEW, grant.granted_by)
     require_fields('Rehab Treatment Task', TASK_FIELDS, grant.granted_by); require_fields('Rehab Order', ORDER_FIELDS, grant.granted_by)
@@ -212,7 +213,7 @@ def get_my_checkins(name, page_number=1):
     return dict(checkins=out, page=p, has_more=len(rows)>20, administrative_only=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel_code(name, expected_modified, reason):
     actor_lock(); lookup = frappe.get_doc(CODE, checked(text, name, '签发记录编号')); grant = staff_grant(lookup.access, True)
@@ -228,7 +229,7 @@ def cancel_code(name, expected_modified, reason):
     return dict(name=doc.name, status=doc.status)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_checkins(name, page_number=1):
     grant = staff_grant(checked(text, name, '授权编号')); p = checked(page, page_number)
     require_fields(CHECKIN, CHECKIN_VIEW)
@@ -243,7 +244,7 @@ def get_checkins(name, page_number=1):
     return dict(checkins=out, page=p, has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_codes(name, page_number=1):
     grant = staff_grant(checked(text, name, '授权编号')); p = checked(page, page_number)
     if not projection_allowed(CODE, CODE_VIEW):
@@ -260,7 +261,7 @@ def get_codes(name, page_number=1):
     return dict(codes=result, page=p, has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_code_history(name):
     from rehab.patient_service_rules import EVENT
     doc = frappe.get_doc(CODE, checked(text, name, '签发留痕编号')); staff_grant(doc.access)
@@ -275,7 +276,7 @@ def get_code_history(name):
     return dict(code={k: doc.get(k) for k in CODE_VIEW}, identity_reference=doc.identity_reference, events=rows)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def void_checkin(name, expected_modified, reason):
     actor_lock(); lookup = frappe.get_doc(CHECKIN, checked(text, name, '签到记录'))

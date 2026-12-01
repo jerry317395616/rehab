@@ -1,4 +1,5 @@
 """Build a complete scoped discrete-time model from qualified local records."""
+from rehab.function_access import business_functions
 from collections import defaultdict
 from datetime import datetime,timedelta
 import json,math,time
@@ -136,7 +137,7 @@ class InputBuilder:
         from rehab.roster_absence import effective_shifts
         self.shifts=effective_shifts(self.shifts,self.anchor,self.end)
         users={r.therapist for r in self.shifts};self.users={r.name:r for r in fetch('User','name,enabled,user_type,full_name','name',users)}
-        self.users={k:v for k,v in self.users.items() if v.enabled and v.user_type=='System User' and 'Rehab Therapist' in frappe.get_roles(k)}
+        self.users={k:v for k,v in self.users.items() if v.enabled and v.user_type=='System User' and 'Rehab Therapist' in business_functions(k)}
         if len(self.users)>100:frappe.throw('每批最多使用 100 名候选治疗师，请明确治疗组或人员范围。')
         self.allowed={};patients={o.patient for o in self.orders.values()}
         patient_docs={name:frappe.get_doc('Patient',name) for name in patients}

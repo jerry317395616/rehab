@@ -1,4 +1,5 @@
 """Native-source accounting policies and independently verified period snapshots."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime,today
@@ -34,7 +35,7 @@ def company_lock(company):frappe.db.sql('select name from tabCompany where name=
 def read(kind,name,lock=False):
     from rehab.permissions import is_manager
     access(True)
-    if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not (is_manager() or 'Rehab Auditor' in business_functions()):deny()
     name=checked(text,name,'核算版本编号');d=frappe.get_doc(dt(kind),name,for_update=lock)
     Native().read('Company',d.company)
     if not own_fields(d.doctype,{f.fieldname for f in d.meta.fields}):deny()
@@ -63,13 +64,13 @@ def projection(d,include_source=False):
         except frappe.ValidationError:pass
     fields=('name','company','version','status','created_by','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason','modified','content_digest','source_digest')
     from rehab.permissions import is_manager
-    manage=is_manager() and (frappe.session.user=='Administrator' or 'Accounts Manager' in frappe.get_roles())
+    manage=is_manager() and (frappe.session.user=='Administrator' or 'Accounts Manager' in business_functions())
     result=dict(document={k:d.get(k) for k in fields},content=json.loads(d.content_json),source_current=current,can_submit=manage and d.status=='Draft' and current,can_review=manage and d.status=='Pending Review' and d.reviewer==frappe.session.user and current,can_withdraw=manage and d.status in ('Pending Review','Published','Verified'),clinical_execution_authorized=False,billing_authorized=False)
     if include_source:result['frozen_source']=json.loads(d.source_json)
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create(kind,content,request_id):
     access(True,True);actor_lock();doctype=dt(kind)
@@ -104,10 +105,10 @@ def reviewer(user,company):
     from rehab.knowledge_permissions import staff
     name=checked(text,user,'独立审核人');Native().read('User',name,('name','enabled','user_type'))
     d=read_doc('User',name)
-    if not d.enabled or d.user_type!='System User' or not staff(name) or not is_manager(name) or name!='Administrator' and 'Accounts Manager' not in frappe.get_roles(name) or not source_visible('Company',company,name):deny('审核人须为另一名已启用、具同机构范围及康复/原生财务管理权限的系统人员。')
+    if not d.enabled or d.user_type!='System User' or not staff(name) or not is_manager(name) or name!='Administrator' and 'Accounts Manager' not in business_functions(name) or not source_visible('Company',company,name):deny('审核人须为另一名已启用、具同机构范围及康复/原生财务管理权限的系统人员。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit(kind,name,expected_modified,reviewed_by,confirmed=False):
     access(True,True);actor_lock();checked(consent,confirmed);d=read(kind,name,True);version(d,expected_modified);company_lock(d.company)
@@ -118,7 +119,7 @@ def submit(kind,name,expected_modified,reviewed_by,confirmed=False):
         d.status='Pending Review';d.reviewer=reviewed_by;d.submitted_at=now_datetime();save(d);log(d,'Submitted','提交指定独立财务审核人。');return projection(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review(kind,name,expected_modified,decision,note,confirmed=False):
     access(True,True);actor_lock();checked(consent,confirmed);d=read(kind,name,True);version(d,expected_modified);company_lock(d.company)
@@ -129,7 +130,7 @@ def review(kind,name,expected_modified,decision,note,confirmed=False):
         d.status=('Published' if kind=='policy' else 'Verified') if decision=='approve' else 'Rejected';d.reviewed_by=frappe.session.user;d.reviewed_at=now_datetime();d.review_note=note;save(d);log(d,'Approved' if decision=='approve' else 'Rejected',note);return projection(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw(kind,name,expected_modified,reason):
     access(True,True);actor_lock();d=read(kind,name,True);version(d,expected_modified);company_lock(d.company)
@@ -139,17 +140,17 @@ def withdraw(kind,name,expected_modified,reason):
     return dict(name=d.name,status=d.status,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(kind,name,include_source=False):
     if include_source is not True and include_source is not False:frappe.throw('请选择是否查看冻结原始来源。')
     return projection(read(kind,name),include_source)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_records(kind,company,page_number=1):
     from rehab.permissions import is_manager
     access(True)
-    if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not (is_manager() or 'Rehab Auditor' in business_functions()):deny()
     Native().read('Company',checked(text,company,'机构'));p=checked(page,page_number);doctype=dt(kind)
     if not own_fields(doctype,{'name','company','version','status','created_by','reviewer','modified','content_digest'}):deny()
     rows=read_all(doctype,filters={'company':company},fields=['name','company','version','status','created_by','reviewer','modified','content_digest'],order_by='creation desc,name',limit_start=(p-1)*20,limit_page_length=21)

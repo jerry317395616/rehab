@@ -1,3 +1,4 @@
+from rehab.role_catalog import JOBS
 import frappe
 
 ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor", "Rehab Nurse"}
@@ -105,7 +106,7 @@ def is_manager(user=None):
 
 def has_app_permission():
     return frappe.session.user != "Guest" and (
-        is_manager() or bool((ROLES | {'System Manager','Rehab Operations Display','Rehab System Administrator','Rehab Security Reviewer','Rehab Operations Engineer','Rehab Business Approver','Rehab Security Responsible'}).intersection(frappe.get_roles()))
+        is_manager() or bool((ROLES | JOBS.keys() | {'System Manager','Rehab Operations Display','Rehab System Administrator','Rehab Security Reviewer','Rehab Operations Engineer','Rehab Business Approver','Rehab Security Responsible'}).intersection(frappe.get_roles()))
     )
 
 

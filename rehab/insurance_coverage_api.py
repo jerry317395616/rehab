@@ -1,4 +1,5 @@
 """Reviewed project association and read-only native balances. No quota reservation."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,today
@@ -50,11 +51,11 @@ def result(d):
         can_edit=is_manager() and d.status=='Draft',can_submit=is_manager() and d.status=='Draft',can_review=d.status=='Pending Review' and d.reviewer==frappe.session.user and frappe.session.user not in (d.created_by,d.last_edited_by) and review_user(),can_withdraw=is_manager() and d.status in ('Pending Review','Verified'),clinical_execution_authorized=False,billing_authorized=False,quota_reserved=False,insurance_rule_check_performed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_link(name):return result(read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_ledger(name,page_number=1):
     d=read(name);p=checked(page,page_number);value=checked(normalize_link,d.content_json)
     source,_,_=collect(value)
@@ -65,7 +66,7 @@ def get_ledger(name,page_number=1):
         billing_uom=value['billing_uom'],currency=value['currency'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_links(insurance_case,page_number=1):
     p=checked(page,page_number);c=read_case(CASE,insurance_case)
     headers=HEADERS-{'reference'}
@@ -78,7 +79,7 @@ def get_links(insurance_case,page_number=1):
     return dict(links=rows[:20],page=p,has_more=len(rows)>20,can_create=is_manager() and c.status=='Verified' and c.mode=='Insured',insurance_case=dict(name=c.name,company=c.company,patient=c.patient,mode=c.mode,status=c.status))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_coverages(insurance_case,search='',page_number=1):
     c=read_case(CASE,insurance_case);p=checked(page,page_number)
     if c.status!='Verified' or c.mode!='Insured':frappe.throw('须先独立核对本次医保资费分类。')
@@ -93,7 +94,7 @@ def search_coverages(insurance_case,search='',page_number=1):
     return dict(coverages=out,page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_project_source(insurance_case,therapy_type,coverage):
     c=read_case(CASE,insurance_case);therapy_type=checked(text,therapy_type,'原生治疗项目');coverage=checked(text,coverage,'原生患者保障单')
     if c.mode!='Insured' or c.status!='Verified':frappe.throw('须先核对本次医保资费分类。')
@@ -109,7 +110,7 @@ def get_project_source(insurance_case,therapy_type,coverage):
     return dict(therapy_type=therapy_type,item_code=item['name'],billing_uom=uom['name'],must_be_whole_number=uom['must_be_whole_number']=='1',coverage=row['name'],status=row['status'],docstatus=row['docstatus'],price_list=price_list['name'] if price_list else None,currency=price_list['currency'] if price_list else None)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_link(content,request_id):
     actor_lock();manager();value=checked(normalize_link,content)
@@ -127,7 +128,7 @@ def create_link(content,request_id):
     log(d,'Coverage link drafted','登记本次就诊与原生项目保障、计量及币种的待核对关联；不占用额度。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_link(name,expected_modified,content):
     actor_lock();manager();d=read(name,True);version(d,expected_modified)
@@ -138,7 +139,7 @@ def update_link(name,expected_modified,content):
     save(d);log(d,'Coverage link updated','更新尚未提交的项目保障关联及实际来源快照。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit_link(name,expected_modified,reviewer,confirmed=False):
     actor_lock();manager();d=read(name,True);version(d,expected_modified);checked(consent,confirmed);reviewer=checked(text,reviewer,'指定项目保障独立核对人')
@@ -149,7 +150,7 @@ def submit_link(name,expected_modified,reviewer,confirmed=False):
     d.update(dict(status='Pending Review',reviewer=reviewer,submitted_at=now_datetime()));save(d);log(d,'Coverage link review requested','申请独立核对本次项目、就诊、原生保障及计量币种依据。');return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_link(name,expected_modified,decision,reason,confirmed=False):
     actor_lock();d=read(name,True);version(d,expected_modified);checked(consent,confirmed)
@@ -165,7 +166,7 @@ def review_link(name,expected_modified,decision,reason,confirmed=False):
     d.update(dict(status='Verified' if decision=='approve' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason));save(d);log(d,'Coverage link review '+decision,reason);return result(d)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_link(name,expected_modified,reason):
     actor_lock();manager();d=fetch(name,True)
@@ -175,7 +176,7 @@ def withdraw_link(name,expected_modified,reason):
     d.status='Withdrawn';d.withdraw_reason=checked(text,reason,'停止本关联的实际依据',2000);save(d);log(d,'Coverage link withdrawn',d.withdraw_reason);return dict(name=d.name,status=d.status,modified=d.modified)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(name,page_number=1):
     d=read(name);p=checked(page,page_number);fields=['actor','event_time','action','detail','content_digest']
     if not own_fields(EVENT,set(fields)|{'reference_doctype','reference_name','company'}):deny()
@@ -183,7 +184,7 @@ def get_history(name,page_number=1):
     return dict(events=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_current(insurance_case,therapy_type,service_on):
     c=read_case(CASE,insurance_case);therapy_type=checked(text,therapy_type,'实际治疗项目');native('Therapy Type',therapy_type)
     value=json.loads(c.content_json);current,_=resolve_case(c.company,c.patient,value['episode_type'],value['episode'],service_on)

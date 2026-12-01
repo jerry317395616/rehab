@@ -1,3 +1,4 @@
+from rehab.function_access import business_functions
 import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, getdate
@@ -93,8 +94,8 @@ class RehabOrder(Document):
         if self.clinical_reviewer:
             if not frappe.db.get_value("User", self.clinical_reviewer, "enabled"):
                 frappe.throw("指定临床医生账号未启用。")
-            if self.clinical_reviewer not in ("Administrator", self.requested_by) and "Rehab Clinical Reviewer" not in frappe.get_roles(self.clinical_reviewer):
-                frappe.throw("指定用户没有康复临床签收角色。")
+            if self.clinical_reviewer not in ("Administrator", self.requested_by) and "Rehab Clinical Reviewer" not in business_functions(self.clinical_reviewer):
+                frappe.throw("指定医生尚未获得临床复核授权。")
         if self.assigned_therapist and self.assigned_therapist != "Administrator":
             if not frappe.db.get_value("User", self.assigned_therapist, "enabled") or "Rehab Therapist" not in frappe.get_roles(self.assigned_therapist):
                 frappe.throw("指定治疗师须为启用的康复治疗师账号。")

@@ -1,4 +1,5 @@
 """Team/area edits preserve the company and existing active assignments."""
+from rehab.function_access import requires_supervision, business_functions
 import frappe
 from frappe.model.document import Document
 from frappe.utils import getdate,get_datetime
@@ -14,7 +15,7 @@ def deny(message):frappe.throw(message,frappe.PermissionError)
 
 def query(user=None):
     user=user or frappe.session.user
-    if user=='Guest' or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):return '1=0'
+    if user=='Guest' or not (is_manager(user) or ROLES.intersection(business_functions(user))):return '1=0'
     try:return 'company in ('+_query_for('Company',user)+') and department in ('+_query_for('Medical Department',user)+')'
     except frappe.PermissionError:return '1=0'
 
@@ -23,7 +24,7 @@ def permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     user=user or frappe.session.user;action=ptype or permission_type or 'read'
     if user=='Guest' or action not in ('read','select','write','create'):return False
     if action in ('write','create') and not is_manager(user):return False
-    return bool((is_manager(user) or ROLES.intersection(frappe.get_roles(user))) and _visible_link('Company',doc.company,user) and _visible_link('Medical Department',doc.department,user))
+    return bool((is_manager(user) or ROLES.intersection(business_functions(user))) and _visible_link('Company',doc.company,user) and _visible_link('Medical Department',doc.department,user))
 
 
 def current(doctype,name,lock=False):
@@ -110,17 +111,17 @@ class PlanningMaster(Document):
                 if row['end']<day:
                     continue
                 staff=frappe.db.get_value('User',row['therapist'],['enabled','user_type'],as_dict=True)
-                if not staff or not staff.enabled or staff.user_type!='System User' or 'Rehab Therapist' not in frappe.get_roles(row['therapist']):
+                if not staff or not staff.enabled or staff.user_type!='System User' or 'Rehab Therapist' not in business_functions(row['therapist']):
                     frappe.throw('组内成员须为已启用、具有康复治疗师角色的系统账号。')
                 if not _visible_link('Company',self.company,row['therapist']):deny('组内成员没有所选机构权限。')
             from rehab.team_mentoring import validate_relationships
             validate_relationships(self,day)
             lead=self.get('team_lead')
             if lead:
-                from rehab.staff_project_scope import INTERN, profile
+                from rehab.staff_project_scope import profile
                 lead_scope=profile(self.company,lead)
                 if (not member_at(members,lead,day) or not _visible_link('Medical Department',self.department,lead)
-                        or INTERN in frappe.get_roles(lead) or lead_scope and lead_scope.mentor):
+                        or requires_supervision(lead) or lead_scope and lead_scope.mentor):
                     frappe.throw('组长须为当前在组且有本组科室权限的正式治疗师。')
         if old:
             if self.doctype=='Rehab Therapy Team' and old.enabled and not self.enabled:

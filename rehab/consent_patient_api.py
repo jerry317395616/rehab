@@ -1,4 +1,5 @@
 """Only the authenticated patient's explicitly issued clinical documents."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.rate_limiter import rate_limit
@@ -33,7 +34,7 @@ def readable(name, lock=False):
     return case, snapshot, fresh
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=120, seconds=60, user_based=True, ip_based=False)
 def get_cases(access_name, page_number=1):
     grant, _=own(access_name); p=checked(page, page_number)
@@ -48,13 +49,13 @@ def get_cases(access_name, page_number=1):
     return dict(rows=out[(p-1)*20:p*20], page=p, has_more=len(out)>p*20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_case(name):
     case, snapshot, fresh=readable(name)
     return result(case, snapshot, fresh, 'Patient', patient=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def capture_signature(name, expected_digest, content):
     patient_lock(); case, snapshot, fresh=readable(name, True)
@@ -62,7 +63,7 @@ def capture_signature(name, expected_digest, content):
     return get_case(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_owned_handles(page_number=1):
     if not portal_account(): deny()
     p=checked(page, page_number)
@@ -70,7 +71,7 @@ def get_owned_handles(page_number=1):
     return dict(rows=[dict(name=n, can_withdraw=True) for n in rows[:30]], page=p, has_more=len(rows)>30)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw(name, reason):
     patient_lock(); case=owned(name, True); reason=checked(text, reason, '撤回说明', 2000)

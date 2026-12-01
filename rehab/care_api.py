@@ -1,4 +1,5 @@
 """Clinical execution forms with immutable snapshots and existing order authorization."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from datetime import timedelta
 import frappe
@@ -82,7 +83,7 @@ def _parents(treatment_task,nursing_task=None,lock=False):
 def _execution_access(parent,nursing,order):
     expected=nursing.assigned_to if nursing else parent.assigned_to
     role="Rehab Nurse" if nursing else "Rehab Therapist"
-    if expected!=frappe.session.user or role not in frappe.get_roles():frappe.throw("仅指定执行人可填写临床执行记录。",frappe.PermissionError)
+    if expected!=frappe.session.user or role not in business_functions():frappe.throw("仅指定执行人可填写临床执行记录。",frappe.PermissionError)
     if parent.status!="Accepted":frappe.throw("请先完成治疗任务接单，再填写实际执行记录。")
     if not nursing:
         from rehab.execution_api import require_run
@@ -95,7 +96,7 @@ def _execution_access(parent,nursing,order):
     assert_task(parent)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task_context(treatment_task):
     require_access()
     from rehab.scheduling_api import _read
@@ -114,11 +115,11 @@ def get_task_context(treatment_task):
         "forms":forms,"records":records,"nursing_tasks":nursing,"his_connected":False,"ca_connected":False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_record(name):return result(read_record(name))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def create_record(treatment_task,nursing_task=None):
@@ -245,19 +246,19 @@ def _save_record_update(doc,nursing,submit):
     return result(doc)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def save_record(name,expected_modified,answers,outcome="",adverse_event=None,adverse_notes="",actual_start=None,actual_end=None):
     return _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def submit_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes="",actual_start=None,actual_end=None):
     return _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit=True)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def cancel_record(name,expected_modified,reason):

@@ -1,4 +1,5 @@
 """Discharged-patient follow-up: explicit plans, retained revisions and real attempts."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import re
 import uuid
@@ -41,16 +42,16 @@ def access():
 
 
 def catalog_access():
-    if not has_app_permission() or (frappe.session.user != 'Administrator' and not set(frappe.get_roles()).intersection((*ROLES, *CLINICAL_ROLES, 'Rehab Manager', 'Rehab Auditor'))):
+    if not has_app_permission() or (frappe.session.user != 'Administrator' and not set(business_functions()).intersection((*ROLES, *CLINICAL_ROLES, 'Rehab Manager', 'Rehab Auditor'))):
         deny()
 
 
 def can_plan():
-    return is_manager() or bool(set(CLINICAL_ROLES).intersection(frappe.get_roles()))
+    return is_manager() or bool(set(CLINICAL_ROLES).intersection(business_functions()))
 
 
 def clinical():
-    if frappe.session.user != 'Administrator' and not set(CLINICAL_ROLES).intersection(frappe.get_roles()):
+    if frappe.session.user != 'Administrator' and not set(CLINICAL_ROLES).intersection(business_functions()):
         deny('随访计划及模板须由具有康复临床审核、医生或护士角色的人员确认。')
 
 
@@ -154,7 +155,7 @@ def eligible(user, role, source):
     current = frappe.db.sql('select enabled,user_type from tabUser where name=%s for update nowait', (user,), as_dict=True)
     if not current or not current[0].enabled or current[0].user_type != 'System User':
         frappe.throw('随访执行人须为当前启用的系统用户。')
-    if user != 'Administrator' and not frappe.db.sql("select name from `tabHas Role` where parent=%s and parenttype='User' and role=%s for update nowait", (user, role)):
+    if user != 'Administrator' and role not in business_functions(user):
         frappe.throw('随访执行人的指定康复角色已撤回。')
     _assignee(user, role, source['patient'], source['company'])
     episode(source['inpatient_record'], user=user)
@@ -209,16 +210,16 @@ def public_plan(doc):
         valid, source_error = False, str(error)
     return dict(plan={k: doc.get(k) for k in PLAN_FIELDS}, policy=check_policy(doc), tasks=tasks, progress=progress(tasks), source_valid=valid, source_error=source_error,
                 capabilities=dict(can_manage=manages(doc), can_stop_contact=manages(doc) or bool(frappe.db.exists(TASK, {'followup_plan': doc.name, 'assigned_to': frappe.session.user})),
-                                  can_confirm=manages(doc) and (frappe.session.user == 'Administrator' or bool(set(CLINICAL_ROLES).intersection(frappe.get_roles())))),
+                                  can_confirm=manages(doc) and (frappe.session.user == 'Administrator' or bool(set(CLINICAL_ROLES).intersection(business_functions())))),
                 timezone=get_system_timezone(), signature_status='Not Connected', contact_delivery='Manual', admission_id_basis='原生住院记录编号，非 HIS 就诊流水号。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_plan(name):
     return public_plan(read(PLAN, name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_plan(inpatient_record, title, followup_type, starts_on, assigned_to, assigned_role, rules, reference, contact_basis='', template=None, request_id=None):
     access()
@@ -279,7 +280,7 @@ def materialize(doc, reason=''):
         save(task, 'task_create')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def update_plan(name, expected_modified, title, starts_on, assigned_to, assigned_role, rules, reference, contact_basis='', template=None, reason=''):
     doc = locked(name, expected_modified)
@@ -301,7 +302,7 @@ def update_plan(name, expected_modified, title, starts_on, assigned_to, assigned
     return public_plan(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def activate_plan(name, expected_modified, confirmation, contact_confirmed=0):
     doc = locked(name, expected_modified)
@@ -367,12 +368,12 @@ def public_record(doc):
                 snapshot=json.loads(doc.task_snapshot), values=json.loads(doc.record_json))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_record(name):
     return public_record(read(RECORD, name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task(name):
     task = read(TASK, name)
     plan = read(PLAN, task.followup_plan)
@@ -385,7 +386,7 @@ def get_task(name):
         valid, source_error, current = False, str(error), {'patient_name': plan.patient_name}
     contact = frappe.get_doc('Patient', plan.patient); contact.apply_fieldlevel_read_permissions()
     capable = bool(valid and plan.status == 'Active' and plan.contact_allowed and task.status == 'Pending' and task.assigned_to == frappe.session.user
-                   and task.assigned_role in frappe.get_roles() and frappe.db.get_value('User', frappe.session.user, 'enabled'))
+                   and task.assigned_role in business_functions() and frappe.db.get_value('User', frappe.session.user, 'enabled'))
     return dict(task={k: task.get(k) for k in TASK_FIELDS}, plan={k: plan.get(k) for k in ('name', 'title', 'status', 'contact_basis', 'activated_at', 'discharged_at')},
                 snapshot=json.loads(task.task_snapshot), history=history[:30], history_has_more=len(history) > 30, draft=public_record(read(RECORD, draft)) if draft else None,
                 current_patient_name=current['patient_name'], contact={k: contact.get(k) for k in ('mobile', 'phone', 'email') if contact.get(k)},
@@ -393,7 +394,7 @@ def get_task(name):
                 timezone=get_system_timezone(), automatic_contact=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def save_record(followup_task, values, name=None, expected_modified=None, request_id=None):
     plan, task = lock_task(followup_task)
@@ -428,7 +429,7 @@ def save_record(followup_task, values, name=None, expected_modified=None, reques
     return dict(**public_record(doc), reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def submit_record(name, expected_modified, request_id):
     initial = read(RECORD, name)
@@ -463,7 +464,7 @@ def discard(plan, doc, reason):
     save(doc, 'record_discard'); event(plan, 'RecordDraftDiscarded', before, doc, reason)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def discard_record(name, expected_modified, reason):
     initial = read(RECORD, name)
@@ -476,7 +477,7 @@ def discard_record(name, expected_modified, reason):
     return public_record(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def change_task(name, expected_modified, action, reason, due_on=None, assigned_to=None, assigned_role=None):
     plan, task = lock_task(name, expected_modified)
@@ -514,7 +515,7 @@ def change_task(name, expected_modified, action, reason, due_on=None, assigned_t
     return get_task(task.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def close_plan(name, expected_modified, action, reason):
     if action not in ('close', 'terminate', 'withdraw'):
@@ -552,12 +553,12 @@ def public_template(doc):
                 can_edit=doc.status == 'Draft' and can_plan() and (is_manager() or doc.created_by == frappe.session.user))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_template(name):
     return public_template(read(TEMPLATE, name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_template(company, title, followup_type, rules, reference, request_id, copy_from=None):
     catalog_access()
@@ -588,7 +589,7 @@ def create_template(company, title, followup_type, rules, reference, request_id,
     return dict(**public_template(doc), reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def update_template(name, expected_modified, title, followup_type, rules, reference):
     doc = read(TEMPLATE, name, lock=True)
@@ -603,14 +604,14 @@ def update_template(name, expected_modified, title, followup_type, rules, refere
     return public_template(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def change_template(name, expected_modified, action, reason):
     initial = read(TEMPLATE, name)
     # Configuration updates serialize on the company before taking version locks.
     frappe.db.sql('select name from tabCompany where name=%s for update', (initial.company,))
     doc = read(TEMPLATE, name, lock=True)
-    if not can_plan() or not (is_manager() or doc.created_by == frappe.session.user or 'Rehab Clinical Reviewer' in frappe.get_roles()):
+    if not can_plan() or not (is_manager() or doc.created_by == frappe.session.user or 'Rehab Clinical Reviewer' in business_functions()):
         deny()
     check_version(doc, expected_modified)
     reason = rule(text, reason, '临床审核或停用说明', 2000)
@@ -658,7 +659,7 @@ def visible_patient_query(search):
     return frappe.get_list('Patient', fields=['name'], or_filters={k: ['like', literal(search)] for k in ('name', 'patient_name')}, limit_page_length=0, run=False)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_admissions(search='', company='', admitted_from='', admitted_to='', discharged_from='', discharged_to='', page=1):
     access()
     page = rule(number, page, '页码', 1, 10000)
@@ -690,13 +691,13 @@ def get_admissions(search='', company='', admitted_from='', admitted_to='', disc
     return dict(admissions=rows, total=int(count[0].total), page=page, page_size=PAGE_SIZE, admission_id_basis='住院编号为原生编号；医院就诊号仅按经独立核对且来源仍一致的完整编号检索。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(inpatient_record=None):
     catalog_access()
     companies = frappe.get_list('Company', fields=['name'], limit_page_length=201)
     if len(companies) > 200:
         frappe.throw('可见机构过多，请限定机构。')
-    result = dict(can_plan=can_plan(), can_review=frappe.session.user == 'Administrator' or bool(set(CLINICAL_ROLES).intersection(frappe.get_roles())),
+    result = dict(can_plan=can_plan(), can_review=frappe.session.user == 'Administrator' or bool(set(CLINICAL_ROLES).intersection(business_functions())),
                   source_read_allowed=source_fields_allowed(), companies=companies, timezone=get_system_timezone(), server_time=str(now_datetime()), assignees=[], templates=[], source=None)
     if not inpatient_record:
         return result
@@ -709,7 +710,7 @@ def get_options(inpatient_record=None):
         if len(users) > 2000:
             frappe.throw('账号范围过大，请通过指定人员接口校验执行人，避免截断候选人员。')
         for user in users:
-            matching = set(ROLES).intersection(frappe.get_roles(user.name))
+            matching = set(ROLES).intersection(business_functions(user.name))
             for role in sorted(matching):
                 if not source_fields_allowed(user.name) or not all(_visible_link(dt, name, user.name) for dt, name in
                     (('Patient', source['patient']), ('Company', source['company']), ('Inpatient Record', source['inpatient_record']))):
@@ -720,7 +721,7 @@ def get_options(inpatient_record=None):
     return result
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_board(search='', patient='', company='', status='', followup_type='', page=1):
     access(); page = rule(number, page, '页码', 1, 10000)
     filters = {}
@@ -752,7 +753,7 @@ def get_board(search='', patient='', company='', status='', followup_type='', pa
     return dict(plans=rows, total=int(count[0].total), page=page, page_size=PAGE_SIZE, counts_basis='仅统计当前用户可见的现行任务及保留的成功联系；无人接听不计完成。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_templates(company='', page=1):
     catalog_access(); page = rule(number, page, '页码', 1, 10000)
     filters = {'company': company} if company else {}
@@ -761,7 +762,7 @@ def get_templates(company='', page=1):
     return dict(templates=rows, total=int(count[0].total), page=page, page_size=PAGE_SIZE)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name, kind='events', page=1):
     doc = read(PLAN, name); page = rule(number, page, '页码', 1, 10000)
     if kind == 'events':
@@ -780,7 +781,7 @@ def get_history(name, kind='events', page=1):
     return dict(kind=kind, rows=rows, total=int(count[0].total), page=page, page_size=PAGE_SIZE)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def preview_rules(rules, starts_on):
     catalog_access()
     value = rule(normalize, rules)

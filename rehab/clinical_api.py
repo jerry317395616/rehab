@@ -1,4 +1,5 @@
 """Permission-preserving clinical overview and source-reconciled activity counts."""
+from rehab.function_access import business_whitelist
 
 import frappe
 from rehab.read_projection import read_view
@@ -48,19 +49,19 @@ def _page(value):
     return int(value)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_patient_list(search="", care_setting="", department="", order_status="", page=1):
     from rehab.legacy_overview import listing
     return listing(search, care_setting, department, order_status, page)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_patient_overview(patient):
     from rehab.legacy_overview import overview
     return overview(patient)
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_activity_summary():
     """Counts only include source documents currently readable by this account."""

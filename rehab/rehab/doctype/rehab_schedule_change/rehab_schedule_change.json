@@ -193,7 +193,13 @@
    "reqd": 1
   }
  ],
- "permissions": [],
+ "permissions": [
+  {
+   "role": "登记与预约员",
+   "read": 1,
+   "select": 1
+  }
+ ],
  "sort_field": "creation",
  "sort_order": "DESC"
 }

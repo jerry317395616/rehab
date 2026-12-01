@@ -1,4 +1,5 @@
 """Preview and atomically create independently reviewable case drafts from native evidence."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from rehab.assessment_api import _visible_link
@@ -21,7 +22,7 @@ def access(company=None,write=False):
     if not reader() or write and not writer() or company and not _visible_link('Company',company):frappe.throw('无权读取或建立本机构病例采集批次。',frappe.PermissionError)
     if not fields_allowed(BATCH,FIELDS):frappe.throw('缺少采集批次字段权限。',frappe.PermissionError)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def inspect_clinical_events(company,admissions):
     """Read a bounded complete batch twice; never select a clinical source."""
     from rehab.knowledge_api import fresh_authority
@@ -128,7 +129,7 @@ def public_preview(rows,token):
     return dict(preview_digest=token,rows=[dict(admission=r['admission'],patient_name=r['patient_name'],department=r['department'],action=r['action'],case=r['case'],warnings=r['warnings'],positive=[k for k,v in (r['content'] or {}).get('classification',{}).items() if v['state']=='Yes'],bindings=(r['content'] or {}).get('bindings',[]),first_intervention=(r['content'] or {}).get('first_intervention')) for r in rows],created_count=sum(r['action']=='Create' for r in rows),skipped_count=sum(r['action']=='Skip' for r in rows))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(company,params):
     _,rows,token=prepare(company,params);return public_preview(rows,token)
 
@@ -142,7 +143,7 @@ def read(name):
     return doc
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_batch(name):
     from rehab import quality_case_api as cases
     doc=read(name);rows=json.loads(doc.results_json)
@@ -151,7 +152,7 @@ def get_batch(name):
     return dict(batch={k:doc.get(k) for k in PUBLIC},params=json.loads(doc.params_json),rows=rows)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_batches(company,page=1):
     access(company);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -159,7 +160,7 @@ def get_batches(company,page=1):
     return dict(batches=rows[:20],page=page,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_batch(company,params,expected_digest,request_id):
     from rehab import quality_case_api as cases

@@ -1,4 +1,5 @@
 """Explicit clinician-reviewed batch activation of individually inspected entries."""
+from rehab.function_access import business_whitelist
 import re
 import frappe
 from frappe.utils import now_datetime
@@ -40,13 +41,13 @@ def entries(names,lock=False):
     if len(companies)!=1:frappe.throw('一次只能核验同一机构的词条。')
     return docs,rows
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options():
     require_access()
     if not can_review('TCM') or not frappe.has_permission(DT,'read'):frappe.throw('字典核验须由院内临床审核人员执行。',frappe.PermissionError)
     return dict(companies=frappe.get_list('Company',fields=['name'],order_by='name',limit_page_length=501))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def pending(company,search='',page_number=1):
     from rehab.patient_portal_rules import page
     require_access()
@@ -63,12 +64,12 @@ def pending(company,search='',page_number=1):
     rows=[r for r in raw[:30] if _visible_link(DT,r.name)]
     return dict(entries=rows,page=p,has_more=len(raw)>30)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(names):
     _,rows=entries(names)
     return dict(rows=rows,count=len(rows),digest=batch_digest(rows))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def approve(names,expected_digest,review_note,confirmed=False):
     if not checked(confirmation,confirmed,'逐条临床核对'):frappe.throw('须明确确认已经逐条核对所选内容。')

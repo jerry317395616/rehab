@@ -1,4 +1,5 @@
 """Version-marked, field-limited output with revocable download authorization."""
+from rehab.function_access import business_whitelist
 import base64,html,json
 from datetime import timedelta
 from urllib.parse import quote
@@ -46,7 +47,7 @@ def generate(doc,data):
     S.edit(output,str(output.modified),content,'Output Generated');output.status='Prepared';S.save(output,'Output Ready')
     return dict(name=doc.name,output=output.name,status='Prepared',download_url='/api/method/rehab.document_v10_output.download?name='+quote(output.name),expires_at=content['expires_at'],message='已生成本版本受控文件，下载时重新核验授权。')
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name):
     output=S.read(name,kind='Output');content=S.value(output);doc=S.read(output.source_name);current(doc)
     if not export_allowed(doc,content['mode']) or get_datetime(content['expires_at'])<=now_datetime():S.deny('输出授权已撤销或到期。')

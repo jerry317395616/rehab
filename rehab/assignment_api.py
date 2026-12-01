@@ -1,4 +1,5 @@
 """Append-only defaults for future treatment bookings, serialized by the order lock."""
+from rehab.function_access import business_whitelist
 from contextvars import ContextVar
 import frappe
 from frappe.model.document import Document
@@ -100,7 +101,7 @@ def append(order, action, effective_from, expected, reason, assigned_to=None,
     return context(order, lock=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic_task_action
 @controlled_write
 def clear(rehab_order, expected_assignment_token, reason, preview_token=None):

@@ -132,11 +132,16 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
+   "role": "康复科负责人",
    "read": 1,
    "select": 1,
    "create": 1,
    "write": 1
+  },
+  {
+   "role": "登记与预约员",
+   "read": 1,
+   "select": 1
   }
  ]
 }

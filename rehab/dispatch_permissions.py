@@ -28,12 +28,19 @@ def lead_sql(team, user):
 
 def order_scope(table, user):
     """Additional native-granted access; never substitutes for parent DocPerm."""
-    if not (native("read", user=user) and native("read", RULE, user) and native("read", ORDER, user)):
+    roles = set(frappe.get_roles(user))
+    reception = "登记与预约员" in roles and native("create", "Rehab Treatment Task", user)
+    if not native("read", ORDER, user):
+        return "1=0"
+    dispatch = native("read", user=user) and native("read", RULE, user)
+    if not (reception or dispatch):
         return "1=0"
     from rehab.assessment_api import _query_for
     try:
         scope = [f"{table}.{field} in ({_query_for(dt, user)})" for field, dt in (
             ("patient", "Patient"), ("company", "Company"), ("clinical_department", "Medical Department"), ("therapy_type", "Therapy Type"))]
+        if reception:
+            return " and ".join(scope)
         teams = _query_for("Rehab Therapy Team", user)
     except frappe.PermissionError:
         return "1=0"

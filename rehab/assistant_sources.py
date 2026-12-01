@@ -1,4 +1,5 @@
 """Current actor, knowledge, delegated patient plan and approved model scope."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from frappe.utils import today
@@ -20,12 +21,12 @@ KFIELDS={'company','version','status','audience','category','impairment','public
 def deny(message='当前账号没有康复助手或本次引用来源的完整权限。'):frappe.throw(message,frappe.PermissionError)
 
 
-def manager():return staff() and is_manager() and (frappe.session.user=='Administrator' or 'System Manager' in frappe.get_roles())
+def manager():return staff() and is_manager() and (frappe.session.user=='Administrator' or 'System Manager' in business_functions())
 
 
 def clinical_admin(user=None):
     user=user or frappe.session.user
-    return staff(user) and reviewer(user) and (user=='Administrator' or 'System Manager' in frappe.get_roles(user))
+    return staff(user) and reviewer(user) and (user=='Administrator' or 'System Manager' in business_functions(user))
 
 
 def staff_scope(company):

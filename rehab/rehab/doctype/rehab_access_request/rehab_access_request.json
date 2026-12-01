@@ -1,1 +1,12 @@
-{"doctype":"DocType","name":"Rehab Access Request","module":"Rehab","custom":0,"engine":"InnoDB","autoname":"hash","allow_rename":0,"track_changes":1,"field_order":["requested_by","reason","search_text","status","requested_at","request_key","request_digest"],"fields":[{"fieldname":"requested_by","label":"申请人","fieldtype":"Link","options":"User","read_only":1,"reqd":1},{"fieldname":"reason","label":"申请原因","fieldtype":"Small Text","read_only":1,"reqd":1},{"fieldname":"search_text","label":"申请人填写的检索条件","fieldtype":"Data","read_only":1},{"fieldname":"status","label":"状态","fieldtype":"Select","options":"Pending","read_only":1,"reqd":1},{"fieldname":"requested_at","label":"申请时间","fieldtype":"Datetime","read_only":1,"reqd":1},{"fieldname":"request_key","label":"请求键","fieldtype":"Data","unique":1,"hidden":1,"read_only":1},{"fieldname":"request_digest","label":"请求摘要","fieldtype":"Data","hidden":1,"read_only":1}],"permissions":[{"role":"Rehab Manager","read":1},{"role":"Rehab Physician","read":1,"if_owner":1},{"role":"Rehab Clinical Reviewer","read":1,"if_owner":1},{"role":"Rehab Therapist","read":1,"if_owner":1},{"role":"Rehab Nurse","read":1,"if_owner":1},{"role":"Rehab Auditor","read":1,"if_owner":1}]}
+{"doctype":"DocType","name":"Rehab Access Request","module":"Rehab","custom":0,"engine":"InnoDB","autoname":"hash","allow_rename":0,"track_changes":1,"field_order":["requested_by","reason","search_text","status","requested_at","request_key","request_digest"],"fields":[{"fieldname":"requested_by","label":"申请人","fieldtype":"Link","options":"User","read_only":1,"reqd":1},{"fieldname":"reason","label":"申请原因","fieldtype":"Small Text","read_only":1,"reqd":1},{"fieldname":"search_text","label":"申请人填写的检索条件","fieldtype":"Data","read_only":1},{"fieldname":"status","label":"状态","fieldtype":"Select","options":"Pending","read_only":1,"reqd":1},{"fieldname":"requested_at","label":"申请时间","fieldtype":"Datetime","read_only":1,"reqd":1},{"fieldname":"request_key","label":"请求键","fieldtype":"Data","unique":1,"hidden":1,"read_only":1},{"fieldname":"request_digest","label":"请求摘要","fieldtype":"Data","hidden":1,"read_only":1}],"permissions":[
+ {
+  "role": "Rehab Physician",
+  "read": 1,
+  "if_owner": 1
+ },
+ {
+  "role": "Rehab Therapist",
+  "read": 1,
+  "if_owner": 1
+ }
+]}

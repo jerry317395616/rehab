@@ -1,4 +1,5 @@
 """Home training plans and staff-attributed patient/family feedback."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import getdate,get_datetime,now_datetime,nowdate
@@ -14,8 +15,8 @@ FIELDS=('name','patient','company','encounter_key','title','instructions','frequ
 RECORD_FIELDS=('name','plan','patient','company','encounter_key','reported_at','performed_on','reporter','report','adverse_event','adverse_notes','recorded_by','recorded_at','correction_of','correction_reason')
 
 
-def clinician():return bool(is_manager() or {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles()))
-def reviewer():return bool(is_manager() or {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(frappe.get_roles()))
+def clinician():return bool(is_manager() or {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(business_functions()))
+def reviewer():return bool(is_manager() or {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(business_functions()))
 def require_clinician():
     pc.access()
     if not clinician():frappe.throw('当前岗位不能维护家庭训练。',frappe.PermissionError)
@@ -55,7 +56,7 @@ def values(title,instructions,frequency,precautions,starts_on,ends_on):
 
 def editable(doc):return bool(clinician() and (is_manager() or doc.created_by==frappe.session.user))
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def queue(company='',search='',status='',page=1):
     """Staff directory; every result retains the original patient/visit checks."""
     pc.access();page=pc._page(page)
@@ -89,7 +90,7 @@ def queue(company='',search='',status='',page=1):
     start=(page-1)*20
     return dict(rows=rows[start:start+20],total=len(rows),page=page,has_more=len(rows)>start+20,can_create=clinician())
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_plans(patient,encounter='current',page=1):
     pc.access();page=pc._page(page);person,selected=context(patient,encounter)
     names=frappe.get_all(PLAN,filters={'patient':person.name,'company':selected['company'],'encounter_key':selected['key']},
@@ -99,7 +100,7 @@ def list_plans(patient,encounter='current',page=1):
     return dict(rows=rows,page=page,has_more=len(names)>page*20,can_create=clinician(),
         notice='计划和反馈为工作人员登记；不会自动发送给患者，系统记录不等于患者实际完成或 CA 签章。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_plan(name):
     doc=read(name)
     rows=frappe.get_all(RECORD,filters={'plan':doc.name,'patient':doc.patient,'company':doc.company,'encounter_key':doc.encounter_key},
@@ -116,7 +117,7 @@ def get_plan(name):
     return dict(plan=public(doc),records=rows,history=history,can_edit=doc.status=='Draft' and editable(doc),
         can_activate=doc.status=='Draft' and reviewer(),can_record=doc.status=='Active' and clinician(),can_close=doc.status=='Active' and reviewer())
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_plan(patient,encounter,title,instructions,frequency,precautions,starts_on,ends_on='',request_id=None):
     require_clinician();person,selected=context(patient,encounter);v=values(title,instructions,frequency,precautions,starts_on,ends_on)
@@ -132,7 +133,7 @@ def create_plan(patient,encounter,title,instructions,frequency,precautions,start
 def check_version(doc,expected_modified):
     if str(doc.modified)!=str(expected_modified):frappe.throw('训练计划已变化，请刷新后重试。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_plan(name,expected_modified,title,instructions,frequency,precautions,starts_on,ends_on=''):
     require_clinician();doc=read(name,lock=True);check_version(doc,expected_modified)
@@ -140,7 +141,7 @@ def update_plan(name,expected_modified,title,instructions,frequency,precautions,
     doc.update(values(title,instructions,frequency,precautions,starts_on,ends_on));doc.content_digest=plan_digest(doc)
     save(doc,'edit');log(doc,'Draft Updated');return get_plan(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def activate_plan(name,expected_modified,confirmed=False):
     require_clinician();doc=read(name,lock=True);check_version(doc,expected_modified)
@@ -150,7 +151,7 @@ def activate_plan(name,expected_modified,confirmed=False):
     doc.status='Active';doc.activated_by=frappe.session.user;doc.activated_at=now_datetime();save(doc,'activate');log(doc,'Activated')
     return get_plan(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def close_plan(name,expected_modified,reason):
     require_clinician();doc=read(name,lock=True);check_version(doc,expected_modified)
@@ -159,7 +160,7 @@ def close_plan(name,expected_modified,reason):
     doc.status='Closed';doc.closed_by=frappe.session.user;doc.closed_at=now_datetime();doc.close_reason=checked(text,reason,'结束原因',2000)
     save(doc,'close');log(doc,'Closed',doc.close_reason);return get_plan(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def add_record(name,reported_at,reporter,report,adverse_event,performed_on='',adverse_notes='',request_id=None,confirmed=False,correction_of='',correction_reason=''):
     require_clinician();doc=read(name,lock=True)

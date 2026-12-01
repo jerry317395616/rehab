@@ -1,4 +1,5 @@
 """Ant Design workspace for the native, versioned TCM template catalogue."""
+from rehab.function_access import business_whitelist
 
 import frappe
 from frappe.utils import cint
@@ -47,7 +48,7 @@ def read(name, lock=False):
     return doc
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     require_access()
     companies = frappe.get_list("Company", fields=["name as value", "name as label"], limit_page_length=0)
@@ -62,7 +63,7 @@ def options():
                             for row in categories.values()], can_create=is_manager())
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(company="", therapy_type="", status="", search="", page=1, page_size=20):
     require_access()
     companies = frappe.get_list("Company", pluck="name", limit_page_length=0)
@@ -90,7 +91,7 @@ def directory(company="", therapy_type="", status="", search="", page=1, page_si
     return dict(rows=rows, total=total[0].total if total else 0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     require_access()
     doc = read(name)
@@ -107,7 +108,7 @@ def detail(name):
     return out
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def save(values, name=None, expected_modified=None):
@@ -147,7 +148,7 @@ def save(values, name=None, expected_modified=None):
     return detail(doc.name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def transition(name, expected_modified, action, note=""):

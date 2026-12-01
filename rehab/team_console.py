@@ -1,4 +1,5 @@
 """Therapy team configuration for the same-origin console."""
+from rehab.function_access import business_whitelist
 from html import unescape
 import re
 import frappe
@@ -17,13 +18,13 @@ def options_for(doctype):
     return [dict(value=r.name, label=r.name) for r in A.query(doctype, fields=["name"], order_by="name", limit=None)]
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     T.access()
     return A.no_store(dict(**rights(), companies=options_for("Company"), departments=options_for("Medical Department")))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def people(company, department, keyword=""):
     T.access()
     A.checked("Company", company)
@@ -69,7 +70,7 @@ def present(doc, detail=False):
     return value
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_teams(company="", department="", team_lead="", enabled="", keyword="", current=1, page_size=20):
     T.access()
     filters = {}
@@ -85,13 +86,13 @@ def get_teams(company="", department="", team_lead="", enabled="", keyword="", c
     return A.no_store(dict(data=[present(frappe.get_doc(T.TEAM, r.name)) for r in rows[start:start+size]], total=len(rows), success=True))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_team(name):
     T.access()
     return A.no_store(present(A.checked(T.TEAM, name), True))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def get_history(name):
     T.access()
     A.checked(T.TEAM, name)
@@ -99,7 +100,7 @@ def get_history(name):
     return A.no_store([dict(name=r.name, creation=r.creation, actor=r.owner, content=unescape(re.sub("<[^>]+>", "", r.content or ""))) for r in rows])
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@business_whitelist(allow_guest=True, methods=["GET"])
 def member_projects(name, therapist):
     T.access()
     doc = A.checked(T.TEAM, name)
@@ -109,7 +110,7 @@ def member_projects(name, therapist):
     return get_profile(doc.company, therapist)
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@business_whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save_team(data):

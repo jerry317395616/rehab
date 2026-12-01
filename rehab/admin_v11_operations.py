@@ -3,6 +3,7 @@
 No remote command is executed and no external recording is claimed as viewed.
 All changes run inside admin_api's versioned, actor-bound atomic command.
 """
+from rehab.function_access import business_functions
 import hashlib
 import json
 import uuid
@@ -108,7 +109,7 @@ def remote_plan(doc,data):
     validate_payload('remote_session',data)
     incident=linked_incident(data['related_incident'],doc.company,doc.department)
     if data['access_mode']=='Repair' and incident.status in {'Completed','Revoked'}:frappe.throw('已关闭工单不能直接授权新的配置修复，请先登记实际待处理问题。')
-    user=data['responsible'];roles=set(frappe.get_roles(user))
+    user=data['responsible'];roles=set(business_functions(user))
     if not (roles&(OPS_ROLES|TECH_ROLES)) and user!='Administrator':frappe.throw('运维实际责任人须具有当前院内运维或系统管理岗位。')
     if data.get('reviewer')==user:frappe.throw('会话实际操作者不能批准自己的远程会话范围。')
     return incident

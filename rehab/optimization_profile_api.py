@@ -1,4 +1,5 @@
 """Department scheduling rules, with a frozen snapshot for each optimization run."""
+from rehab.function_access import business_whitelist
 
 import json
 from contextvars import ContextVar
@@ -86,7 +87,7 @@ def validate_resources(config, company, department):
                 frappe.throw(f"候选{config_rules.POOLS[key]}须属于该机构和科室，且处于启用状态。")
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     access()
     return dict(
@@ -95,7 +96,7 @@ def options():
     )
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def choices(company, department, kind, search=""):
     if not company or not department:
         return []
@@ -111,7 +112,7 @@ def choices(company, department, kind, search=""):
                            order_by="resource_name,name", limit_page_length=50)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(company="", department="", search="", enabled=None, page=1, page_size=20):
     access(company, department)
     where = [f"p.{field} IN (" + _query_for(dt, frappe.session.user).replace("%", "%%") + ")"
@@ -140,7 +141,7 @@ def directory(company="", department="", search="", enabled=None, page=1, page_s
                 total=frappe.db.sql("SELECT COUNT(*) " + clause, args)[0][0])
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     return detail_data(read(name))
 
@@ -154,7 +155,7 @@ def store(doc):
     return detail_data(doc)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def save(values, name=None, expected=None):
     access()
@@ -181,7 +182,7 @@ def save(values, name=None, expected=None):
     return store(doc)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def set_enabled(name, expected, enabled, reason):
     doc = read(name, lock=True)
@@ -198,7 +199,7 @@ def set_enabled(name, expected, enabled, reason):
     return store(doc)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def delete(name, expected):
     doc = read(name, lock=True)
@@ -211,7 +212,7 @@ def delete(name, expected):
     return {"name": name}
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def applicable(rehab_order):
     from rehab.optimization_api import planner
 

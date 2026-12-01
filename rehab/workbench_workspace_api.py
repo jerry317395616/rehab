@@ -1,4 +1,5 @@
 """Native personal workbench; responsibility and clinical actions stay authoritative."""
+from rehab.function_access import business_whitelist
 import frappe
 from datetime import timedelta
 from frappe.utils import getdate
@@ -20,7 +21,7 @@ def scope(role,day,company='',department=''):
     if company and not S.in_scope(frappe.session.user,'Company',company) or department and not S.in_scope(frappe.session.user,'Medical Department',department):S.deny()
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def options():
     value=W.options('01');layouts={}
     for role in value['roles']:
@@ -32,7 +33,7 @@ def options():
     return dict(value,layouts=layouts)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def summary(role,day,company='',department=''):
     value=context(role,day,company,department)
     return dict(layout=value['layout'],layout_version=value['layout_version'],unavailable=value['unavailable'],
@@ -66,7 +67,7 @@ def efficiency(role,day,company,department):
     return dict(rows=rows,personal=own,rule=result['rule'],basis='按实际结束或提交日期归期；绩效归属沿用工作量统计模块。')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def queue(role,day,company='',department='',view='tasks',values=None,page=1):
     if view not in VIEWS:frappe.throw('请选择有效的个人工作台清单。')
     scope(role,day,company,department)
@@ -126,7 +127,7 @@ def current(action,result):
     S.deny()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @W.atomic
 def command(action,request_id,data):
     if action not in ACTIONS:S.deny()
@@ -134,7 +135,7 @@ def command(action,request_id,data):
     return dict(accepted=True,request_id=request_id,result=current(action,result))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(action,request_id):
     if action not in ACTIONS:S.deny()
     result=W.receipt(action,request_id)

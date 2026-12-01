@@ -1,4 +1,5 @@
 """Reviewed, immutable hospital diagnosis mappings and admission-scoped application."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -47,11 +48,11 @@ def event(doc,action,reason):
     if not fields_allowed(EVENT,EVENT_FIELDS):frappe.throw('缺少映射审核事件字段权限。',frappe.PermissionError)
     save(frappe.get_doc(dict(doctype=EVENT,mapping=doc.name,actor=frappe.session.user,event_time=now_datetime(),action=action,reason=reason,definition_digest=doc.definition_digest)))
 
-@frappe.whitelist()
+@business_whitelist()
 def options():
     access();return dict(groups=GROUPS,can_create=writer())
 
-@frappe.whitelist()
+@business_whitelist()
 def get_map(name):
     doc=read(name)
     if not fields_allowed(EVENT,EVENT_FIELDS):frappe.throw('缺少审核历史字段权限。',frappe.PermissionError)
@@ -60,14 +61,14 @@ def get_map(name):
         can_review=doc.status=='Pending Review' and writer() and reviewer() and doc.created_by!=frappe.session.user,
         can_withdraw=writer() and doc.status in ('Pending Review','Approved') and (is_manager() or doc.created_by==frappe.session.user or doc.reviewed_by==frappe.session.user))
 
-@frappe.whitelist()
+@business_whitelist()
 def list_maps(company,page=1):
     access(company);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
     rows=frappe.get_list(MAP,filters={'company':company},fields=PUBLIC,order_by='creation desc',limit_start=(page-1)*20,limit_page_length=21)
     return dict(mappings=rows[:20],page=page,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_map(company,definition,request_id):
     access(company,True);actor_lock();value=checked(normalize,definition)
@@ -84,7 +85,7 @@ def create_map(company,definition,request_id):
         definition_json=canonical(value),definition_digest=digest(value),created_by=frappe.session.user,request_key=key,request_digest=payload)))
     event(doc,'Created','提交诊断精确匹配版本，须独立临床审核。');return get_map(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_map(name,expected_modified,action,reason,confirmed=False):
     actor_lock();doc=read(name,True);version(doc,expected_modified);reason=checked(text,reason,'映射审核说明',2000);caps=get_map(name)
@@ -100,7 +101,7 @@ def change_map(name,expected_modified,action,reason,confirmed=False):
     else:frappe.throw('当前状态或权限不允许此映射操作。',frappe.PermissionError)
     save(doc);event(doc,action,reason);return get_map(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(inpatient_record,name):
     from rehab.quality_case_sources import episode
     access();admission=episode(inpatient_record)

@@ -1,4 +1,5 @@
 """Independent manual verification of hospital-provided encounter references."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -39,7 +40,7 @@ def verified_current(doc,source):
     except (ValueError,TypeError,KeyError):return False
 def public(doc,source):
     return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=bool(source and (verified_current(doc,source) if doc.status=='Verified' else current(doc,source))),
-        can_verify=bool(source and doc.status=='Draft' and doc.created_by!=frappe.session.user and (frappe.session.user=='Administrator' or set(CLINICAL_ROLES).intersection(frappe.get_roles()))),
+        can_verify=bool(source and doc.status=='Draft' and doc.created_by!=frappe.session.user and (frappe.session.user=='Administrator' or set(CLINICAL_ROLES).intersection(business_functions()))),
         can_withdraw=bool(doc.status in ('Draft','Verified') and (is_manager() or doc.created_by==frappe.session.user or doc.verified_by==frappe.session.user)))
 
 def history_source(name):
@@ -61,7 +62,7 @@ def history_source(name):
         frappe.local.message_log=saved
         return None
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_references(inpatient_record):
     access();source=history_source(inpatient_record)
     user=frappe.session.user;patients=_query_for('Patient',user);companies=_query_for('Company',user);departments=_query_for('Medical Department',user)
@@ -73,7 +74,7 @@ def list_references(inpatient_record):
     if len(rows)>100:frappe.throw('本次住院的关联历史超过100条，请联系管理员核对。')
     return dict(references=[public(read(row.name),source) for row in rows],can_create=bool(source and can_plan()),source_valid=bool(source))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def create_reference(inpatient_record,reference_system,reference_value,source_note,request_id):
@@ -90,7 +91,7 @@ def create_reference(inpatient_record,reference_system,reference_value,source_no
     with reference_operation('create'):doc.insert(ignore_permissions=True)
     return dict(**public(doc,source),reused=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def change_reference(name,expected_modified,action,reason,confirmed=False):

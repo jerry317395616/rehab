@@ -1,4 +1,5 @@
 """Ward treatment schedule over native sources and fresh ward/assignment rights."""
+from rehab.function_access import business_whitelist
 from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime
@@ -80,7 +81,7 @@ def _queue(args,page):
     return dict(rows=S.plain(visible[(page-1)*20:page*20]),total=len(visible),page=page,has_more=page*20<len(visible),patients=len({r.patient for r in visible}))
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def detail(name):
     doc,order,encounter=source(name)
     if not fields_allowed('Rehab Order',{'frequency','care_setting','inpatient_record'}):S.deny('治疗安排的医嘱频次及就诊字段不可完整读取。')

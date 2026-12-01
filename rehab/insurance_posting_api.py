@@ -1,4 +1,5 @@
 """Source-scoped posting evidence and atomic cancellation of owned insurance transfers."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.model import get_permitted_fields
@@ -24,7 +25,7 @@ def read_invoice(name,lock=False):
     return frappe.get_doc('Sales Invoice',name,for_update=lock)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_receipts(invoice,page_number=1):
     d=read_invoice(invoice);p=checked(page,page_number)
     if not own_fields(RECEIPT,FIELDS):deny()
@@ -45,7 +46,7 @@ def get_receipts(invoice,page_number=1):
     return dict(receipts=result,has_more=len(rows)>20,page=p,invoice=dict(name=d.name,docstatus=d.docstatus,modified=d.modified),can_cancel=is_manager() and d.docstatus==1 and frappe.has_permission('Sales Invoice','cancel',doc=d),medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def cancel_invoice(invoice,expected_modified,reason,confirmed=False):
     actor_lock();d=read_invoice(invoice,True);checked(consent,confirmed);reason=checked(text,reason,'取消本笔原生收费或退费的真实依据',2000)

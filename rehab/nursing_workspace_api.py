@@ -1,4 +1,5 @@
 """Native ProComponents nursing entry over existing clinical commands and receipts."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,nowdate,getdate,get_system_timezone
@@ -29,7 +30,7 @@ def action_access(action):
     if action=='nursing_print' and not S.can_write():S.deny()
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def options():
     access();return dict(companies=B.choices('Company'),departments=B.choices('Medical Department'),now=str(now_datetime()),timezone=get_system_timezone(),
         default_scope='visible' if S.manager() or 'Rehab Auditor' in B.roles() else 'mine',can_assign=bool(B.roles()&{'Rehab Manager','Rehab Physician'}),can_cancel_record=S.manager(),can_view_treatments=bool(B.roles()&{'Rehab Manager','Rehab Nurse','Rehab Auditor'}))
@@ -51,7 +52,7 @@ def filters(value):
     return data
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def queue(values=None,page=1):
     access();roles=B.roles();args=filters(values);index=S.rule(integer,page,'页码')
     if not 1<=index<=10000:frappe.throw('页码无效。')
@@ -64,7 +65,7 @@ def queue(values=None,page=1):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def detail(name):
     access();value=V.detail('05',name);doc=A.read_task(name) if value.get('capabilities',{}).get('can_verify') or value.get('can_observe') or S.manager() else None
     if doc:
@@ -74,31 +75,31 @@ def detail(name):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def record(task,name=None):
     access();return W.get_record_workspace(task,name)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def clock():
     access();return dict(now=str(now_datetime()),timezone=get_system_timezone())
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def therapy(name):
     access()
     from rehab.ward_nursing_api import detail as ward_detail
     return ward_detail(name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def sheet_preview(data):
     action_access('nursing_sheet_print')
     from rehab.nursing_sheet import preview
     return preview(frappe.parse_json(data))
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def directory(task,kind='recipient'):
     access();doc,parent,order,encounter=N._scope(task)
     if kind=='nurse':
@@ -107,6 +108,8 @@ def directory(task,kind='recipient'):
     elif kind=='recipient':N._own(doc);roles=['Rehab Physician','Rehab Clinical Reviewer']
     else:frappe.throw('人员类别无效。')
     members=frappe.get_all('Has Role',filters={'parenttype':'User','role':['in',roles]},pluck='parent',limit_page_length=5001)
+    delegated=frappe.get_all('Rehab Individual Authorization',filters={'function_key':['in',roles],'enabled':1},pluck='account',limit_page_length=5001)
+    members=set(members).union(delegated)
     if len(members)>5000:frappe.throw('候选人员过多，请限定机构权限。')
     people=frappe.get_all('User',filters={'name':['in',members or ['__none__']],'enabled':1,'user_type':'System User'},fields=['name','full_name'],order_by='full_name,name',limit_page_length=1001)
     if len(people)>1000:frappe.throw('候选人员过多，请限定机构权限。')
@@ -118,7 +121,7 @@ def directory(task,kind='recipient'):
     return dict(people=result)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def appointments(company,department,search=''):
     access()
     if not B.roles()&{'Rehab Manager','Rehab Physician'}:S.deny()
@@ -138,7 +141,7 @@ def appointments(company,department,search=''):
     return dict(people=result[:100],total=len(result),has_more=len(result)>100)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def appointment(name):
     access()
     if not B.roles()&{'Rehab Manager','Rehab Physician'}:S.deny()
@@ -148,7 +151,7 @@ def appointment(name):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def resolve(code):
     access();code=B.text(code,'护理任务或条码',4096)
     if code.startswith('RHB-SHEET:'):
@@ -169,7 +172,7 @@ def current(action,value):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request_id,data):
     action_access(action);data=frappe.parse_json(data)
@@ -179,7 +182,7 @@ def command(action,request_id,data):
     return dict(accepted=True,request_id=request_id,result=current(action,value))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(action,request_id):
     action_access(action);value=V.receipt(request_id)
     if value.get('found'):

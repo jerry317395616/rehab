@@ -1,4 +1,5 @@
 """Permission-scoped, read-only drafting aids; no catalog is created or approved."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from rehab.protocol_api import checked
@@ -20,12 +21,12 @@ def approved_source(company,name):
     source_relevant(source)
     return source,json.loads(source.extraction_json)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def suggest(company,candidate):
     source,parsed=approved_source(company,candidate);result=checked(hints,parsed)
     return dict(source=source.name,source_sha256=source.sha256,**result)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def reference(company,candidate,reference):
     source,parsed=approved_source(company,candidate)
     if reference=='builtin-2022':

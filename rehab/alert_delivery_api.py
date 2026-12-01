@@ -1,4 +1,5 @@
 """Explicitly consented external-alert outbox and private channel bindings."""
+from rehab.function_access import business_whitelist
 import json
 from datetime import timedelta
 import frappe
@@ -41,7 +42,7 @@ def binding(name,lock=False,allow_lost_scope=False):
     if not allow_lost_scope and not _visible_link('Company',doc.company):deny('当前账号没有该机构权限。')
     return doc
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     from rehab.wecom_delivery import configuration
@@ -53,7 +54,7 @@ def get_options():
     return dict(channels=[dict(value='WeChat Service Account',label='微信公众号（服务号）'),dict(value='WeCom',label='企业微信')],
         can_register=is_manager(),configured=ready or service_ready,status=('企业微信已配置，须由本人完成验证码验证。' if ready else '企业微信未启用或配置不可用。')+(' 微信公众号已配置，须由本人在微信中完成身份验证。' if service_ready else ' 微信公众号未启用或配置不可用。')+(' 平台回报接收已配置。' if receipt_ready else ' 平台回报接收未启用。')+' 仅尝试发送验证后产生的新预警，平台受理和投递回报不表示本人已读。',policy=POLICY,policy_digest=digest(POLICY))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_bindings(company=None,page=1):
     access()
     try:page=int(page)
@@ -73,7 +74,7 @@ def get_bindings(company=None,page=1):
         values.append(public(doc,allowed))
     return dict(bindings=values,page=page,has_more=len(rows)>30)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def register(company,recipient,channel_type,provider_identity,verification_note,request_id):
@@ -100,7 +101,7 @@ def register(company,recipient,channel_type,provider_identity,verification_note,
         registered_by=frappe.session.user,registered_at=now_datetime(),consent_json=canonical(POLICY),consent_digest=digest(POLICY),request_key=key,request_digest=payload)),'register')
     event(doc,'register','已登记核对依据，等待接收人本人同意。');return dict(binding=public(doc),reused=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def confirm(name,expected_modified,policy_digest,confirmed=False):
@@ -111,7 +112,7 @@ def confirm(name,expected_modified,policy_digest,confirmed=False):
     doc.update(dict(status='Active',consented_at=now_datetime()));save(doc,'consent');event(doc,'consent','接收人本人同意；渠道配置仍须独立完成。')
     return dict(binding=public(doc),external_notifications_sent=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def revoke(name,expected_modified,reason):
@@ -165,7 +166,7 @@ def safe_queue_for_alert(alert):
         frappe.db.rollback(save_point=point)
         frappe.log_error(title='外部通知队列待修复',message=type(error).__name__)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_my_deliveries(page=1):
     access()
     try:page=int(page)

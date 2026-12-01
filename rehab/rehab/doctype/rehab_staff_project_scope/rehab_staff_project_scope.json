@@ -18,8 +18,12 @@
   {"fieldname": "change_reason", "label": "变更原因", "fieldtype": "Small Text", "reqd": 1}
  ],
  "permissions": [
-  {"role": "Rehab Manager", "read": 1, "select": 1, "create": 1, "write": 1},
-  {"role": "System Manager", "read": 1, "select": 1, "create": 1, "write": 1},
-  {"role": "Rehab Auditor", "read": 1, "select": 1}
+  {
+   "role": "System Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  }
  ]
 }

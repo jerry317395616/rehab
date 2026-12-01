@@ -1,4 +1,5 @@
 """Approved HR records are authoritative without rewriting shift or treatment history."""
+from rehab.function_access import business_functions
 from collections import defaultdict
 
 import frappe
@@ -28,7 +29,7 @@ def install():
 def guard_hr_write(doc, method=None):
     """Serialize authoritative HR changes with bookings for the mapped therapist."""
     user = frappe.db.get_value("Employee", doc.employee, "user_id")
-    if not user or "Rehab Therapist" not in frappe.get_roles(user):
+    if not user or "Rehab Therapist" not in business_functions(user):
         return
     from rehab.staff_project_scope import lock_account
 

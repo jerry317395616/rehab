@@ -1,4 +1,5 @@
 """Permission-aware staff assignments and patient-owned, revocable education."""
+from rehab.function_access import business_whitelist
 import json
 import hashlib
 import frappe
@@ -93,15 +94,15 @@ def result(doc):
     return dict(record=header(doc),content=content,media=material,people=people,can_edit=doc.status=='Draft' and W.writer(),
         can_send=doc.status=='Draft' and W.writer() and ready,send_reason=reason,can_withdraw=doc.status=='Available' and W.writer(),publication_current=S.published(article))
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_assignment(name):return result(row(name))
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_history(name,page=1):return history(row(name),page)
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_queue(company=None,search='',status='',page=1):
     access();p=K.page_number(page);term=checked(K.text,search,'检索词',100,False).casefold();filters={}
@@ -123,7 +124,7 @@ def get_queue(company=None,search='',status='',page=1):
     start=(p-1)*20
     return dict(rows=output[start:start+20],total=len(output),can_create=W.writer())
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_options(company=None,search='',page=1):
     access();projection_fields();p=K.page_number(page);term=checked(K.text,search,'患者姓名',100,False).casefold()
@@ -148,7 +149,7 @@ def get_options(company=None,search='',page=1):
         values.append(dict(name=grant.name,patient_name=name,company=grant.company,status=grant.status,ready=available,reason=reason))
     return dict(companies=companies,recipients=values[(p-1)*20:p*20],total=len(values),page=p,has_more=len(values)>p*20,can_create=W.writer())
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_articles(company,search='',page=1,category='',impairment=''):
     access();term=checked(K.text,search,'资料关键词',100,False).casefold();p=K.page_number(page)
@@ -169,7 +170,7 @@ def fresh_staff(doc,published=False,active=False):
         source(doc.article,grant.company,published)
         if active:consent_for(grant)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def create_assignment(access_name,article,staff_note,request_id):
@@ -185,7 +186,7 @@ def create_assignment(access_name,article,staff_note,request_id):
     save(doc,'create');event(doc,'created','建立未发送的患者宣教草稿。');fresh_staff(doc,True)
     return {**result(doc),'reused':False}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def update_assignment(name,expected_modified,article,staff_note):
@@ -197,7 +198,7 @@ def update_assignment(name,expected_modified,article,staff_note):
     apply_content(doc,origin,content,staff_note);save(doc,'edit');event(doc,'edited','修改未发送的资料及患者可见说明。');fresh_staff(doc,True)
     return result(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def change_assignment(name,expected_modified,action,reason,confirmed=False):
@@ -220,7 +221,7 @@ def change_assignment(name,expected_modified,action,reason,confirmed=False):
     else:frappe.throw('宣教操作无效。')
     return result(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def batch_send(accesses,article,staff_note,request_id,confirmed=False):
@@ -244,7 +245,7 @@ def require_patient_enrollment(grant,lock=False):
     except frappe.ValidationError:
         frappe.clear_messages();deny('本人宣教服务尚未开启或已关闭，请重新核对服务范围。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_patient_portal():
     value=P.get_portal()
     for grant in value['accesses']:
@@ -254,7 +255,7 @@ def get_patient_portal():
     if len(value['revocable_consents'])>1000:frappe.throw('宣教服务确认超过在线范围，请联系医院核对。')
     return value
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def enroll(name,policy_digest,confirmed=False):
@@ -268,7 +269,7 @@ def enroll(name,policy_digest,confirmed=False):
     with K.fresh_authority():P.own(name)
     return patient_enrollment(grant)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def unenroll(name,reason):
@@ -305,7 +306,7 @@ def patient_result(name):
             'url':'/api/method/rehab.education_api.patient_media?assignment='+doc.name+'&media_name='+item['name']} for item in materials],
         sender_name=people.get(doc.sent_by,'康复团队'),receipt_state=receipt_state(doc))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @read_view
 def get_patient_queue(name,search='',category='',state='',page=1):
     grant,_=P.own(name);require_patient_enrollment(grant);p=K.page_number(page);term=checked(K.text,search,'资料检索',100,False).casefold()
@@ -322,7 +323,7 @@ def get_patient_queue(name,search='',category='',state='',page=1):
     with K.fresh_authority():P.own(name);require_patient_enrollment(frappe.get_doc(P.ACCESS,name))
     return dict(rows=output[(p-1)*20:p*20],total=len(output),categories=sorted(categories),page=p)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def open_patient_assignment(name):
@@ -331,7 +332,7 @@ def open_patient_assignment(name):
     with K.fresh_authority():patient_source(name)
     return patient_result(name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def acknowledge(name,expected_modified,confirmed=False):
@@ -342,7 +343,7 @@ def acknowledge(name,expected_modified,confirmed=False):
     with K.fresh_authority():patient_source(name)
     return patient_result(name)
 
-@frappe.whitelist(methods=['GET','HEAD'])
+@business_whitelist(methods=['GET','HEAD'])
 def patient_media(assignment,media_name):
     doc,grant,content,materials,people=patient_source(assignment)
     item=next((item for item in materials if item['name']==media_name),None)

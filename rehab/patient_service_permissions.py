@@ -1,3 +1,4 @@
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import now_datetime
 from rehab.assessment_api import _query_for
@@ -15,7 +16,7 @@ def form_query(user=None):
         return '1=0'
     try:
         q = f'`tab{FORM}`.company in ({_query_for("Company", user)})'
-        if not is_manager(user) and 'Rehab Auditor' not in frappe.get_roles(user):
+        if not is_manager(user) and 'Rehab Auditor' not in business_functions(user):
             q += f" and `tab{FORM}`.status in ('Published','Superseded','Withdrawn')"
         return q
     except frappe.PermissionError:
@@ -65,7 +66,7 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kw):
         return False
     if doc.doctype == FORM:
         from rehab.assessment_api import _visible_link
-        return bool(_visible_link('Company', doc.company, user) and (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or doc.status in ('Published', 'Superseded', 'Withdrawn')))
+        return bool(_visible_link('Company', doc.company, user) and (is_manager(user) or 'Rehab Auditor' in business_functions(user) or doc.status in ('Published', 'Superseded', 'Withdrawn')))
     if doc.doctype == EVENT:
         if doc.reference_doctype not in (FORM, CHECKIN, RESPONSE):
             return False

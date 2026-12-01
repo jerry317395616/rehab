@@ -1,4 +1,5 @@
 """Clinical snapshots and revocable, named participation in a single document."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from rehab.assessment_api import _visible_link
@@ -100,7 +101,7 @@ def source(doctype, name, user, lock=False, ready=True):
 def participant(party, user, doc):
     if party == 'Patient':
         return portal_account(user)
-    eligible = bool(staff(user) and ROLES[party] in frappe.get_roles(user) and
+    eligible = bool(staff(user) and ROLES[party] in business_functions(user) and
                 native_scope(doc.patient, doc.company, user) and field_scope(doc.doctype, user) and
                 fields_allowed('User', {'full_name'}, user))
     if eligible and doc.doctype in ('Rehab Treatment Task', RUN):
@@ -112,11 +113,11 @@ def participant(party, user, doc):
 
 def current(case, lock=False):
     """The original issuer's delegation is re-evaluated on every read and write."""
-    execution_issuer = case.source_doctype == RUN and 'Rehab Therapist' in frappe.get_roles(case.issued_by)
-    if not staff(case.issued_by) or (case.issued_by != 'Administrator' and not execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(frappe.get_roles(case.issued_by))):
+    execution_issuer = case.source_doctype == RUN and 'Rehab Therapist' in business_functions(case.issued_by)
+    if not staff(case.issued_by) or (case.issued_by != 'Administrator' and not execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(business_functions(case.issued_by))):
         deny()
     doc, snapshot = source(case.source_doctype, case.source_name, case.issued_by, lock, ready=False)
-    if execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(frappe.get_roles(case.issued_by)) and doc.actor != case.issued_by:
+    if execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(business_functions(case.issued_by)) and doc.actor != case.issued_by:
         deny()
     if doc.patient != case.patient or doc.company != case.company:
         deny()

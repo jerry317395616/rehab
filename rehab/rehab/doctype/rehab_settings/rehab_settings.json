@@ -43,16 +43,7 @@
    "options": "<p>已提供医嘱录入、临床确认和执行计费控制。HIS 与 CA 厂商尚未确定；正式验签接通前不会放行治疗或计费。</p>"
   }
  ],
- "permissions": [
-  {
-   "role": "Rehab Manager",
-   "read": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "read": 1
-  }
- ],
+ "permissions": [],
  "sort_field": "modified",
  "sort_order": "DESC",
  "issingle": 1

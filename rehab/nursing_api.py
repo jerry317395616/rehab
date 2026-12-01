@@ -1,4 +1,5 @@
 """Nursing assignment, local order verification, and scoped workload analytics."""
+from rehab.function_access import business_whitelist, business_functions
 import csv
 import io
 import json
@@ -22,16 +23,16 @@ PUBLIC=("name","treatment_task","rehab_order","patient","patient_name","company"
     "checked_by","checked_at","check_note","his_check_status","completed_by","completed_at","close_reason","closed_by","closed_at","modified")
 
 
-def can_assign():return is_manager() or "Rehab Physician" in frappe.get_roles()
+def can_assign():return is_manager() or "Rehab Physician" in business_functions()
 
 
 def task_query(user=None):
     user=user or frappe.session.user
-    if user=="Guest" or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):return "1=0"
+    if user=="Guest" or not (is_manager(user) or ROLES.intersection(business_functions(user))):return "1=0"
     try:
         result=[f"`tab{TASK}`.patient in ({_query_for('Patient',user)})",f"`tab{TASK}`.company in ({_query_for('Company',user)})"]
     except frappe.PermissionError:return "1=0"
-    if not is_manager(user) and "Rehab Auditor" not in frappe.get_roles(user):
+    if not is_manager(user) and "Rehab Auditor" not in business_functions(user):
         actor=frappe.db.escape(user)
         result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.assigned_by={actor} or exists "
             f"(select 1 from `tabRehab Treatment Task` tt where tt.name=`tab{TASK}`.treatment_task and tt.assigned_to={actor}))")
@@ -41,7 +42,7 @@ def task_query(user=None):
 def task_permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     user=user or frappe.session.user
     if user=="Guest" or (ptype or permission_type or "read") not in ("read","select","report","print"):return False
-    roles=set(frappe.get_roles(user))
+    roles=set(business_functions(user))
     if not (is_manager(user) or roles.intersection(ROLES)):return False
     if not _visible_link("Patient",doc.patient,user) or not _visible_link("Company",doc.company,user):return False
     parent_assignee=frappe.db.get_value("Rehab Treatment Task",doc.treatment_task,"assigned_to")
@@ -83,7 +84,7 @@ def save(doc,action,before=None,reason=""):
     return public(doc)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(treatment_task):
     require_access()
     from rehab.scheduling_api import _read
@@ -91,11 +92,11 @@ def get_options(treatment_task):
     if not can_assign():frappe.throw("仅康复医生和管理者可分派护理任务。",frappe.PermissionError)
     people=[]
     for row in frappe.get_all("User",filters={"enabled":1,"user_type":"System User"},fields=["name","full_name"],limit_page_length=5000):
-        if "Rehab Nurse" in frappe.get_roles(row.name) and _visible_link("Patient",parent.patient,row.name) and _visible_link("Company",parent.company,row.name):people.append(row)
+        if "Rehab Nurse" in business_functions(row.name) and _visible_link("Patient",parent.patient,row.name) and _visible_link("Company",parent.company,row.name):people.append(row)
     return {"nurses":people}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def assign(treatment_task,assigned_to,requires_execution=1,request_id=None):
     require_access()
@@ -113,7 +114,7 @@ def assign(treatment_task,assigned_to,requires_execution=1,request_id=None):
         if existing[0].request_payload_digest!=payload:frappe.throw("请求编号已用于不同派工内容。")
         return {"task":public(read_task(existing[0].name)),"reused":True}
     account=frappe.db.get_value("User",assigned_to,["enabled","user_type"],as_dict=True)
-    if not account or not account.enabled or account.user_type!="System User" or "Rehab Nurse" not in frappe.get_roles(assigned_to):
+    if not account or not account.enabled or account.user_type!="System User" or "Rehab Nurse" not in business_functions(assigned_to):
         frappe.throw("请选择启用且具有康复护士角色的系统账号。")
     _check_links(parent.patient,parent.company,assigned_to)
     if frappe.db.sql(f"select name from `tab{TASK}` where treatment_task=%s and status in ('Assigned','Verified','Mismatch','Completed') for update",(parent.name,)):
@@ -126,7 +127,7 @@ def assign(treatment_task,assigned_to,requires_execution=1,request_id=None):
     return {"task":save(doc,"nursing_assign"),"reused":False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_board(date=None,status=None,patient=None,page=1,end_date=None,company=None,department=None,therapy_type=None,assigned_to=None,care_setting=None,search=""):
     require_access();page=rule(integer,page,"页码")
     if page<1 or page>10000:frappe.throw("页码须为 1 至 10000。")
@@ -143,10 +144,10 @@ def get_board(date=None,status=None,patient=None,page=1,end_date=None,company=No
     return {"tasks":rows,"total":total,"page":page,"has_more":page*30<total,"can_assign":can_assign()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_task(name):
     doc=read_task(name)
-    own=doc.assigned_to==frappe.session.user and "Rehab Nurse" in frappe.get_roles()
+    own=doc.assigned_to==frappe.session.user and "Rehab Nurse" in business_functions()
     return {"task":public(doc),"events":frappe.get_list(EVENT,filters={"nursing_task":doc.name},
         fields=["action","actor","event_time","from_status","to_status","reason","before_snapshot","after_snapshot"],order_by="creation asc,name asc",limit_page_length=200),
         "capabilities":{"can_verify":own and doc.status in ACTIVE,"can_record":own and doc.status=="Verified" and bool(doc.requires_execution),
@@ -162,11 +163,11 @@ def locked(name,expected_modified):
     return doc
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def verify(name,expected_modified,identity_checked,project_checked,frequency_checked,note=""):
     doc=locked(name,expected_modified)
-    if doc.assigned_to!=frappe.session.user or "Rehab Nurse" not in frappe.get_roles():frappe.throw("仅指定护士可核对。",frappe.PermissionError)
+    if doc.assigned_to!=frappe.session.user or "Rehab Nurse" not in business_functions():frappe.throw("仅指定护士可核对。",frappe.PermissionError)
     if doc.status not in ACTIVE:frappe.throw("该护理任务已关闭。")
     parent=frappe.get_doc("Rehab Treatment Task",doc.treatment_task)
     if parent.status not in ("Scheduled","Accepted"):frappe.throw("关联治疗任务已关闭，不能继续核对。")
@@ -181,12 +182,12 @@ def verify(name,expected_modified,identity_checked,project_checked,frequency_che
     return {"task":save(doc,"nursing_verify",before,note),"his_connected":False}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def close_task(name,expected_modified,action,reason):
     doc=locked(name,expected_modified)
     if action not in ("cancel","not_completed"):frappe.throw("无效的护理关闭操作。")
-    if (action=="cancel" and not can_assign()) or (action=="not_completed" and (doc.assigned_to!=frappe.session.user or "Rehab Nurse" not in frappe.get_roles())):
+    if (action=="cancel" and not can_assign()) or (action=="not_completed" and (doc.assigned_to!=frappe.session.user or "Rehab Nurse" not in business_functions())):
         frappe.throw("当前账号不能执行该护理操作。",frappe.PermissionError)
     if doc.status not in ACTIVE:frappe.throw("该护理任务已关闭。")
     if frappe.db.sql("select name from `tabRehab Clinical Record` where nursing_task=%s and status in ('Draft','Submitted') limit 1 for update",(doc.name,)):
@@ -219,7 +220,7 @@ def close_with_treatment(treatment_task,reason):
         save(doc,"nursing_cancel",before,reason)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workload(start_date,end_date,period="day",dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
     require_access();start=rule(date_value,start_date,"统计开始日期",required=True);end=rule(date_value,end_date,"统计结束日期",required=True)
     if end<start or (end-start).days+1>366:frappe.throw("请选择不超过 366 天的有效统计范围。")
@@ -234,7 +235,7 @@ def get_workload(start_date,end_date,period="day",dimensions=None,company=None,d
         "total_completed":sum(row['completed'] for row in rows),"basis":"仅统计当前可读取、来源核对一致的已归档实际护理执行；不包含仅本地核对、草稿及未完成任务。"}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def export_workload(start_date,end_date,period="day",dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
     report=get_workload(start_date,end_date,period,dimensions,company,department,therapy_type,staff,care_setting)
     labels={"completed_by":"实际执行人","therapy_type":"治疗项目","department":"科室","company":"机构","care_setting":"诊疗场景"}

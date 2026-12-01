@@ -1,4 +1,5 @@
 """Finance-scoped holds; the separate clinical projection reveals no money."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -45,7 +46,7 @@ def project(d):
     return {**{k:d.get(k) for k in sorted(FULL-{'content_json','content_digest','state_digest'})},'allocation_basis':content.get('allocation_basis','Before Treatment'),'allocation_approval':content.get('allocation_approval')}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_reservation(task):
     t=task_read(task);d=by_task(task)
     if not d:return dict(reservation=None,medical_policy_authorized=False,clinical_execution_authorized=False)
@@ -53,7 +54,7 @@ def get_reservation(task):
     return dict(reservation=project(d),can_release=is_manager() and d.status=='Held' and t.status!='Completed' and unrecorded,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_clinical_status(task):
     # Assignees can check their own task's finance gate without native insurance
     # amounts, identifiers, private evidence, or another task's information.
@@ -66,7 +67,7 @@ def get_clinical_status(task):
     return dict(task=d.name,reservation_status=r.status if r else None,current_hold_verified=valid,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def reserve(task,expected_task_modified,coverage_link,reason,confirmed=False):
     actor_lock();manager();checked(consent,confirmed);reason=checked(text,reason,'本任务采用此就诊及医保项目保障的实际依据',2000)
@@ -107,7 +108,7 @@ def reserve(task,expected_task_modified,coverage_link,reason,confirmed=False):
         return dict(reservation=project(d),already_held=False,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def release(task,expected_modified,reason,confirmed=False):
     actor_lock();manager();checked(consent,confirmed);reason=checked(text,reason,'释放本任务未治疗预留的真实依据',2000);task=task_read(task,True)
@@ -121,7 +122,7 @@ def release(task,expected_modified,reason,confirmed=False):
     persist(d,'Released','Release',reason);return dict(reservation=project(d))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(task,page_number=1):
     task_read(task);d=by_task(task);p=checked(page,page_number)
     if not d:frappe.throw('本任务没有医保预留。')
@@ -137,7 +138,7 @@ def get_history(task,page_number=1):
     return dict(events=result,page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def get_pool(coverage_link):
     with current_sources():
@@ -152,7 +153,7 @@ def get_pool(coverage_link):
         return dict(pool=d.coverage,**pool_budget(source),currency=d.currency,billing_uom=d.billing_uom,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def search_tasks(coverage_link,search='',page_number=1):
     d=read_link(coverage_link);p=checked(page,page_number);fields={'name','starts_at','ends_at','assigned_to','status','modified','company','patient','therapy_type'}
     if not fields_allowed('Rehab Treatment Task',fields):deny()

@@ -1,4 +1,5 @@
 """Permission-scoped asset links, inspections, holds and equipment usage."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import re
 from datetime import timedelta
@@ -92,7 +93,7 @@ def _window(start=None, end=None):
     return start, end
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_board(company=None, department=None, page=1, starts_at=None, ends_at=None):
     require_access(); page = rule(integer, page, "页码")
     if page < 1:
@@ -120,12 +121,12 @@ def _native_list(doctype, filters, fields, start=0):
     return {"readable": True, "rows": result[:30], "has_more": len(result) > 30}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_context(name):
     doc = resource(name); now = now_datetime()
     result = {"resource": {k: doc.get(k) for k in ("name", "resource_name", "company", "department", "enabled", "modified")},
         "availability": availability(doc, now, now + timedelta(minutes=30)), "can_manage": is_manager(),
-        "can_report": is_manager() or bool(set(frappe.get_roles()) & {"Rehab Physician", "Rehab Therapist", "Rehab Nurse"}),
+        "can_report": is_manager() or bool(set(business_functions()) & {"Rehab Physician", "Rehab Therapist", "Rehab Nurse"}),
         "checklist_draft": DEFAULT_CHECKLIST,
         "plans": [], "holds": [], "inspections": [], "asset": None,
         "native_basis": "资产入库、流转、处置、维修、维保沿用原生业务及权限。此页不创建财务凭证。"}
@@ -147,7 +148,7 @@ def get_context(name):
     return result
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def bind_asset(name, expected_modified, asset):
     manager(); doc = resource(name, True); check_version(doc, expected_modified)
@@ -172,7 +173,7 @@ def bind_asset(name, expected_modified, asset):
     return get_context(name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def create_plan(name, plan_title, first_due, interval_days, assigned_to, checklist_items, reference):
     manager(); doc = resource(name, True)
@@ -189,7 +190,7 @@ def create_plan(name, plan_title, first_due, interval_days, assigned_to, checkli
         validate_assignee(assigned_to, doc)
     else:
         allowed = {"Rehab Manager", "Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
-        if not staff or not staff.enabled or staff.user_type != 'System User' or not allowed.intersection(frappe.get_roles(assigned_to)):
+        if not staff or not staff.enabled or staff.user_type != 'System User' or not allowed.intersection(business_functions(assigned_to)):
             frappe.throw("巡检责任人须为已启用且获康复业务授权的系统账号。")
     value = frappe.get_doc(dict(doctype=PLAN, resource=name, company=doc.company, status="Active", plan_title=rule(validate_note, plan_title, "计划名称", required=True, maximum=120),
         first_due=first, interval_days=days, assigned_to=assigned_to, schema_json=json.dumps(schema, ensure_ascii=False, sort_keys=True), schema_digest=digest(schema),
@@ -200,7 +201,7 @@ def create_plan(name, plan_title, first_due, interval_days, assigned_to, checkli
     return public(value)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def retire_plan(name, expected_modified, reason):
     manager(); original = _read(PLAN, name); resource(original.resource, True)
@@ -228,11 +229,11 @@ def _hold(doc, kind, start, end, reason, inspection=None):
     return value
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def report_hold(name, hold_type, reason, starts_at=None, until_at=None):
     doc = resource(name, True)
-    if not (is_manager() or set(frappe.get_roles()) & {"Rehab Physician", "Rehab Therapist", "Rehab Nurse"}):
+    if not (is_manager() or set(business_functions()) & {"Rehab Physician", "Rehab Therapist", "Rehab Nurse"}):
         frappe.throw("当前角色只能查看设备状态。", frappe.PermissionError)
     if hold_type not in ("Fault", "Maintenance", "Administrative"):
         frappe.throw("停用类型无效。")
@@ -255,7 +256,7 @@ def affected_tasks(name, start, end=None):
         fields=["name", "starts_at", "ends_at", "status"], order_by="starts_at,name", limit_page_length=30)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def inspect(name, answers_json, notes="", performed_at=None, request_id=None):
     original = _read(PLAN, name); parent = resource(original.resource, True); plan = _read(PLAN, name, True)
@@ -296,7 +297,7 @@ def inspect(name, answers_json, notes="", performed_at=None, request_id=None):
     return {"inspection": public(doc), "hold": public(hold) if hold else None, 'reused': False}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def close_hold(name, expected_modified, resolution, reference, cancel=0):
     manager(); original = _read(HOLD, name); resource(original.resource, True); doc = _read(HOLD, name, True); check_version(doc, expected_modified)
@@ -327,7 +328,7 @@ def close_hold(name, expected_modified, resolution, reference, cancel=0):
     return public(doc)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_inspection(name):
     require_access(); doc = _read(INSPECTION, name)
     if record_digest(doc) != doc.content_digest:
@@ -335,7 +336,7 @@ def get_inspection(name):
     return public(doc)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_usage(name, starts_at, ends_at):
     doc = resource(name); start, end = _window(starts_at, ends_at)
     # Both task and native session permissions constrain actual-use aggregates.

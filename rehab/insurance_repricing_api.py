@@ -1,4 +1,5 @@
 """Independent review of current native prices; no new credit or clinical authority."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.model import get_permitted_fields
@@ -66,14 +67,14 @@ def public_proposal(p):
     q=p['pricing'];return dict(proposal_digest=p.get('proposal_digest') or digest(p),reservation_modified=p['reservation_modified'],revision=p['revision'],previous_insurance_amount=p['old_amount'],row=q['row'],currency=q['currency'],billing_uom=q['billing_uom'],price_list=q['price_list'],money_precision=q['environment']['precisions']['insurance_coverage_amount'],rounding_method=q['environment']['settings']['effective_rounding_method'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def preview(task):
     manager();t,r=access_prices(task);t=task_read(t.name,True);raw_pool(r.coverage);r=by_task(t.name,True);p,_=proposal(t,r)
     return dict(proposal=public_proposal(p),medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def request_reprice(task,expected_modified,proposal_digest,reviewer,reason,request_id,confirmed=False):
     actor_lock();manager();checked(consent,confirmed);reason=checked(text,reason,'本次重新核价的实际依据',2000);reviewer=checked(text,reviewer,'指定核价独立审核人');key=request_key('insurance-repricing',request_id)
@@ -101,7 +102,7 @@ def request_reprice(task,expected_modified,proposal_digest,reviewer,reason,reque
     return dict(request=project_request(d),already_exists=False,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review(name,expected_modified,decision,reason,confirmed=False):
     actor_lock();manager();checked(consent,confirmed);reason=checked(text,reason,'本次独立核价审核依据',2000)
@@ -123,7 +124,7 @@ def review(name,expected_modified,decision,reason,confirmed=False):
     return dict(request=project_request(d),reservation=project(r),medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_requests(task,page_number=1):
     t,r=access_prices(task);p=checked(page,page_number)
     if not own_fields(REQUEST,FIELDS):deny()

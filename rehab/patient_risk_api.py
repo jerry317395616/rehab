@@ -1,4 +1,5 @@
 """Read diagnosis and recorded clinical risk without inferring a safety decision."""
+from rehab.function_access import business_whitelist
 import frappe
 from frappe.model import get_permitted_fields
 from rehab import patient_center_api as pc
@@ -6,7 +7,7 @@ from rehab.clinical_api import _page,_text
 from rehab.prescription_rules import normalize
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_risk(patient,encounter='current',episode=None,page=1):
     pc.access();person=pc.patient_doc(patient);page=_page(page)
     _,selected,episode=pc.episode_context(person,_text(encounter,'就诊',160),episode)

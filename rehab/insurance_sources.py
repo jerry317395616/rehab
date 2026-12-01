@@ -1,4 +1,5 @@
 """Native coding, service and practitioner links; no guessed license or payer policy."""
+from rehab.function_access import business_functions
 import frappe
 from rehab.assessment_api import _visible_link
 from rehab.protocol_permissions import fields_allowed
@@ -33,7 +34,7 @@ def deny(message='没有当前医保资料所需的机构、原生来源或字�
 
 def review_user(user=None):
     user=user or frappe.session.user
-    return bool(staff(user) and (is_manager(user) or 'Rehab Clinical Reviewer' in frappe.get_roles(user)))
+    return bool(staff(user) and (is_manager(user) or 'Rehab Clinical Reviewer' in business_functions(user)))
 
 
 def require_staff():

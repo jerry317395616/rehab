@@ -1,4 +1,5 @@
 """Maintain order templates and the native clinical treatment catalogue."""
+from rehab.function_access import business_whitelist
 
 import math
 import re
@@ -69,7 +70,7 @@ def settings_rows():
     return {row.title: admin.parsed(row.data_json, {}) for row in rows}
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(catalog, search="", page=1, category="", reservation="", page_size=PAGE_SIZE, status=""):
     actor = access(catalog)
     search = str(search or "").strip()[:100]
@@ -119,7 +120,7 @@ def directory(catalog, search="", page=1, category="", reservation="", page_size
     return dict(rows=values, total=total, has_more=total > start + size, actions=actions)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options(catalog):
     access(catalog)
     if catalog == "order":
@@ -128,7 +129,7 @@ def options(catalog):
                            filters={"is_group": 0}, order_by="name asc", page_length=0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def therapy_options():
     access("therapy")
     depts = frappe.get_list("Medical Department", fields=["name as value", "name as label"],
@@ -369,7 +370,7 @@ def save_therapy(value, label, enabled, name, expected_version):
     return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @admin.atomic
 @admin.validated
 def set_therapy_availability(name, enabled, expected_version, reason):
@@ -394,7 +395,7 @@ def set_therapy_availability(name, enabled, expected_version, reason):
     return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @admin.atomic
 @admin.validated
 def save_item(catalog, values, name=None, expected_version=None):
@@ -419,7 +420,7 @@ def template_references(therapy_name, statuses=("Active", "Disabled")):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @admin.atomic
 @admin.validated
 def delete_item(catalog, name, expected_version):
@@ -456,7 +457,7 @@ def delete_item(catalog, name, expected_version):
     return {"deleted": True}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @admin.atomic
 def delete_therapy_items(items):
     access("therapy", write=True)
@@ -474,7 +475,7 @@ def combinations_doc(lock=False):
     return frappe.get_doc(RECORD, COMBINATION_NAME, for_update=lock) if frappe.db.exists(RECORD, COMBINATION_NAME) else None
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def combinations():
     actor = access("therapy")
     doc = combinations_doc()
@@ -484,7 +485,7 @@ def combinations():
                 version=str(doc.modified) if doc else None, can_edit=actor["admin"])
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @admin.atomic
 @admin.validated
 def save_combinations(groups, expected_version=None):

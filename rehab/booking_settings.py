@@ -1,4 +1,5 @@
 """Treatment-owned fixed slots and group configuration, protected by native field rights."""
+from rehab.function_access import business_whitelist
 
 import frappe
 
@@ -82,7 +83,7 @@ def field_access(right):
         A.fail("当前账号缺少固定时段字段权限。", frappe.PermissionError)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_settings(therapy_type):
     doc = A.checked("Therapy Type", therapy_type)
     field_access("read")
@@ -116,7 +117,7 @@ def get_settings(therapy_type):
     return A.no_store(value)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def search_options(field, keyword=""):
     A.require("Therapy Type", "read")
     field_access("read")
@@ -157,7 +158,7 @@ def search_options(field, keyword=""):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def save_settings(therapy_type, expected_modified, data):
     from rehab.screening_api import atomic
 

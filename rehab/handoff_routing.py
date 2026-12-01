@@ -1,4 +1,5 @@
 """Manager-designated current handoff leads, without global clinical privileges."""
+from rehab.function_access import business_functions
 import frappe
 from frappe.model.document import Document
 from frappe.utils import getdate,now_datetime
@@ -24,7 +25,7 @@ def permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     return bool(action in ('read','select','create','write') and is_manager(user) and _visible_link('Company',doc.company,user) and _visible_link('Medical Department',doc.department,user) and (not doc.therapy_team or _visible_link('Rehab Therapy Team',doc.therapy_team,user)))
 
 def lead_eligible(route,user):
-    if not staff(user) or not (user=='Administrator' or LEAD_ROLES.intersection(frappe.get_roles(user))):return False
+    if not staff(user) or not (user=='Administrator' or LEAD_ROLES.intersection(business_functions(user))):return False
     if not all(_visible_link(dt,route.get(k),user) for dt,k in (('Company','company'),('Medical Department','department'))):return False
     if route.get('therapy_team'):
         if not _visible_link('Rehab Therapy Team',route.get('therapy_team'),user):return False

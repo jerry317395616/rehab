@@ -1,4 +1,5 @@
 """Explicit impact confirmation. No execution, signature, charge or external delivery."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from datetime import timedelta
 from functools import wraps
@@ -26,7 +27,7 @@ def booking_view(doc,following=None):
  value=json.loads(doc.source_json)
  return dict(name=doc.name,previous_booking=doc.previous_booking,action=doc.action,state=following.action if following else doc.action,recorded_at=str(doc.recorded_at),actor_name=T.person(doc.actor),plan={**{k:value.get(k) for k in ('starts_at','ends_at','room','equipment','therapy_team')},'assigned_name':T.person(value.get('assigned_to'))})
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options(name):
  t,o=source(name)
  from rehab.treatment_workstation_api import linked_episodes
@@ -118,7 +119,7 @@ def prepare(v):
   S._slot(o,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],exclude=t.name if v['action']=='Reschedule' else None,therapy_team=v['therapy_team'],collaborators=v.get('collaborators'),equipment_list=v.get('equipment_list'),booking_mode=v.get('booking_mode'))
  return t,o,parent,value
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def preview(action,name,expected_modified,episode,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None,collaborators=None,equipment_list=None,booking_mode=None):
@@ -134,10 +135,10 @@ def read_change(name):
  if d.result_task!=t.name:
   result,other=source(d.result_task)
   if (result.patient,result.company,result.rehab_order)!=(t.patient,t.company,t.rehab_order):T.deny()
- if not (S.task_permission(t,'read') and (S._planner() or 'Rehab Auditor' in frappe.get_roles() or d.actor==frappe.session.user or frappe.db.exists(NOTICE,{'schedule_change':d.name,'recipient':frappe.session.user}))):T.deny()
+ if not (S.task_permission(t,'read') and (S._planner() or 'Rehab Auditor' in business_functions() or d.actor==frappe.session.user or frappe.db.exists(NOTICE,{'schedule_change':d.name,'recipient':frappe.session.user}))):T.deny()
  return d,t,o
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_state(name):
  d,t,o=read_change(name);out=json.loads(d.outcome_json)
  for key in ('before','after'):out[key]={**{k:v for k,v in out[key].items() if k in PUBLIC_TASK},'assigned_name':T.person(out[key].get('assigned_to'))}
@@ -182,7 +183,7 @@ def safe_receipt(fn):
    frappe.local.response['rehab_keep_request']=True;frappe.throw('预约来源正在更新，本次整笔回滚。请查询原结果或使用同一请求编号重试。')
  return wrapper
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @safe_receipt
 def confirm(action,name,expected_modified,episode,preview_token,reason,request_id,notice_text='',acknowledged=0,targets_confirmed=0,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None,collaborators=None,equipment_list=None,booking_mode=None):
@@ -210,7 +211,7 @@ def confirm(action,name,expected_modified,episode,preview_token,reason,request_i
  for target in s['targets']:B.save(frappe.get_doc(dict(doctype=NOTICE,schedule_change=d.name,recipient=target['user'],actor=frappe.session.user,role_label=target['role'],queued_at=now_datetime(),notice_key=digest([d.name,target['user']]))))
  return dict(change=d.name,task=new.name,action=action,recovered=False,billing_created=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def recover(request_id):
  if not T.staff():T.deny()
  schema();key=request_key('schedule-change',request_id);row=frappe.db.get_value(CHANGE,{'request_key':key},'name')
@@ -219,7 +220,7 @@ def recover(request_id):
  if d.actor!=frappe.session.user:T.deny()
  return dict(found=True,change=d.name,task=d.result_task,action=d.action)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_queue(page=1,patient=None):
  if not T.staff():T.deny()
  schema();page=S._rule(S.integer,page,'页码')
@@ -255,7 +256,7 @@ def inbox():
   finally:frappe.local.message_log=messages
  return dict(applicable=True,available=True,rows=result[:12],count=len(result),has_more=len(result)>12,reason='近7天已建立的站内预约变更记录；不表示外部消息送达。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def insurance_context(action,name,expected_modified,episode,preview_token,reason,request_id,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None,collaborators=None,equipment_list=None,booking_mode=None):

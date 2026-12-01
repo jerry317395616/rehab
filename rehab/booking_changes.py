@@ -1,4 +1,5 @@
 """Aggregate existing impact confirmations without bypassing a patient's clinical gates."""
+from rehab.function_access import business_whitelist
 
 from datetime import timedelta
 
@@ -34,7 +35,7 @@ def eligible(doc):
     ]
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def get_context(kind, reference):
     doc = source(kind, reference)
     rows = []
@@ -232,7 +233,7 @@ def preview_value(value):
     return doc, tasks, proposals, previews, token
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def preview(data):
@@ -258,7 +259,7 @@ def preview(data):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def confirm(data, preview_token, reason, request_id, acknowledged=0, targets_confirmed=0):

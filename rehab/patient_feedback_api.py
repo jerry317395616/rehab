@@ -1,4 +1,5 @@
 """Versioned voluntary service experience feedback tied to real native treatment records."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import uuid
 from datetime import date
@@ -44,7 +45,7 @@ def form_result(doc):
 def can_report():
     from rehab.protocol_permissions import fields_allowed
     from rehab.patient_portal_permissions import PATIENT_FIELDS
-    return bool(staff() and (is_manager() or 'Rehab Auditor' in frappe.get_roles())
+    return bool(staff() and (is_manager() or 'Rehab Auditor' in business_functions())
         and fields_allowed('Patient',PATIENT_FIELDS) and fields_allowed('Therapy Session',SESSION_FIELDS)
         and fields_allowed(RESPONSE,RESPONSE_FIELDS))
 
@@ -54,7 +55,7 @@ def publishable(doc):
         frappe.throw('问卷已停用、被新版本替代或超过复核日期，请重新选择。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_form_options(company=None):
     if not staff():
         deny()
@@ -66,7 +67,7 @@ def get_form_options(company=None):
     return dict(can_create=is_manager(), can_report=can_report(), blueprint=blueprint() if is_manager() else None, companies=companies)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_forms(company, page_number=1):
     company=checked(text,company,'机构编号')
     if not staff() or not _visible_link('Company', company):
@@ -78,7 +79,7 @@ def get_forms(company, page_number=1):
     return dict(forms=rows[:20], page=p, has_more=len(rows)>20, can_create=is_manager(), can_report=can_report())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_form(name):
     return form_result(read_form(checked(text, name, '问卷版本')))
 
@@ -90,7 +91,7 @@ def normalized(content):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_form(company, content, request_id, previous_form=None):
     actor_lock(); manager()
@@ -117,7 +118,7 @@ def create_form(company, content, request_id, previous_form=None):
     return form_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_form(name, expected_modified, content):
     actor_lock(); manager(); current = read_form(name); family_lock(current)
@@ -131,7 +132,7 @@ def update_form(name, expected_modified, content):
     return form_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def publish_form(name, expected_modified, reason, confirmed=False):
     actor_lock(); manager(); current = read_form(name); family_lock(current)
@@ -150,7 +151,7 @@ def publish_form(name, expected_modified, reason, confirmed=False):
     return form_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_form(name, expected_modified, reason):
     actor_lock(); manager(); current = read_form(name); family_lock(current)
@@ -162,7 +163,7 @@ def withdraw_form(name, expected_modified, reason):
     return form_result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_patient_forms(name):
     grant, _ = own(name); require_fields(FORM, FORM_FIELDS, grant.granted_by)
     with as_user(grant.granted_by):
@@ -173,7 +174,7 @@ def get_patient_forms(name):
     return dict(forms=rows)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_feedback(name, therapy_session, feedback_form):
     grant, _ = own(name); source = patient_source(grant, 'session', therapy_session)
     require_fields(RESPONSE, RESPONSE_FIELDS, grant.granted_by)
@@ -187,7 +188,7 @@ def preview_feedback(name, therapy_session, feedback_form):
         policy_digest=digest(FEEDBACK_POLICY))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=12, seconds=60, user_based=True, ip_based=False)
 @atomic
 def submit_feedback(name, therapy_session, feedback_form, source_digest, form_digest, policy_digest, content, request_id, confirmed=False):
@@ -227,7 +228,7 @@ def validated_response(doc):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_feedback(name, page_number=1):
     grant, _ = own(name); require_fields(RESPONSE, RESPONSE_FIELDS, grant.granted_by)
     require_fields('Therapy Session', SESSION_FIELDS, grant.granted_by); require_fields(FORM, FORM_FIELDS, grant.granted_by)
@@ -250,7 +251,7 @@ def get_my_feedback(name, page_number=1):
     return dict(responses=result, page=p, has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_owned_feedback_handles(page_number=1):
     if not portal_account():
         deny()
@@ -261,7 +262,7 @@ def get_owned_feedback_handles(page_number=1):
     return dict(handles=rows[:20], page=p, has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_feedback(name, reason):
     patient_lock(); name = checked(text, name, '本人评价编号')
@@ -285,7 +286,7 @@ def staff_response(name, for_update=False):
     return doc, source
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_feedback(name):
     doc, source = staff_response(name)
     return dict(response={k: doc.get(k) for k in ('name', 'patient', 'company', 'feedback_form', 'submitted_at', 'status', 'case_status', 'modified')},
@@ -293,7 +294,7 @@ def get_feedback(name):
         can_handle=is_manager() and doc.status=='Submitted' and doc.case_status!='Closed', events=history(doc))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def handle_feedback(name, expected_modified, action, reason):
     actor_lock(); manager(); doc, _ = staff_response(name, True); version(doc, expected_modified)
@@ -307,9 +308,9 @@ def handle_feedback(name, expected_modified, action, reason):
     return get_feedback(doc.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_summary(feedback_form, start_date, end_date, page_number=1):
-    if not staff() or not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):
+    if not staff() or not (is_manager() or 'Rehab Auditor' in business_functions()):
         deny()
     form = read_form(feedback_form); require_fields(RESPONSE, RESPONSE_FIELDS)
     from rehab.patient_portal_permissions import PATIENT_FIELDS

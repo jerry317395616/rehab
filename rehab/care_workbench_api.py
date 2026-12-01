@@ -1,4 +1,5 @@
 """TCM task/record views with source permissions and unchanged clinical write gates."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 from collections import Counter
 from datetime import timedelta
@@ -63,13 +64,13 @@ def records_for(names,maximum=10000):
     return rows,complete
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access();cats=category_names()
     return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),can_configure=S.is_manager(),categories=[dict(name=k,label=v.category_name) for k,v in cats.items() if v.enabled])
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_queue(date=None,scope='mine',view='',search='',company='',department='',category='',page=1):
     access();day=W.day_value(date or nowdate());page=S._rule(S.integer,page,'页码')
     if page<1 or page>10000 or scope not in ('mine','visible') or view not in ('','empty','draft','archived','blocked','unknown'):frappe.throw('任务查询条件无效。')
@@ -140,7 +141,7 @@ def gate(task,order,record,form):
     finally:frappe.local.message_log=messages
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_workspace(treatment_task,record=None):
     access();task=S._read(treatment_task)
     explicit=source_record(record) if record else None
@@ -159,7 +160,7 @@ def get_workspace(treatment_task,record=None):
     if form and not chosen and digest(data['schema'])!=form.schema_digest:frappe.throw('已发布表单版本校验失败。')
     ready=gate(task,order,chosen,form)
     if form_issue:ready=dict(ready=False,reason=form_issue)
-    own='Rehab Therapist' in frappe.get_roles() and task.assigned_to==frappe.session.user
+    own='Rehab Therapist' in business_functions() and task.assigned_to==frappe.session.user
     data['capabilities']=dict(can_create=bool(own and not any(r.status in ('Draft','Submitted') for r in meta) and ready['ready']),can_edit=bool(chosen and chosen.status=='Draft' and chosen.recorded_by==frappe.session.user and ready['ready']),can_cancel=bool(chosen and chosen.status=='Draft' and (chosen.recorded_by==frappe.session.user or S.is_manager())))
     detail=W.get_context(task.name);detail['task'].pop('prescription',None)
     if not chosen:data['tcm']=detail['task'].get('tcm')
@@ -174,7 +175,7 @@ def get_workspace(treatment_task,record=None):
     return data
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_record(treatment_task):
     before=get_workspace(treatment_task)
@@ -193,27 +194,27 @@ def write_record(method,name,**values):
     return get_workspace(doc.treatment_task,name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def save_record(name,expected_modified,answers,outcome='',adverse_event=None,adverse_notes='',actual_start=None,actual_end=None):
     return write_record('save_record',name,expected_modified=expected_modified,answers=answers,outcome=outcome,adverse_event=adverse_event,adverse_notes=adverse_notes,actual_start=actual_start,actual_end=actual_end)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def submit_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes='',actual_start=None,actual_end=None):
     return write_record('submit_record',name,expected_modified=expected_modified,answers=answers,outcome=outcome,adverse_event=adverse_event,adverse_notes=adverse_notes,actual_start=actual_start,actual_end=actual_end)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def cancel_record(name,expected_modified,reason):
     return write_record('cancel_record',name,expected_modified=expected_modified,reason=reason)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_clock():
     access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def search_points(treatment_task,search='',entry_kind='Body',page=1):
     access();task=S._read(treatment_task);source_order(task)
     return dictionary_points(task,search,entry_kind,page)
@@ -248,7 +249,7 @@ def history_rows(treatment_task,scope):
     return result,('本机构全部就诊的同项目归档记录' if scope=='patient' else '本次就诊的同项目归档记录' if any(history_identity(order)) else '未关联就诊的同项目归档记录')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(treatment_task,scope='episode',page=1):
     page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000:frappe.throw('历史页码无效。')
@@ -256,7 +257,7 @@ def get_history(treatment_task,scope='episode',page=1):
     return dict(records=rows[(page-1)*10:page*10],total=len(rows),has_more=page*10<len(rows),page=page,scope_label=label)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history_record(treatment_task,name,scope='episode'):
     rows,label=history_rows(treatment_task,scope)
     if name not in {r.name for r in rows}:S._deny('历史记录不在当前患者、项目或就诊范围。')

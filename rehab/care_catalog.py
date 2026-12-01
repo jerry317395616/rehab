@@ -1,4 +1,5 @@
 """Permission-aware clinical form publication and dictionary review."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -9,14 +10,14 @@ from rehab.permissions import ROLES, is_manager
 from rehab.scheduling_writes import controlled_write
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_blueprints():
     require_access()
     from rehab.care_blueprints import blueprints
     return {"blueprints":blueprints(),"can_configure":is_manager()}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def create_from_blueprint(company,therapy_type,blueprint_id):
     require_access();require_company(company)
@@ -54,7 +55,7 @@ def rule(function,*args,**kwargs):
 
 
 def require_access():
-    if frappe.session.user=="Guest" or not (is_manager() or ROLES.intersection(frappe.get_roles())):
+    if frappe.session.user=="Guest" or not (is_manager() or ROLES.intersection(business_functions())):
         frappe.throw("当前账号没有康复临床工作权限。",frappe.PermissionError)
 
 
@@ -72,7 +73,7 @@ def check_version(doc,value):
 
 
 def can_review(kind):
-    roles=set(frappe.get_roles())
+    roles=set(business_functions())
     return bool(roles.intersection({"Rehab Physician","Rehab Clinical Reviewer"} if kind=="TCM" else {"Rehab Physician","Rehab Clinical Reviewer","Rehab Nurse"}))
 
 
@@ -101,14 +102,14 @@ def requires_tcm_record(company,therapy_type):
         "kind":"TCM","status":["in",["Published","Superseded","Withdrawn"]]}))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_template_options(name):
     require_access();doc=frappe.get_doc("Rehab Clinical Template",name);doc.check_permission("read");require_company(doc.company)
     return {"can_publish":doc.status=="Draft" and can_review(doc.kind),
         "can_clone":is_manager() and doc.status!="Discarded","can_withdraw":doc.status in ("Published","Superseded") and can_review(doc.kind)}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def publish_template(name,expected_modified,review_note):
     require_access()
@@ -143,7 +144,7 @@ def publish_template(name,expected_modified,review_note):
     return {"name":doc.name,"status":doc.status,"revision":doc.revision,"modified":str(doc.modified)}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def clone_template(name):
     require_access()
@@ -159,7 +160,7 @@ def clone_template(name):
     return {"name":doc.name,"revision":doc.revision}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def withdraw_template(name,expected_modified,reason):
     require_access();doc=frappe.get_doc("Rehab Clinical Template",name,for_update=True)
@@ -172,7 +173,7 @@ def withdraw_template(name,expected_modified,reason):
     return {"name":doc.name,"status":doc.status}
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def review_dictionary(name,expected_modified,enabled,review_note):
     require_access()
@@ -191,7 +192,7 @@ def review_dictionary(name,expected_modified,enabled,review_note):
     return {"name":doc.name,"enabled":doc.enabled}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def search_dictionary(company,search="",entry_kind=None,meridian=None,page=1):
     return dictionary_entries(company,search,entry_kind,meridian,page)
 

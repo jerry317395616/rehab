@@ -1,4 +1,5 @@
 """Regional operations aggregates. Never return patients, beds or clinical text."""
+from rehab.function_access import business_whitelist, business_functions
 from collections import defaultdict,Counter
 from datetime import timedelta
 import hashlib
@@ -14,11 +15,11 @@ from rehab.equipment_availability import availability
 
 def access():
     user=frappe.session.user
-    if user=='Guest' or not (is_manager() or ROLES.intersection(frappe.get_roles()) or display_only()):
+    if user=='Guest' or not (is_manager() or ROLES.intersection(business_functions()) or display_only()):
         frappe.throw('当前账号没有运营大屏访问权限。',frappe.PermissionError)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     if display_only():
@@ -38,7 +39,7 @@ def get_options():
         'today':str(getdate(now_datetime())),'timezone':frappe.utils.get_system_timezone(),'refresh_seconds':5,'can_configure':is_manager()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def home_route():
     access()
     return 'rehab-resource-board' if display_only() else 'rehab-workbench'
@@ -65,7 +66,7 @@ def context(company,area,scope,date):
 def token(kind,value,company,day):return hashlib.sha256((kind+'|'+value+'|'+company+'|'+str(day)).encode()).hexdigest()[:14]
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_board(company=None,area=None,scope=None,date=None):
     company,basis,areas,include_unmapped,day=context(company,area,scope,date)
     start=get_datetime(day);end=start+timedelta(days=1);names=[row.name for row in areas]

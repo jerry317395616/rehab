@@ -1,4 +1,5 @@
 """Staff assessment print preparation; no CA claim, external transmission or clinical inference."""
+from rehab.function_access import business_whitelist
 import json,re
 import frappe
 from frappe.utils import now_datetime,get_system_timezone
@@ -65,12 +66,12 @@ def snapshot(name,kind,scope,metric):
     value=dict(schema='rehab.assessment-report.v1',report_kind=kind,scope=scope,timezone=get_system_timezone(),patient=dict(id=p.name,name=p.patient_name,name_at_assignment=doc.patient_name),company=doc.company,department=doc.department,template=dict(name=anchor['template'],digest=anchor['template_digest'],description=definition['description'],scoring_rule=anchor.get('scoring_rule')),anchor=anchor,context=native_context,metric=selected,records=values,differences=previous(records,metric),notice=WARNING,official_emr_archived=False,ca_signature_verified=False)
     return value,sources
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_preview(name,kind='single',scope='episode',metric=0):
     value,_=snapshot(name,kind,scope,metric)
     return dict(report=value,report_digest=digest(value))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def prepare(name,kind,scope,metric,expected_digest,request_id):
     actor_lock();key=request_key('assessment-report-print',request_id)
@@ -86,7 +87,7 @@ def prepare(name,kind,scope,metric,expected_digest,request_id):
         event=frappe.get_doc(dict(doctype=EVENT,anchor=name,actor=frappe.session.user,prepared_at=now_datetime(),report_kind=kind,scope=scope,metric=integer(metric),report_digest=actual,identity_digest=digest([value['patient'],value['company']]),sources_json=canonical(sources),request_key=key,request_digest=request_digest)).insert(ignore_permissions=True)
     return dict(report=value,report_digest=actual,event=event.name,prepared_at=str(event.prepared_at),prepared_by=event.actor,reused=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(name,page_number=1):
     event_access();anchor,_,_,_=read(name,complete=False);number=checked(page,page_number)
     p=person(anchor.patient,mode=None);identity=digest([dict(id=p.name,name=p.patient_name,name_at_assignment=anchor.patient_name),anchor.company]);cache={}

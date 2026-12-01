@@ -1,4 +1,5 @@
 """Explicit activation adapters; absence of an external adapter is a blocked state."""
+from rehab.function_access import business_functions
 import json
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -110,7 +111,7 @@ def activate(record,data,actor):
         return dict(doctype=staff.doctype,name=staff.name,user=data['user'])
     if kind=='qualification':
         if not record.reviewed_by or record.reviewed_by==record.created_by:frappe.throw('专业资质须有独立审核记录。')
-        roles=set(frappe.get_roles(record.reviewed_by))
+        roles=set(business_functions(record.reviewed_by))
         if not (CLINICAL_ROLES&roles):frappe.throw('资质审核人的专业岗位已失效，请重新审核。')
         required(data,'company','department','staff','therapy_type','valid_from','valid_to','evidence_reference')
         user=staff_user(data['staff'])
@@ -147,8 +148,11 @@ def activate(record,data,actor):
         validate_role_boundaries(data)
         required(data,'role_name','role_code','matrix')
         role_code=reserve_role_code(record,data)
-        role_name='Rehab Custom - '+data['role_name']
-        if len(role_name)>140 or frappe.db.exists('Role',role_name):frappe.throw('角色名称过长或已存在；已有角色须保留历史并发布新版本。')
+        from rehab.role_catalog import JOBS
+        role_name=next((name for name, label in JOBS.items() if data['role_name'] in (name,label)),None)
+        if not role_name:frappe.throw('请选择六个康复岗位中的一个。')
+        role=frappe.get_doc('Role',role_name,for_update=True)
+        role.check_permission('write')
         rows=data['matrix']
         if not isinstance(rows,list) or not rows or len(rows)>500:frappe.throw('角色矩阵需包含1至500个业务对象。')
         for row in rows:
@@ -169,22 +173,14 @@ def activate(record,data,actor):
             if any(row.get(key) for key in ('submit','cancel','delete','share')):frappe.throw('临床签署、删除与共享不能通过菜单角色自动授予。')
             for key in ('read','write','create','print','export'):
                 if row.get(key) and not frappe.has_permission(dt,key):frappe.throw('不能发布超出本人可授予范围的权限。',frappe.PermissionError)
-        role=native_doc('Role',dict(role_name=role_name,desk_access=1))
-        from frappe.permissions import setup_custom_perms
-        from frappe.core.doctype.doctype.doctype import validate_permissions_for_doctype
-        for dt in sorted({row['doctype'] for row in rows}):setup_custom_perms(dt)
         for row in rows:
-            perm=frappe.get_doc(dict(doctype='Custom DocPerm',parent=row['doctype'],parenttype='DocType',parentfield='permissions',role=role.name,permlevel=row.get('permlevel',0),if_owner=1 if row.get('if_owner') else 0)).insert(ignore_permissions=True).name
-            if perm:
-                p=frappe.get_doc('Custom DocPerm',perm)
-                for key in ('read','write','create','print','export','submit','cancel','delete','share'):
-                    p.set(key,1 if row.get(key) and key in {'read','write','create','print','export'} else 0)
-                p.if_owner=1 if row.get('if_owner') else 0
-                p.save(ignore_permissions=True)
-        for dt in sorted({row['doctype'] for row in rows}):validate_permissions_for_doctype(dt)
-        frappe.clear_cache()
+            rules=[p for p in frappe.get_meta(row['doctype']).permissions if p.role==role.name
+                   and int(p.permlevel or 0)==row.get('permlevel',0) and bool(p.if_owner)==bool(row.get('if_owner'))]
+            if len(rules)!=1 or any(bool(rules[0].get(k))!=bool(row.get(k)) for k in
+                                     ('read','write','create','print','export','submit','cancel','delete','share')):
+                frappe.throw('申请矩阵与现行岗位权限不一致。请在角色权限管理中核对后再发布版本。')
         permissions=frappe.get_all('Custom DocPerm',filters={'role':role.name},fields=['parent','permlevel','if_owner','read','write','create','print','export','submit','cancel','delete','share'],order_by='parent asc, permlevel asc, if_owner asc',limit_page_length=501)
-        return dict(doctype='Role',name=role.name,role_code=role_code,permissions_digest=digest(permissions),permissions_schema=2,scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='已发布原生文档与字段层级矩阵，未自动分配人员。不修改全局字段层级；同层字段统一受控，自由文本范围及任意同层脱敏不生效。原有患者与输出守卫继续核验。')
+        return dict(doctype='Role',name=role.name,role_code=role_code,permissions_digest=digest(permissions),permissions_schema=2,scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='已核对并登记现行岗位的文档与字段权限版本。不修改全局字段层级；同层字段统一受控，自由文本范围及任意同层脱敏不生效。原有患者与输出守卫继续核验。')
     if kind in {'temporary_access','cover_access'}:
         from rehab.admin_grants import activate as activate_grant
         return activate_grant(record,data,staff_user(data['staff']))
@@ -270,7 +266,10 @@ def assign_role(record,user,actor,*,grant=None):
     activation=json.loads(record.result_json or '{}').get('activation') or {};role=activation.get('name')
     from rehab.admin_policy import validate_role_boundaries
     validate_role_boundaries(json.loads(record.data_json or '{}'))
-    if not role or not role.startswith('Rehab Custom - '):frappe.throw('此版本没有对应已发布的康复角色。')
+    from rehab.role_catalog import JOBS
+    if not role or (role not in JOBS and not role.startswith('Rehab Custom - ')):frappe.throw('此版本没有对应已发布的康复角色。')
+    if role in JOBS and actor['user']!='Administrator' and role not in frappe.get_roles(actor['user']):
+        frappe.throw('分配现行岗位须持有该岗位及人员授权权限。',frappe.PermissionError)
     published=frappe.get_doc('Role',role,for_update=True);published.check_permission('read')
     if published.disabled:frappe.throw('原生角色已停用，不能继续分配；请重新核验有效发布版本。')
     fields=['parent','if_owner','read','write','create','print','export','submit','cancel','delete','share'];order='parent asc, if_owner asc'
@@ -298,6 +297,8 @@ def assign_role(record,user,actor,*,grant=None):
 def revoke_role(record,actor):
     if not actor['admin']:frappe.throw('仅权限管理岗位可停用本应用发布的角色。',frappe.PermissionError)
     activation=json.loads(record.result_json or '{}').get('activation') or {};name=activation.get('name')
+    from rehab.role_catalog import JOBS
+    if name in JOBS:return  # A retired publication cannot disable a shared hospital position.
     if not name or not name.startswith('Rehab Custom - '):frappe.throw('此记录没有可停用的已发布角色。')
     role=frappe.get_doc('Role',name);role.check_permission('write')
     role.disabled=1;role.save()

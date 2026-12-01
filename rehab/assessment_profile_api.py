@@ -1,4 +1,5 @@
 """Versioned, independently reviewed scoring for the native shared scale library."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -26,7 +27,7 @@ def library_reviewer(user=None):
 
 
 def writer():
-    return bool(library_staff() and (library_manager() or {'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles())))
+    return bool(library_staff() and (library_manager() or {'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(business_functions())))
 
 
 def save(doc):
@@ -41,7 +42,7 @@ def event(doc,action,reason):
 def read(name,lock=False):
     own_access();name=checked(text,name,'评分规则编号');doc=frappe.get_doc(PROFILE,name,for_update=lock)
     if doc.status=='Draft' or not doc.template:deny()
-    if doc.status in ('Pending Review','Rejected') and not (library_manager() or frappe.session.user in (doc.created_by,doc.reviewer) or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if doc.status in ('Pending Review','Rejected') and not (library_manager() or frappe.session.user in (doc.created_by,doc.reviewer) or 'Rehab Auditor' in business_functions()):deny()
     source(doc.template)
     if digest(checked(normalize,doc.content_json))!=doc.content_digest:frappe.throw('评分定义摘要不一致。')
     return doc
@@ -51,12 +52,12 @@ def result(doc):
     return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=not doc.get('source_stamp') and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and library_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (library_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options():
     own_access();return dict(can_create=writer())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def templates(search='',page_number=1):
     own_access();p=checked(page,page_number);search=checked(text,search or '','量表检索词',100,True)
     rows=frappe.get_list('Patient Assessment Template',fields=['name'],filters={'name':['like','%'+search+'%']} if search else {},order_by='name',limit_start=(p-1)*20,limit_page_length=21)
@@ -64,7 +65,7 @@ def templates(search='',page_number=1):
     return dict(templates=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def template_version(name):
     own_access();name=checked(text,name,'原生量表');doc=source(name);base=base_snapshot(doc.as_dict())
     reviewers=[]
@@ -78,29 +79,29 @@ def template_version(name):
     return dict(base_snapshot=base,base_digest=digest(base),reviewers=reviewers,has_scoring_profile=bool(doc.get(NATIVE_FIELD)))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_profiles(template=None,page_number=1):
     own_access();p=checked(page,page_number);params=[];where="status<>'Draft' and template in ("+_query_for('Patient Assessment Template',frappe.session.user)+')'
     if template:
         template=checked(text,template,'原生量表');source(template);where+=' and template=%s';params.append(template)
-    if not (library_manager() or 'Rehab Auditor' in frappe.get_roles()):where+=" and (status not in ('Pending Review','Rejected') or created_by=%s or reviewer=%s)";params.extend([frappe.session.user]*2)
+    if not (library_manager() or 'Rehab Auditor' in business_functions()):where+=" and (status not in ('Pending Review','Rejected') or created_by=%s or reviewer=%s)";params.extend([frappe.session.user]*2)
     rows=frappe.db.sql('select '+','.join('`'+k+'`' for k in PUBLIC)+f' from `tab{PROFILE}` where '+where+' order by creation desc,name desc limit 21 offset '+str((p-1)*20),params,as_dict=True)
     for row in rows[:20]:source(row.template)
     return dict(profiles=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_profile(name):return result(read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def history(name,page_number=1):
     doc=read(name);p=checked(page,page_number)
     rows=frappe.get_all(EVENT,filters={'profile':doc.name},fields=['actor','event_time','action','reason'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     return dict(events=rows[:20],page=p,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_profile(template,expected_base_digest,title,source_reference,items,reviewer,request_id):
     own_access()
@@ -124,7 +125,7 @@ def create_profile(template,expected_base_digest,title,source_reference,items,re
     event(doc,'Submitted','制定逐项评分并提交独立审核；尚未应用到新派工。');return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rights_confirmed):
     actor_lock();doc=read(name);native=source(doc.template,lock=True);doc=read(name,True);version(doc,expected_modified)
@@ -155,7 +156,7 @@ def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rig
     event(doc,'Published' if decision=='approve' else 'Rejected',reason);return result(doc)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def withdraw_profile(name,expected_modified,reason):
     if not writer():deny()

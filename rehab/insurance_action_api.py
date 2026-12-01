@@ -1,4 +1,5 @@
 """Native proposal preflight and actor-bound clinical risk acknowledgement."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -199,7 +200,7 @@ def read(name,recompute=True):
     return d,v,current
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_status(doctype,name=None,action=None,values=None):
     access()
     if not isinstance(doctype,str) or doctype not in STAGES:frappe.throw('不支持此业务来源。')
@@ -223,7 +224,7 @@ def get_status(doctype,name=None,action=None,values=None):
     return dict(active=bool(cfg and cfg.mode=='Required'),clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_run_status(name):
     access()
     from rehab import optimization_api as api
@@ -235,7 +236,7 @@ def get_run_status(name):
     return dict(active=active,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def preview_run(name,expected_modified,request_id,risk_acknowledged=0,accept_feasible=0,confirmed=False):
     access();checked(consent,confirmed);actor_lock();key=request_key('insurance-plan-preview',request_id);signature=digest([name,expected_modified,risk_acknowledged,accept_feasible])
@@ -258,7 +259,7 @@ def _preview_batch(documents,key,signature):
     return dict(active=bool(groups),groups=groups,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def preview_transfer(name,expected_modified,assigned_to,request_id,mode='single',reason='',therapy_team=None,confirmed=False,expected_assignment_token=None):
     access();checked(consent,confirmed);actor_lock();key=request_key('insurance-transfer-preview',request_id)
@@ -279,7 +280,7 @@ def project(d,v,current):
     return dict(document={k:d.get(k) for k in ('name','company','patient','actor','event_time','source_type','source_name','stage','status')},result=result,findings=findings[:20],finding_count=len(findings),risks=risks[:20],risk_count=len(risks),source_current=current,acknowledgement=ack,uses=uses[:20],uses_has_more=len(uses)>20,can_acknowledge=current and d.status=='Risk' and not ack,batch=batch,clinical_execution_authorized=False,billing_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def preview(doctype,name,action,request_id,values=None,confirmed=False):
     access();checked(consent,confirmed);actor_lock();key=request_key('insurance-action-preview',request_id);signature=digest([doctype,name,action,values])
@@ -293,11 +294,11 @@ def preview(doctype,name,action,request_id,values=None,confirmed=False):
     d=persist(result,key,signature);return dict(**project(d,result['value'],True),reused=False,active=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(name):return project(*read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_findings(name,page_number=1,kind='all'):
     if kind not in ('all','risks'):frappe.throw('请选择全部条件或风险条件。')
     d,v,_=read(name,recompute=False);p=checked(page,page_number);rows=clinical_result(v)['findings'];start=(p-1)*20
@@ -305,7 +306,7 @@ def get_findings(name,page_number=1,kind='all'):
     return dict(rows=rows[start:start+20],page=p,total=len(rows),has_more=len(rows)>start+20,source_current=None,current_recheck_performed=False,clinical_execution_authorized=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def acknowledge(name,reason,request_id,confirmed=False):
     access();checked(consent,confirmed);actor_lock();d,v,current=read(name)

@@ -130,3 +130,34 @@ def expire_current_session():
             frappe.get_doc(dict(doctype=EVENT,record=doc.name,module_code='02',kind=doc.kind,action='Expired',actor=user,request_id='expiry:'+str(now),before_json=canonical({'status':'Active'}),after_json=canonical({'status':'Revoked','expired_at':str(now)}),note='按原申请有效期自动收回，其他合法授权保留。')).insert(ignore_permissions=True)
     # Expiry must survive a denied read-only request or an unrelated later failure.
     if changed:frappe.db.commit()
+
+
+def approved_output(doc, action, company):
+    """Evaluate an approved output during a business RPC for one already readable source."""
+    from rehab.function_access import in_business_action
+    if not in_business_action() or action not in ('print','export'):
+        return False
+    source_company=doc.get('company')
+    if source_company and company and source_company!=company:
+        return False
+    company=source_company or company
+    user=frappe.session.user
+    if not company or user=='Guest' or not doc.has_permission('read'):
+        return False
+    if not frappe.has_permission('Company','read',doc=company):
+        return False
+    now=now_datetime()
+    approvals=frappe.get_all(RECORD, filters=dict(kind='export_permission',status='Active',
+        assigned_to=user,company=company,valid_from=['<=',now],valid_to=['>',now]),
+        fields=['result_json'],limit_page_length=0)
+    for row in approvals:
+        grant=json.loads(row.result_json or '{}').get('activation') or {}
+        if (grant.get('scope')=='rehab_business' and grant.get('user')==user and
+            grant.get('doctype')==doc.doctype and grant.get('company')==company and
+            action in grant.get('actions',[])):
+            grantor=grant.get('granted_by')
+            if (grantor and frappe.db.get_value('User',grantor,'enabled') and
+                frappe.has_permission('Company','read',doc=company,user=grantor) and
+                doc.has_permission(action,user=grantor)):
+                return True
+    return False

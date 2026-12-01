@@ -1,4 +1,5 @@
 """Scope-limited onsite arrival only; no lookup by patient identity or clinical actions."""
+from rehab.function_access import business_whitelist
 import json,secrets
 import frappe
 from frappe.utils import now_datetime,today,getdate,get_datetime
@@ -46,7 +47,7 @@ def station_for_user(for_update=False):
  if not name:deny('本账号尚无有效终端登记，请联系医院管理人员。')
  return active_station(lock(STATION,name) if for_update else frappe.get_doc(STATION,name))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def register_station(content,request_id,confirmed=False):
  actor_lock();checked(consent,confirmed)
@@ -68,7 +69,7 @@ def station_dto(d):
  if not _visible_link('User',d.kiosk_user):deny()
  return {k:d.get(k) for k in ('name',*sorted(STATION_FIELDS),'modified')}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_stations(company,page_number=1,status='',search=''):
  from rehab.patient_portal_rules import page
  company=checked(text,company,'机构');manager(company);page_number=checked(page,page_number)
@@ -81,7 +82,7 @@ def get_stations(company,page_number=1,status='',search=''):
  rows=frappe.get_all(STATION,filters=filters,or_filters=[[STATION,f,'like',literal] for f in ('title','location','kiosk_user')] if search else None,fields=['name'],order_by='creation desc,name desc',limit_start=(page_number-1)*20,limit_page_length=21)
  return dict(stations=[station_dto(frappe.get_doc(STATION,r.name)) for r in rows[:20]],page=page_number,has_more=len(rows)>20,role=ROLE)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def revoke_station(name,expected_modified,reason):
  actor_lock();d=lock(STATION,checked(text,name,'终端编号'));manager(d.company);version(d,expected_modified)
@@ -89,7 +90,7 @@ def revoke_station(name,expected_modified,reason):
  d.update(dict(status='Revoked',active_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=checked(text,reason,'实际停用依据',1000)));save(d,'revoke');event(d,'Revoked')
  return dict(station=station_dto(d))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_status():
  d=station_for_user();return dict(title=d.title,company=d.company,location=d.location,server_now=str(now_datetime()),administrative_only=True)
 
@@ -111,13 +112,13 @@ def live_pass(value,s,for_update=False):
 
 def preview_key(p,s):return digest(['rehab-kiosk-preview-v1',p.name,p.token_hash,p.source_digest,station_snapshot(s),p.policy_digest])
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=60,seconds=60,user_based=True,ip_based=False)
 def preview(value):
  s=station_for_user();p,_,_=live_pass(value,s)
  return dict(ready=True,preview_digest=preview_key(p,s),valid_for_seconds=max(0,int((get_datetime(p.expires_at)-now_datetime()).total_seconds())),administrative_only=True)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @rate_limit(limit=60,seconds=60,user_based=True,ip_based=False)
 @atomic
 def confirm(value,preview_digest,request_id,confirmed=False):

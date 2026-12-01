@@ -1,14 +1,15 @@
 """Resolve and retain the responsible mentor without substituting for the performer."""
+from rehab.function_access import requires_supervision
 
 import frappe
 from frappe.utils import getdate
 
 from rehab.assessment_api import _visible_link
-from rehab.staff_project_scope import INTERN, can_use_account, local_rule, mentor_has_project, profile
+from rehab.staff_project_scope import can_use_account, local_rule, mentor_has_project, profile
 
 
 def is_intern(user, scope=None):
-    return INTERN in frappe.get_roles(user) or bool(scope and scope.mentor)
+    return requires_supervision(user) or bool(scope and scope.mentor)
 
 
 def active_member(team, user, start, end):

@@ -1,4 +1,5 @@
 """Audited episode abstractions and patient-deduplicated native cohort analysis."""
+from rehab.function_access import business_whitelist
 from datetime import date,timedelta
 import json,uuid
 import frappe
@@ -55,7 +56,7 @@ def public(doc):
         can_withdraw=doc.status=='Verified' and writer() and (frappe.session.user in (doc.created_by,doc.reviewed_by) or is_manager()),
         can_copy=writer() and doc.status in ('Verified','Superseded','Withdrawn'))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(inpatient_record=None):
     access();value=dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),variables=VARIABLES,classifications=CLASSIFICATIONS,facts=FACTS,times=TIMES,assessments=ASSESSMENTS,purposes=PURPOSES,timezone=get_system_timezone(),can_create=writer(),reviewers=[])
     if inpatient_record:
@@ -65,17 +66,17 @@ def get_options(inpatient_record=None):
                 if reviewer(row.name) and _visible_link('Inpatient Record',inpatient_record,row.name) and scope(source['company'],source['department'],row.name):value['reviewers'].append(row)
     return value
 
-@frappe.whitelist()
+@business_whitelist()
 def get_case(name):return public(read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_clinical_events(inpatient_record):
     access()
     from rehab.quality_event_sources import candidates
     return candidates(checked(text,inpatient_record,'住院记录编号',140))
 
-@frappe.whitelist()
+@business_whitelist()
 def get_cases(company=None,inpatient_record=None,page=1):
     access();page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
@@ -83,7 +84,7 @@ def get_cases(company=None,inpatient_record=None,page=1):
     rows=frappe.get_list(CASE,filters=fs,fields=FIELDS,order_by='creation desc',limit_start=(page-1)*20,limit_page_length=21)
     return dict(cases=rows[:20],page=page,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_case(inpatient_record,content,request_id,correction_of=None):
     access();source=episode(inpatient_record)
@@ -103,14 +104,14 @@ def create_case(inpatient_record,content,request_id,correction_of=None):
         status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,correction_of=correction_of,request_key=key,request_digest=payload))
     assign(doc,c);save(doc);event(doc,'Created','建立病例抽取草稿；不执行治疗、签章或收费。');return get_case(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update_case(name,expected_modified,content):
     actor_lock();doc=read(name,True);version(doc,expected_modified)
     if doc.status!='Draft' or not writer() or not (doc.created_by==frappe.session.user or is_manager()):frappe.throw('仅作者或管理者可修改病例草稿。',frappe.PermissionError)
     assign(doc,content);doc.last_edited_by=frappe.session.user;save(doc);event(doc,'Edited','刷新草稿及当前实际来源。');return get_case(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_case(name,expected_modified,action,reason,assigned_reviewer=None,confirmed=False):
     actor_lock();doc=read(name,True);version(doc,expected_modified);reason=checked(text,reason,'临床核对说明',2000);caps=public(doc)
@@ -140,11 +141,11 @@ def change_case(name,expected_modified,action,reason,assigned_reviewer=None,conf
     else:frappe.throw('当前状态或权限不允许此病例操作。',frappe.PermissionError)
     doc.review_note=reason;save(doc);event(doc,action,reason);return get_case(doc.name)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name):
     read(name);return frappe.get_list(EVENT,filters={'quality_case':name},fields=['actor','action','reason','event_time','content_digest','source_digest'],order_by='creation desc',limit_page_length=100)
 
-@frappe.whitelist()
+@business_whitelist()
 def preview_cohort(company,start,end,mode,department=None):
     access()
     if not allowed() or not scope(company,department):frappe.throw('缺少当前机构、科室或住院原始字段权限。',frappe.PermissionError)

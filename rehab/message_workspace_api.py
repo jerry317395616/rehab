@@ -1,4 +1,5 @@
 """Native message inbox over original notices, read markers and channel receipts."""
+from rehab.function_access import business_whitelist
 import frappe
 
 from rehab import workbench_v15_api as W,workbench_v15_store as S,workbench_v15_messages as M
@@ -14,12 +15,12 @@ def scope(company='',department='',ops=False):
     if ops and (not S.authorized(S.OPS) or not company or not department):S.deny('请使用消息运维岗位并选择有权访问的机构和科室。')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def options():
     return W.options('03')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def detail(name,kind='message',sender=0):
     S.require('03')
     if kind=='channel':return M.external(name)
@@ -27,7 +28,7 @@ def detail(name,kind='message',sender=0):
     return M.message(name,str(sender)=='1')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def queue(view='inbox',company='',department='',values=None,page=1):
     if view not in VIEWS:frappe.throw('请选择有效的消息清单。')
     scope(company,department,view=='failures')
@@ -69,7 +70,7 @@ def current(action,result):
     S.deny()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @W.atomic
 def command(action,request_id,data):
     if action not in ('read','retry'):S.deny()
@@ -77,7 +78,7 @@ def command(action,request_id,data):
     return dict(accepted=True,request_id=request_id,result=current(action,result))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(action,request_id):
     if action not in ('read','retry'):S.deny()
     result=W.receipt(action,request_id)

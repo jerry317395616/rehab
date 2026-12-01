@@ -1,4 +1,5 @@
 """Nursing responsibilities, observations and actual recipient handover evidence."""
+from rehab.function_access import business_whitelist
 import json
 from datetime import timedelta
 from html import escape
@@ -461,7 +462,7 @@ def print_rights(doc):
     return True
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def resolve_print(code):
     if not isinstance(code,str) or not code.startswith('RHB-NURSE:'):
         frappe.throw('请扫描有效护理条码。')

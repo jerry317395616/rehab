@@ -4,6 +4,7 @@ These are not hospital CA signatures or insurer approvals. Every use verifies
 the original native source, explicit site registry and actor's Ed25519 key;
 neither a status field nor a company prefix alone authorizes a treatment.
 """
+from rehab.function_access import business_functions
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -67,7 +68,7 @@ class DemoSignatureProvider:
     def request_order(self,order):
         if order.status=='Authorized':self.verify_order(order);return dict(name=order.name,status=order.status,scope=self.scope,reused=True,message='【演示】沿用原本地软件验证记录。')
         if order.status!='Awaiting Signature':frappe.throw('医嘱须先完成指定医生确认。')
-        if order.clinical_reviewer!=frappe.session.user or 'Rehab Clinical Reviewer' not in frappe.get_roles():frappe.throw('须由本医嘱指定的演示临床审核人本人签署。',frappe.PermissionError)
+        if order.clinical_reviewer!=frappe.session.user or 'Rehab Clinical Reviewer' not in business_functions():frappe.throw('须由本医嘱指定的演示临床审核人本人签署。',frappe.PermissionError)
         proof=issue('Rehab Order',order.name);value=json.loads(proof.payload_json)
         order.update(dict(status='Authorized',signature_provider=self.name,signature_reference=proof.name,signature_verified=1,signed_by=frappe.session.user,signed_at=value['signed_at']))
         from rehab.workflow import _save_transition

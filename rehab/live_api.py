@@ -1,4 +1,5 @@
 """Reviewed live publication, scoped operators and retained viewer grants."""
+from rehab.function_access import business_whitelist
 from datetime import timedelta, date
 import frappe
 from frappe.utils import now_datetime, get_datetime, today, get_system_timezone
@@ -68,14 +69,14 @@ def dto(course, project):
         change_token=change_token(course),contract_service_accepted=False)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     if not staff():
         deny()
     return dict(timezone=get_system_timezone(), server_time=str(now_datetime()), self=frappe.session.user)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_context(project_name):
     project=read_project(project_name)
     access_fields(COURSE)
@@ -93,7 +94,7 @@ def get_context(project_name):
         can_create=project.status=='Active' and (can_manage(project) or team_role(project)=='Editor'))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_courses(project_name, page_number=1):
     project = read_project(project_name)
     access_fields(COURSE)
@@ -113,12 +114,12 @@ def get_courses(project_name, page_number=1):
         can_create=can_manage(project) or team_role(project)=='Editor')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_course(name):
     return dto(*read(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create_course(value, request_id):
     actor_lock()
@@ -146,7 +147,7 @@ def create_course(value, request_id):
     return dto(doc, project)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def edit_course(name, expected_modified, value):
     actor_lock()
@@ -166,7 +167,7 @@ def edit_course(name, expected_modified, value):
     return dto(course, project)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def change_course(name, expected_modified, action, reason, assigned_reviewer=None, expected_state_token=None):
     actor_lock()
@@ -240,7 +241,7 @@ def change_course(name, expected_modified, action, reason, assigned_reviewer=Non
     return dto(course, project)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def add_viewer(name, user, valid_until, reason, request_id):
     actor_lock()
@@ -274,7 +275,7 @@ def add_viewer(name, user, valid_until, reason, request_id):
     return dict(name=grant.name, status=grant.status)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def revoke_viewer(name, grant_name, reason):
     actor_lock()
@@ -292,7 +293,7 @@ def revoke_viewer(name, grant_name, reason):
     return dict(name=grant.name, status=grant.status)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name, page_number=1, kind='Events'):
     course, project = read(name)
     number = checked(page, page_number)

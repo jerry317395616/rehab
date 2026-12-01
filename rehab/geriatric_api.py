@@ -1,4 +1,5 @@
 """Encounter-scoped, permission-checked geriatric assessment records."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import getdate, now_datetime, nowdate
@@ -20,8 +21,8 @@ def access():
     A._require_access()
     if not enabled(frappe.session.user): frappe.throw('当前账号不可使用老年综合评估。',frappe.PermissionError)
 
-def can_edit(): return frappe.session.user=='Administrator' or bool(WRITE.intersection(frappe.get_roles()))
-def can_finalize(): return frappe.session.user=='Administrator' or 'Rehab Physician' in frappe.get_roles()
+def can_edit(): return frappe.session.user=='Administrator' or bool(WRITE.intersection(business_functions()))
+def can_finalize(): return frappe.session.user=='Administrator' or 'Rehab Physician' in business_functions()
 
 def source(patient, encounter, company=None):
     access(); doc=visit(patient,encounter,expected_company=company)
@@ -76,7 +77,7 @@ def result(doc,value,refs):
         created_by=doc.created_by,modified=str(doc.modified),finalized_by=doc.finalized_by,finalized_at=str(doc.finalized_at or ''),content=value,references=refs,
         can_edit=bool(doc.status=='Draft' and can_edit()),can_finalize=bool(doc.status=='Draft' and can_finalize()))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_context(patient,encounter):
     doc,person=source(patient,encounter)
     rows=frappe.get_all(RECORD,filters={'patient':patient,'encounter_key':encounter,'company':doc.company},fields=['name'],order_by='modified desc,name desc',limit_page_length=MAX+1)
@@ -92,11 +93,11 @@ def get_context(patient,encounter):
     return dict(patient=patient,patient_name=person.patient_name,company=doc.company,department=doc.medical_department,encounter=encounter,
                 records=records,can_create=can_edit(),can_finalize=can_finalize(),domains=[dict(key=k,title=t) for k,t in DOMAINS])
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_record(name):
     doc,value,refs=read(name);return result(doc,value,refs)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def create(patient,encounter,request_id):
     if not can_edit():frappe.throw('当前岗位不能创建评估。',frappe.PermissionError)
@@ -119,7 +120,7 @@ def create(patient,encounter,request_id):
         content_digest=digest(value),request_key=key,request_digest=fingerprint))
     save(record,'create');log(record,'create',value);return result(record,value,{})
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def update(name,expected_modified,value,finalize=False):
     doc,old,oldrefs=read(name,True);version(doc,expected_modified)
@@ -137,7 +138,7 @@ def update(name,expected_modified,value,finalize=False):
     if final:doc.status='Final';doc.finalized_by=frappe.session.user;doc.finalized_at=now_datetime()
     action='finalize' if final else 'save';save(doc,action);log(doc,action,value);return result(doc,value,refs)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(name):
     doc,_,_=read(name)
     rows=frappe.get_all(EVENT,filters={'assessment':doc.name},fields=['name','actor','event_time','action','snapshot_json','snapshot_digest'],order_by='creation asc,name asc',limit_page_length=MAX+1)

@@ -1,4 +1,5 @@
 """Private immutable design versions, local previews and atomic file exports."""
+from rehab.function_access import business_whitelist
 import base64,hashlib,json
 from functools import wraps
 import frappe
@@ -37,7 +38,7 @@ def dto(d,value,w,p,unchanged,outputs=None):
     if outputs is None:outputs=[dict(page=o['page'],format=o['format'],**asset_dto(asset(o['asset'])[0])) for o in validate_record(d)[2]]
     return dict(design={k:d.get(k) for k in ('name','company','project','work','title','version','base_design','created_by','status','exported_by','exported_at','modified')},content=value,source_current=unchanged,can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',can_export=d.status=='Saved' and unchanged and can_write(w,p) and w.status=='Open' and p.status=='Active',outputs=outputs,service_accepted=False)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_editor(work_name):
     with fresh_authority():
         w,p=scope(work_name)
@@ -46,10 +47,10 @@ def get_editor(work_name):
         assets=get_assets(w.name)
         return dict(work=dict(name=w.name,title=w.title,project=p.name,company=p.company,status=w.status),can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',assets=[a for a in assets['rows'] if a['media_kind']=='Image'],max_file_bytes=maximum(),presets=PRESETS,render_available=renderer_available(),max_pages=4,max_layers=60)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_design(name):return dto(*read(name))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_designs(work_name,page_number=1):
     n=checked(page,page_number)
     with fresh_authority():w,p=scope(work_name)
@@ -58,7 +59,7 @@ def get_designs(work_name,page_number=1):
         d,*_=read(name);values.append({k:d.get(k) for k in ('name','title','version','created_by','status','modified')})
     return dict(rows=values,page=n,has_more=len(rows)>20)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled
 def create_design(work_name,content,request_id,base_design=None):
@@ -82,7 +83,7 @@ def inputs_for(frozen):
     from rehab.discipline_rules import ASSET
     return {name:dict(data=bytes_checked(frappe.get_doc(ASSET,name)),sha256=row['sha256']) for name,row in frozen['assets'].items()}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(work_name,content,page_id):
     value=checked(normalize,content,False)
     with fresh_authority():w,p=scope(work_name);frozen=snapshot(w,p,value,True);inputs=inputs_for(frozen)
@@ -101,7 +102,7 @@ def preview(work_name,content,page_id):
     if digest(actual)!=digest(frozen):frappe.throw('预览期间任务或图片已经变化，请重新核对。')
     return dict(image='data:image/png;base64,'+encoded,page=selected['id'],content_digest=digest(value))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled
 def export_design(name):
@@ -154,7 +155,7 @@ def export_design(name):
         raise
     finally:GENERATED.reset(token)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_events(name,page_number=1):
     d,*_=read(name);n=checked(page,page_number)
     if not __import__('rehab.insurance_sources',fromlist=['own_fields']).own_fields(EVENT,{'design','work','company','actor','event_time','action'}):frappe.throw('当前账号没有设计事件字段权限。',frappe.PermissionError)

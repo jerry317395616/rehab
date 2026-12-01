@@ -1,4 +1,5 @@
 """Independently labelled comparison of frozen, real screening samples."""
+from rehab.function_access import business_whitelist
 from contextlib import contextmanager
 import csv
 import io
@@ -79,21 +80,21 @@ def visible_result(doc):
         summary=json.loads(doc.result_json) if doc.status=='Reviewed' else None,
         note='人工选择的在院样本，仅反映本批样本与独立参考判断的对照；不代表全院效果、真实诊断或临床授权。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_reviewers(company):
     if not can_screen() or not _visible_link('Company',company):deny()
     rows=frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5001)
     if len(rows)>5000:frappe.throw('人员数量超过完整核对范围，请联系管理员。')
     return {'reviewers':[row for row in rows if row.name!=frappe.session.user and reviewer(row.name) and _visible_link('Company',company,row.name)]}
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_validation(name):
     if not staff():deny()
     name=checked(text,name,'验证编号')
     if not frappe.db.exists(DOCTYPE,name):deny()
     return visible_result(frappe.get_doc(DOCTYPE,name))
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_validations(company,page=1):
     if not staff() or not _visible_link('Company',company):deny()
     try:page=int(page)
@@ -143,7 +144,7 @@ def aggregate_csv(result,at):
     return '\ufeff'+output.getvalue()
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def aggregate_validations(names):
     if not staff():deny()
     names=checked(batch_names,names);user=frappe.session.user
@@ -159,7 +160,7 @@ def aggregate_validations(names):
         note='仅统计所选且当前有权访问的已审核样本；不证明随机抽样、全院代表性、真实诊断或临床效果。来源变更标志不改写历史判断。')
     return current
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def create_validation(company,rule,selected,assigned_reviewer,sample_method,request_id):
@@ -186,7 +187,7 @@ def create_validation(company,rule,selected,assigned_reviewer,sample_method,requ
     if stale:frappe.throw('抽样期间临床来源已变化，请重新选择。')
     save(doc,'create');return visible_result(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def review_validation(name,expected_modified,reference_labels,confirmed=False):
@@ -203,7 +204,7 @@ def review_validation(name,expected_modified,reference_labels,confirmed=False):
     doc.update(dict(status='Reviewed',labels_json=canonical(prepared),result_json=canonical(result),reviewed_at=now_datetime()))
     save(doc,'review');return visible_result(doc)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
 def withdraw_validation(name,expected_modified,reason):

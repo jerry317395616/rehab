@@ -1,4 +1,5 @@
 """Actual-date ledger, independently reviewed amendments and authorized output."""
+from rehab.function_access import business_whitelist
 import base64,csv,html,io,json
 from collections import Counter
 from urllib.parse import quote
@@ -346,7 +347,7 @@ def prepare_output(doc,body,format='pdf'):
     return dict(name=doc.name,status=doc.status,download_url='/api/method/rehab.treatment_v9_records.download?name='+quote(doc.name),
                 message='已生成本次范围的受控文件；实际下载时将再次核验原始来源授权。'),S.refs_for(doc),{}
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download(name,display='attachment'):
     S.access();doc=S.read(name,kind='Output');value=json.loads(doc.content_json)
     if value.get('mode')=='export':export_rights(value['rows'])

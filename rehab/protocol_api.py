@@ -1,4 +1,5 @@
 """Assessment-driven recommendations and atomic selected assessment/treatment orders."""
+from rehab.function_access import business_whitelist, business_functions
 from datetime import date
 import json
 import re
@@ -44,13 +45,13 @@ def access():
 
 
 def can_write(doc=None):
-    return bool(staff() and (is_manager() or set(frappe.get_roles()).intersection({
+    return bool(staff() and (is_manager() or set(business_functions()).intersection({
         'Rehab Physician', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Clinical Reviewer'})) and
         (doc is None or doc.created_by == frappe.session.user or is_manager()))
 
 
 def can_apply():
-    return bool(staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles()))
+    return bool(staff() and (is_manager() or 'Rehab Physician' in business_functions()))
 
 
 def read(dt, name, lock=False):
@@ -157,7 +158,7 @@ def result(doc):
                 review_overdue=str(doc.review_due_on) < today())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options(company=None):
     from rehab.project_availability import active_filters
     access()
@@ -182,7 +183,7 @@ def get_options(company=None):
                 reviewers=reviewers, can_create=can_write(), can_apply=can_apply())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_catalog(kind=None, company=None, category=None, impairment=None, status=None, search='', page=1,include_deleted=True):
     access(); page = checked(int, page)
     if not 1 <= page <= 10000:
@@ -202,12 +203,12 @@ def get_catalog(kind=None, company=None, category=None, impairment=None, status=
     return dict(protocols=rows[:20],total=count,page=page,has_more=len(rows)>20,can_create=can_write())
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_protocol(name):
     return result(read(PROTOCOL, name))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_history(name, page=1):
     doc = read(PROTOCOL, name); page = checked(int, page)
     if not 1 <= page <= 10000:
@@ -219,7 +220,7 @@ def get_history(name, page=1):
     return dict(events=[dict(row,actor_name=staff_name(row.actor)) for row in rows[:50]],total=total,page=page,has_more=len(rows)>50)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_protocol(company, content, request_id, copy_from=None):
     access()
@@ -246,7 +247,7 @@ def create_protocol(company, content, request_id, copy_from=None):
     return {**get_protocol(doc.name), 'reused': False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def update_protocol(name, expected_modified, content):
     doc = read(PROTOCOL, name, True); version(doc, expected_modified)
@@ -271,7 +272,7 @@ def prevent_default_overlap(doc, value):
             frappe.throw('同一量表版本、类型及功能障碍的默认推荐总分区间不能重叠。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def change_protocol(name, expected_modified, action, reason, assigned_reviewer=None, clinical_confirmed=None, rights_confirmed=None):
     doc = read(PROTOCOL, name); family_lock(doc); doc = read(PROTOCOL, name, True); version(doc, expected_modified)
@@ -335,7 +336,7 @@ def source_result(name, patient=None, company=None, lock=False):
     return {key: (str(value[key]) if key == 'submitted_at' else value[key]) for key in required if key not in ('responses',)}
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def recommendation_sources(company='',search='',page=1):
     """Only native, currently usable completed assessments enter the picker."""
     access();require_fields('Rehab Assessment Task',SOURCE_FIELDS)
@@ -374,7 +375,7 @@ def recommendation_sources(company='',search='',page=1):
     return dict(rows=rows[start:start+20],total=len(rows),page=page,has_more=len(rows)>start+20,unavailable=unavailable)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_recommendations(source_assessment, category, impairment):
     from rehab.project_availability import unavailable
     access(); source = source_result(source_assessment)
@@ -459,7 +460,7 @@ def prepare_use(doc, payload, lock=False):
                 if not user and role == 'Rehab Therapist':
                     continue
                 state = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
-                if not state or not state.enabled or state.user_type != 'System User' or user != 'Administrator' and role not in frappe.get_roles(user):
+                if not state or not state.enabled or state.user_type != 'System User' or user != 'Administrator' and role not in business_functions(user):
                     frappe.throw('临床签收医生或治疗师账号无效。')
                 _check_links(patient, doc.company, user)
             start = iso(over['start_date'], '治疗开始日期'); end = iso(over['end_date'], '治疗结束日期') if over['end_date'] else None
@@ -483,13 +484,13 @@ def prepare_use(doc, payload, lock=False):
                 source=source, reason=reason, items=prepared, protocol_content=value)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview_use(name, expected_modified, payload):
     doc = read(PROTOCOL, name); version(doc, expected_modified)
     return dict(preview=prepare_use(doc, payload), writes_performed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def apply_protocol(name, expected_modified, payload, request_id):
     access()
@@ -541,7 +542,7 @@ def apply_protocol(name, expected_modified, payload, request_id):
     return {**outcome, 'reused': False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_use(name):
     doc = read(USE, name)
     if doc.status != 'Applied':
@@ -558,7 +559,7 @@ def get_use(name):
                          actor=doc.actor, status=doc.status, creation=doc.creation), result=values, snapshot=json.loads(doc.input_json))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_use_options(name, patient=None, source_assessment=None):
     doc = read(PROTOCOL, name)
     if not active(doc) or not can_apply():
@@ -574,7 +575,7 @@ def get_use_options(name, patient=None, source_assessment=None):
     users = []
     eligible = {'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse'}
     for row in frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name'], limit_page_length=5000):
-        roles = sorted(eligible.intersection(frappe.get_roles(row.name)))
+        roles = sorted(eligible.intersection(business_functions(row.name)))
         if (roles or row.name == 'Administrator') and _visible_link('Patient', patient, row.name) and _visible_link('Company', doc.company, row.name):
             users.append(dict(name=row.name, full_name=row.full_name, roles=roles))
     return dict(patient=patient, source=source, users=users,

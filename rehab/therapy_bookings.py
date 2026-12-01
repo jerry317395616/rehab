@@ -1,4 +1,5 @@
 """Fixed-slot recurring visits and source-authorized group enrolment."""
+from rehab.function_access import business_whitelist
 
 import json
 import re
@@ -251,12 +252,12 @@ def batch_preview(value, lock=False):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def preview_batch(data):
     return A.no_store(batch_preview(batch_data(data)))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def confirm_batch(data, preview_token, request_id):
@@ -418,7 +419,7 @@ def public_member(task):
     )
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_groups(therapy_type, date_from=None, date_to=None, current=1, page_size=20):
     access()
     A.checked("Therapy Type", therapy_type)
@@ -470,12 +471,12 @@ def get_groups(therapy_type, date_from=None, date_to=None, current=1, page_size=
     return A.no_store(dict(data=result, success=True, total=total))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_group(name):
     return A.no_store(public_group(group(name)))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_series(therapy_type, current=1, page_size=20):
     access()
     A.checked("Therapy Type", therapy_type)
@@ -507,7 +508,7 @@ def assert_enrollment(doc):
         A.fail("场次已有实际执行，不能再变更名单。")
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def create_group(data, request_id):
@@ -569,7 +570,7 @@ def create_group(data, request_id):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def add_member(name, expected_modified, data, request_id):
@@ -637,7 +638,7 @@ def add_member(name, expected_modified, data, request_id):
     )
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic
 @controlled_write
 def arrive(name, expected_modified, patient_confirmed=0):

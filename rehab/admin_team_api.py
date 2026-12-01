@@ -1,4 +1,5 @@
 """Authorized department and therapy-team directories for system administration."""
+from rehab.function_access import business_whitelist
 
 import json
 from collections import defaultdict
@@ -29,7 +30,7 @@ def access(company=None, write=False):
     personnel_access(company, write=write)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def departments():
     access()
     if not frappe.has_permission("Medical Department", "read"):
@@ -37,7 +38,7 @@ def departments():
     return frappe.get_list("Medical Department", pluck="name", order_by="name asc", page_length=0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def directory(company=None, department=None, team_lead=None):
     access(company)
     if not frappe.has_permission(TEAM, "read"):
@@ -54,14 +55,14 @@ def directory(company=None, department=None, team_lead=None):
     return rows
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     access()
     return dict(companies=frappe.get_list("Company", fields=["name as value", "name as label"], limit_page_length=0),
                 departments=departments(), can_edit=is_manager() and frappe.has_permission(TEAM, "create"))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def people(company, search=""):
     from rehab.staff_project_api import choices
     return choices(company, "staff", search)
@@ -76,7 +77,7 @@ def read_edit(name, expected):
     return team
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save_team(values, name=None, expected=None):
@@ -99,7 +100,7 @@ def save_team(values, name=None, expected=None):
     return dict(name=team.name, version=str(team.modified))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def change_member(name, expected, action, values=None, member=None):
@@ -143,7 +144,7 @@ def change_member(name, expected, action, values=None, member=None):
     return dict(name=team.name, version=str(team.modified))
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name, company=None):
     access(company)
     team = current(TEAM, name)

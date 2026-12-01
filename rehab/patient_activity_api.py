@@ -3,6 +3,7 @@
 The report is an operational view of currently readable sources, not a HIS
 census, billing record, clinical authorization, or a historical snapshot.
 """
+from rehab.function_access import business_whitelist
 from datetime import timedelta,datetime,time
 import hashlib,json
 import frappe
@@ -179,14 +180,14 @@ def _result(q):
     return dict(query=q,counts=counts,availability=state,notes=notes,as_of=as_of,timezone=get_system_timezone(),source_digest=frozen),source
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_report(company,starts_on,ends_on,department='',patient='',therapist='',therapy_type='',care_setting=''):
     q=_request(company,starts_on,ends_on,department,patient,therapist,therapy_type,care_setting)
     result,_=_result(q)
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_details(company,starts_on,ends_on,metric,source_digest,page=1,department='',patient='',therapist='',therapy_type='',care_setting=''):
     q=_request(company,starts_on,ends_on,department,patient,therapist,therapy_type,care_setting)
     if metric not in METRICS:frappe.throw('统计指标无效。')
@@ -205,7 +206,7 @@ def get_details(company,starts_on,ends_on,metric,source_digest,page=1,department
     return dict(rows=part,page=page,total_sources=len(rows),has_more=page*20<len(rows),metric=metric,
         note='明细按来源记录展示，患者数按患者编号去重。')
 
-@frappe.whitelist()
+@business_whitelist()
 def get_today_encounters(date=None,scope='visible',company='',department='',patient='',search='',page=1):
     """Same-day native outpatient encounters with an explicit visible rehab source."""
     from rehab import scheduling_api as S

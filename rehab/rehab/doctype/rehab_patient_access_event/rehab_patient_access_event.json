@@ -80,16 +80,5 @@
    "read_only": 1
   }
  ],
- "permissions": [
-  {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "read": 1,
-   "select": 1
-  }
- ]
+ "permissions": []
 }

@@ -11,9 +11,6 @@ SPECIALTY_ROLES = ('Rehab Speech Therapist', 'Rehab Nutritionist')
 def install():
     if not all(frappe.db.table_exists(doctype) for doctype in PRIVATE_TYPES):
         return
-    for role in RESEARCH_ROLES + SPECIALTY_ROLES:
-        if not frappe.db.exists('Role', role):
-            frappe.get_doc(doctype='Role', role_name=role, desk_access=1).insert(ignore_permissions=True)
     frappe.db.add_unique(OPERATION, ['actor', 'request_id'], 'specialty_actor_request')
     frappe.db.add_unique(SEGMENT, ['record', 'external_key'], 'specialty_original_segment')
     frappe.db.add_unique(SEGMENT, ['record', 'sequence'], 'specialty_segment_sequence')

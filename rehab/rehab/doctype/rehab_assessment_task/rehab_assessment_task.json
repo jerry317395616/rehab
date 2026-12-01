@@ -372,13 +372,6 @@
  ],
  "permissions": [
   {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1
-  },
-  {
    "role": "Rehab Physician",
    "read": 1,
    "select": 1,
@@ -395,29 +388,6 @@
    "print": 1,
    "write": 1,
    "submit": 1
-  },
-  {
-   "role": "Rehab Nurse",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1,
-   "write": 1,
-   "submit": 1
-  },
-  {
-   "role": "Rehab Auditor",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1
-  },
-  {
-   "role": "Rehab Clinical Reviewer",
-   "read": 1,
-   "select": 1,
-   "report": 1,
-   "print": 1
   }
  ],
  "sort_field": "modified",

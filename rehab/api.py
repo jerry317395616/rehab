@@ -1,3 +1,4 @@
+from rehab.function_access import business_whitelist
 import frappe
 from rehab.read_projection import read_view
 from rehab import workflow
@@ -10,7 +11,7 @@ def _require_access():
         frappe.throw("您没有康复管理应用的访问权限。", frappe.PermissionError)
 
 
-@frappe.whitelist()
+@business_whitelist()
 @read_view
 def get_dashboard():
     _require_access()
@@ -25,25 +26,25 @@ def get_dashboard():
     }
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def submit_order(name):
     _require_access()
     return workflow.submit_order(name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def review_order(name, decision, comment=""):
     _require_access()
     return workflow.review_order(name, decision, comment)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def cancel_order(name, reason):
     _require_access()
     return workflow.cancel_order(name, reason)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_order_events(name):
     _require_access()
     from rehab.overview_sources import order_events

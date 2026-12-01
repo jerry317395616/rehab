@@ -1,4 +1,5 @@
 """V7 patient workspace: reuse clinical sources, never copy or rebind history."""
+from rehab.function_access import business_whitelist
 import csv
 import io
 import json
@@ -29,8 +30,11 @@ def serial(value):return json.loads(frappe.as_json(value))
 
 
 def live_roles(user=None):
+    from rehab.function_access import individual_functions
     roles=set(frappe.get_all('Has Role',filters={'parent':user or frappe.session.user,'parenttype':'User'},pluck='role'))
-    return roles-set(frappe.get_all('Role',filters={'name':['in',list(roles)],'disabled':1},pluck='name')) if roles else set()
+    if roles:
+        roles -= set(frappe.get_all('Role',filters={'name':['in',list(roles)],'disabled':1},pluck='name'))
+    return roles | individual_functions(user or frappe.session.user)
 
 
 def guard(menu='01'):
@@ -57,7 +61,7 @@ def has_app_permission():
     return original() or bool(R.enabled(frappe.session.user) and R.clinical_physician())
 
 
-@frappe.whitelist(allow_guest=True, methods=['GET'])
+@business_whitelist(allow_guest=True, methods=['GET'])
 def bootstrap():
     from rehab.admin_api import bootstrap as admin_bootstrap
     result = admin_bootstrap()
@@ -76,7 +80,7 @@ def options_for(dt, fields, filters=None, limit=1000):
     return rows
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options():
     guard('05')
     return dict(companies=options_for('Company', []), departments=options_for('Medical Department', ['department']),
@@ -84,13 +88,13 @@ def options():
                 date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(),can_assign=frappe.session.user=='Administrator' or bool(live_roles()&{'Rehab Manager','Rehab Physician'}),referral_caps=dict(can_submit=R.clinical_physician(),can_receive=R.rehab_clinician()))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def visits(patient):
     guard('05');person=P.patient_doc(ident(patient));rows,selected=P.encounter_context(person,'current')
     return dict(patient=dict(name=person.name,patient_name=person.patient_name),visits=rows,selected=selected)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preferences(mode='current'):
     guard()
     from rehab import patient_list_api as L
@@ -100,7 +104,7 @@ def preferences(mode='current'):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @S.atomic
 def save_view(name, values, mode='current', column_ids=None, make_default=False):
     guard()
@@ -114,7 +118,7 @@ def save_view(name, values, mode='current', column_ids=None, make_default=False)
     return preferences(mode)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def lookup(kind, search='', patient='', encounter=''):
     guard('05'); search = P._text(search, '检索词', 80)
     if kind == 'patients':
@@ -150,7 +154,7 @@ def task_summary(row):
     return labels({k:row.get(k) for k in ('name','patient','company','assessment_template','stage','status','assigned_to','assigned_role','modified','template_digest')})
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def patients(mode='current', values=None, page=1):
     guard()
     from rehab.patient_list_api import get_list
@@ -176,7 +180,7 @@ def record_rows(patient, encounter, section, episode=None, page=1):
     return P.get_records(patient, section, encounter, page, episode)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def archive(patient, encounter='current', episode=None, tab='overview', page=1):
     guard('02'); person, visits, selected, process = context(patient, encounter, episode)
     workspace = P.get_workspace(patient, encounter, episode)
@@ -224,7 +228,7 @@ def archive(patient, encounter='current', episode=None, tab='overview', page=1):
     return workspace
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def assessment_history(name,episode=None):
     guard('02')
     from rehab.assessment_history_api import get_history
@@ -237,14 +241,14 @@ def assessment_history(name,episode=None):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def episodes(patient, encounter='all'):
     guard('03'); result = E.list_episodes(ident(patient), ident(encounter))
     for row in result['episodes']: labels(row)
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def episode_detail(name):
     guard('03'); result = E.get_episode(ident(name)); labels(result['episode'])
     for row in result['links']: labels(row)
@@ -262,12 +266,12 @@ def episode_detail(name):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def episode_sources(name, section, page=1):
     guard('03'); return E.list_candidates(ident(name), ident(section), 'visit', page)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def episode_assignment_preview(name,assignments,due_date):
     guard('03');doc,person,visit=E.read_episode(ident(name))
     if doc.status!='Active':frappe.throw('已结束疗程不能分派新的初期评估。')
@@ -277,7 +281,7 @@ def episode_assignment_preview(name,assignments,due_date):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def episode_consent_sources(name):
     guard('03');from rehab import consent_api as C
     doc,person,visit=E.read_episode(ident(name));linked=E.selected_sources(doc.name,person.name,visit['key'])['sources'];rows=[]
@@ -293,7 +297,7 @@ def episode_consent_sources(name):
     return dict(rows=rows,notice='签署文书必须引用本疗程已明确关联、符合原文书流程条件的来源；尚无来源时先完成初评或医嘱审核。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def close_preview(name):
     guard('03'); doc, person, visit = E.read_episode(ident(name))
     result = dict(episode=labels(E.public(doc, E.PUBLIC_EPISODE)), checks=[], can_close=False)
@@ -334,12 +338,12 @@ def hold_candidates(patient, encounter):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def hold_options(patient, encounter):
     guard('03'); return hold_candidates(ident(patient), ident(encounter))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def hold_list(patient,encounter):
     guard('03');result=H.list_holds(ident(patient),ident(encounter))
     result['replans']=[];seen=set()
@@ -359,7 +363,7 @@ def hold_list(patient,encounter):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def hold_preview(patient, encounter, values, name=None):
     guard('03'); values = checked(mapping, frappe.parse_json(values))
     person, visit = H._visit(ident(patient), ident(encounter))
@@ -422,7 +426,7 @@ def case_api(kind):
 def case_read(kind, name): return case_api(kind).get_case(ident(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def screening_evidence(kind, name):
     guard('04'); value = case_read(kind, name)
     labels(value['case']); value['kind'] = kind
@@ -440,7 +444,7 @@ def screening_evidence(kind, name):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def screening_queue(company='', department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search=''):
     return _screening_queue(company,department,kind,page,status,starts_on,ends_on,dimension,region,disease_group,risk,search)
 
@@ -502,7 +506,7 @@ def latest_extra(target, action, actor=None):
     return json.loads(rows[0].extra_json or '{}') if rows else None
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def referrals(box='received', status='', search='', page=1):
     guard('05');page=P._page(page)
     if box not in ('received','sent'):frappe.throw('转介视图无效。')
@@ -523,7 +527,7 @@ def referrals(box='received', status='', search='', page=1):
     return dict(rows=visible[(page-1)*20:page*20],total=len(visible),page=page,has_more=page*20<len(visible),notice='仅显示本人当前参与范围或当前康复管理范围内的真实转介。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def referral_detail(name):
     guard('05'); result = R.get_referral(ident(name)); labels(result)
     result['patient_name'] = P.patient_doc(result['patient']).patient_name
@@ -546,7 +550,7 @@ def referral_detail(name):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def followup_context(patient, encounter):
     guard(); from rehab.patient_list_api import followup_handoff
     from rehab.followup_api import get_options
@@ -555,7 +559,7 @@ def followup_context(patient, encounter):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def assignment_options(patient):
     guard('05')
     from rehab.assessment_api import get_assignment_options
@@ -622,7 +626,7 @@ def assign_plan(plan, stage, due_date, remarks, key):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def screening_assign_preview(items, assignments, stage, due_date,responsible_team):
     guard('04');items=frappe.parse_json(items);assignments=frappe.parse_json(assignments)
     if not isinstance(items,list) or not 1<=len(items)<=20:frappe.throw('请选择1至20条线索。')
@@ -651,7 +655,7 @@ def screening_assign_preview(items, assignments, stage, due_date,responsible_tea
     return dict(rows=result,token=digest(tokens),notice='重复的同就诊、同版本、同量表及执行人任务将引用原任务；部分失败逐人返回，不改写已有任务。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def feedback_preview(name, content, report=None):
     guard('05');detail=R.get_referral(ident(name));content=checked(R.feedback,frappe.parse_json(content))
     if not detail['is_recipient'] or detail['status'] not in ('Accepted','Feedback'):frappe.throw('当前接收人或状态不允许反馈。',frappe.PermissionError)
@@ -706,7 +710,7 @@ def operation_receipt(doc):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     guard('05');request=checked(request_id,request);actor_lock()
     name=frappe.db.get_value(OPERATION,{'actor':frappe.session.user,'request_id':request},'name')
@@ -786,7 +790,7 @@ ACTION_FIELDS={
 }
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @S.atomic
 def command(action, request, data):
     if action not in ACTION_MENU:frappe.throw('患者中心办理类型无效。')
@@ -1100,13 +1104,13 @@ def referral_command(action,d,key):
     return result,refs,patient,encounter,row['name'],extra
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def referral_assignment_preview(name, assignments, stage, due_date):
     guard('05');row=R.get_referral(ident(name))
     return assignment_plan(row['patient'],row['encounter_key'],frappe.parse_json(assignments),stage,due_date)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def referral_reports(name):
     guard('05');doc=R.read(ident(name));from rehab import assessment_api as A
     from rehab.assessment_history_sources import read
@@ -1123,7 +1127,7 @@ def referral_reports(name):
     return dict(rows=rows,available=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def workspace_draft(patient,encounter,kind):
     guard('03');person=P.patient_doc(ident(patient));P.encounter_context(person,ident(encounter))
     if kind not in ('create','pause'):frappe.throw('工作区草稿类型无效。')
@@ -1144,14 +1148,14 @@ def retained_rows(patient,encounter,episode=None):
     return values
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def discharge_details(patient,encounter):
     guard();person,_,visit,_=context(patient,encounter)
     if not visit or visit['kind']!='Inpatient Record' or visit.get('status')!='Discharged':frappe.throw('请选择明确已出院的住院就诊。')
     return dict(source=visit,rows=retained_rows(patient,encounter),notice='出院只改变当前就诊的在治筛选；历史和未结事项继续保留。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def stop_preview(patient,encounter,rehab_order):
     guard('03');person,visit=H._visit(ident(patient),ident(encounter));order=H._order(ident(rehab_order),person,visit)
     if not H.can_stop():H._deny()
@@ -1160,7 +1164,7 @@ def stop_preview(patient,encounter,rehab_order):
         token=digest([order.name,str(order.modified),serial(rows)]),notice='停止本医嘱后续治疗，不回退既有执行、签署和费用；不可通过恢复暂停重新启用已停止治疗。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def identity(patient):
     guard('02');from rehab.patient_mpi_api import get_identity,get_history
     return dict(index=get_identity(ident(patient)),history=quietly(lambda:get_history(patient)))
@@ -1194,7 +1198,7 @@ def notify_user(user,title,link,kind,name):
         return dict(user_name=frappe.db.get_value('User',user,'full_name') or '未登记姓名',state='未登记',reason=str(error))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def my_notices():
     from rehab.document_v10_store import queue_cache
     with queue_cache():return _my_notices()
@@ -1210,7 +1214,7 @@ def _my_notices():
     return dict(rows=result,unread=sum(not row['read'] for row in result),notice='站内消息阅读与临床反馈确认分别记录；不代表外部渠道送达。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def read_notice(name):
     guard('05');doc=frappe.get_doc('Notification Log',ident(name));doc.check_permission('read')
     if doc.for_user!=frappe.session.user:frappe.throw('不能代替其他人员阅读提醒。',frappe.PermissionError)
@@ -1225,7 +1229,7 @@ def read_notice(name):
     return dict(name=doc.name,read=True,clinical_status_changed=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def hold_notifications(name):
     guard('03');check_notice_source(H.HOLD,ident(name))
     values=[];hold=frappe.get_doc(H.HOLD,name)
@@ -1244,7 +1248,7 @@ def hold_notifications(name):
     return dict(rows=values,notice='站内登记、消息已读与外部送达分别展示，不代替实际治疗恢复。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def drafts(patient='', encounter=''):
     guard('05');filters={'actor':frappe.session.user,'action':'referral_draft'}
     if patient:filters['patient']=ident(patient)
@@ -1299,7 +1303,7 @@ def export_command(d,key):
     return dict(status='Ready',count=len(rows),message='授权台账已生成；下载时重新校验权限。'),refs,'','','',extra
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def export_jobs():
     guard('04');result=[]
     for row in frappe.get_all(OPERATION,filters={'actor':frappe.session.user,'action':'screen_export'},fields=['name','creation'],order_by='creation desc,name',limit_page_length=30):
@@ -1312,7 +1316,7 @@ def export_jobs():
     return dict(rows=result,notice='仅显示本人且仍可读取原始范围的报表；下载时再次核验原生导出权限，保留成功与拒绝审计。')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def download_export(name):
     guard('04');doc=frappe.get_doc(OPERATION,ident(name))
     if doc.actor!=frappe.session.user or doc.action!='screen_export':frappe.throw('不能调阅其他人员的导出任务。',frappe.PermissionError)

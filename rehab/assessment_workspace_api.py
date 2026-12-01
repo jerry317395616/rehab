@@ -1,4 +1,5 @@
 """Native assessment and bedside entry over original tasks, frozen rules and receipts."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime,nowdate,getdate,get_system_timezone
@@ -57,7 +58,7 @@ def action_access(action,task=None):
         if not owner and not delegated:S.deny('当前责任岗位已撤回，或没有本人题项录入及签署职责。')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def options():
     access()
     from rehab.workbench_v15_store import choices
@@ -81,14 +82,14 @@ def filters(value):
     return data
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def queue(values=None,page=1):
     access();roles=S.roles();value=C.queue(filters(values),W.page_number(page));access()
     if S.roles()!=roles:S.deny('评估岗位授权已变化，请重新检索。')
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def detail(name):
     task=scope(name);value=C.detail(task.name)
     doc=C.wrapper(task)
@@ -101,7 +102,7 @@ def detail(name):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def history(name,scope_kind='episode'):
     task=scope(name)
     from rehab.assessment_history_sources import history as source_history
@@ -114,7 +115,7 @@ def history(name,scope_kind='episode'):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def historical(anchor,name,scope_kind='episode'):
     scope(anchor)
     from rehab.assessment_history_api import get_record
@@ -123,13 +124,13 @@ def historical(anchor,name,scope_kind='episode'):
     return value
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def events(name):
     task=scope(name);doc=C.wrapper(task)
     return V.history(doc.name) if doc else dict(versions=[])
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def identity(name):
     task=scope(name)
     if task.status not in ('Assigned','In Progress') or task.docstatus:frappe.throw('任务已关闭或归档，请核对当前版本并保留尚未同步的输入。',frappe.TimestampMismatchError)
@@ -153,12 +154,12 @@ def identity(name):
     return dict(identity=S.plain(value),admission=admission,episode=process,token=digest(facts),message='本人核对当前患者、本次就诊和床位后确认。这里只记录本人确认，不代表设备扫码或医院CA验证。')
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def clock():
     access();return dict(now=str(now_datetime()),timezone=get_system_timezone())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(action,data):
     access();data=S.rule(V.object_value,frappe.parse_json(data))
     if action=='assignment':assignment_access(data)
@@ -167,7 +168,7 @@ def preview(action,data):
     return C.preview(action,data)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def patients(search='',selected=''):
     action_access('assessment_assign')
     if not fields_allowed('Patient',{'patient_name'}):S.deny()
@@ -182,12 +183,12 @@ def patients(search='',selected=''):
     return dict(people=[dict(value=r.name,label=r.patient_name+' · '+r.name) for r in values[:20]],has_more=len(values)>20)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def visits(patient):
     action_access('assessment_assign');return S.V.visits(patient)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def episodes(patient,encounter):
     action_access('assessment_assign');visit=S.context(patient,encounter,active=True)
     rows=frappe.get_list('Rehab Patient Episode',filters={'patient':patient,'company':visit.company,'encounter_key':encounter,'status':'Active'},fields=['name'],limit_page_length=101)
@@ -195,7 +196,7 @@ def episodes(patient,encounter):
     return dict(people=[dict(value=r.name,label=r.name) for r in rows])
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def templates(search='',selected=''):
     action_access('assessment_assign')
     from rehab.assessment_profile_sources import source,resolved_snapshot
@@ -218,7 +219,7 @@ def templates(search='',selected=''):
     return dict(people=values,has_more=len(rows)>20)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def staff(company='',search='',selected='',task=''):
     access();parent=scope(task) if task else None
     if parent:company=parent.company
@@ -245,7 +246,7 @@ def staff(company='',search='',selected='',task=''):
     return dict(people=values,has_more=len(values)==30)
 
 
-@frappe.whitelist(methods=['GET'])
+@business_whitelist(methods=['GET'])
 def goals(name,search=''):
     task=scope(name);doc=C.wrapper(task)
     return V.records(['Goal'],dict(patient=task.patient,encounter=C.encounter(task),patient_episode=doc.patient_episode if doc else '',search=text(search,'目标检索词',100)),1)
@@ -255,7 +256,7 @@ def response(value,request_id):
     return dict(accepted=True,request_id=request_id,result={k:v for k,v in value.items() if k not in ('found','request_id','operation')})
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request_id,data):
     if action not in ACTIONS:S.deny('评估操作无效。')
@@ -279,7 +280,7 @@ def command(action,request_id,data):
     return response(value,request_id)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(action,request_id):
     access();request_id=S.rule(V.request_id,request_id)
     name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request_id},'name')

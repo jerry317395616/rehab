@@ -3,6 +3,7 @@
 No email, SMS, WeChat or Notification Log inserts occur here. In particular the
 native Notification Log controller can send email, so it is deliberately unused.
 """
+from rehab.function_access import business_whitelist, business_functions
 from contextlib import contextmanager
 from datetime import timedelta
 import json
@@ -94,7 +95,7 @@ def read(dt, name):
 
 
 def can_manage(doc=None):
-    roles = set(frappe.get_roles())
+    roles = set(business_functions())
     return bool((is_manager() or roles.intersection({'Rehab Physician', 'Rehab Nurse', 'Rehab Therapist', 'Rehab Clinical Reviewer'})) and
                 (doc is None or is_manager() or doc.created_by == frappe.session.user))
 
@@ -128,7 +129,7 @@ def recipients(rule, rules, source):
     assignee = source.get('recipient') if rules['kind']=='ScreeningReviewOverdue' else source.get('clinical_reviewer') if rules['kind']=='OrderReviewOverdue' else source.get('reviewer') if rules['kind'] in REVIEW_CYCLE_KINDS else source.get('assigned_to')
     users = [rule.created_by] if rules['recipient_mode'] == 'Self' else ([assignee] if rules['recipient_mode'] == 'Assignee' else rules['recipients'])
     if rules['recipient_mode']=='Assignee' and rules['kind']=='OrderReviewOverdue':
-        users=[u for u in users if u and (u=='Administrator' or 'Rehab Clinical Reviewer' in frappe.get_roles(u))]
+        users=[u for u in users if u and (u=='Administrator' or 'Rehab Clinical Reviewer' in business_functions(u))]
     if rules['recipient_mode']=='Assignee' and rules['kind'] in REVIEW_CYCLE_KINDS:
         from rehab.knowledge_permissions import reviewer
         users=[u for u in users if u and reviewer(u)]
@@ -215,7 +216,7 @@ def within_discovery_window(rules,source,at):
             bool(source.get('review_requested_at') and get_datetime(source.review_requested_at)>=at-timedelta(days=rules['lookback_days'])))
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_options():
     access()
     from rehab.alert_delivery_api import get_options as delivery_options
@@ -227,20 +228,20 @@ def get_options():
             'server_time': str(now_datetime())}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_rules():
     access()
     rows = frappe.get_list(RULE, fields=list(RULE_FIELDS), order_by='modified desc', limit_page_length=101)
     return {'rules': rows[:100], 'has_more': len(rows) > 100, 'can_create': can_manage()}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_rule(name):
     doc = read(RULE, name)
     return {'rule': row(doc, RULE_FIELDS), 'policy': json.loads(doc.rule_json), 'can_manage': can_manage(doc)}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def detection_monitor(name,start,end):
     """Aggregate only alert records currently visible to this user."""
     from rehab.alert_monitor_rules import period,detection_delay,summarize
@@ -265,7 +266,7 @@ def detection_monitor(name,start,end):
         note='仅统计当前账号有权查看的已生成站内预警，按冻结的时间阈值计算至系统生成的延迟；规则后启用、来源补录或权限变化可能增加该值。不能代表全院覆盖、客户端展示时间、已读或外部渠道送达。')
 
 
-@frappe.whitelist()
+@business_whitelist()
 def preview(company, rules):
     access()
     if not can_manage():
@@ -282,7 +283,7 @@ def preview(company, rules):
             'not_written': True, 'at': str(at)}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def create_rule(company, title, rules, request_id, copy_from=None):
     access()
@@ -314,7 +315,7 @@ def create_rule(company, title, rules, request_id, copy_from=None):
     return {**get_rule(doc.name), 'reused': False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def change_rule(name, expected_modified, action, reason):
     doc = read(RULE, name)
@@ -442,7 +443,7 @@ def scan_one(name):
     return {'checked': len(sources), 'created': created, 'escalated': escalated, 'more_candidates_possible': len(sources) == limit, 'at': str(at)}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def scan_rule(name):
     doc = read(RULE, name)
@@ -451,7 +452,7 @@ def scan_rule(name):
     return scan_one(name)
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_inbox(status=None, page=1):
     access()
     try:
@@ -470,7 +471,7 @@ def get_inbox(status=None, page=1):
     return {'alerts': rows[:30], 'has_more': len(rows) > 30, 'page': page}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_my_attention():
     """Pending alerts for this recipient, rechecking current source scope."""
     access()
@@ -488,7 +489,7 @@ def get_my_attention():
             'external_delivery_proven': False}
 
 
-@frappe.whitelist()
+@business_whitelist()
 def get_alert(name):
     doc = read(ALERT, name)
     history = frappe.get_list(EVENT, filters={'alert': name}, fields=['action', 'actor', 'event_time', 'note', 'before_status', 'after_status'],
@@ -498,7 +499,7 @@ def get_alert(name):
             'clinical_resolution_inferred': False, 'external_delivery_proven': False}
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 def handle_alert(name, expected_modified, action, note):
     doc = read(ALERT, name)

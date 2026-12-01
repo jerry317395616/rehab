@@ -1,4 +1,5 @@
 """V8 six-menu clinical workspace. Every mutation is an actor-bound command."""
+from rehab.function_access import business_whitelist
 import importlib,json,re
 import frappe
 from frappe.utils import nowdate,get_system_timezone
@@ -27,7 +28,7 @@ ACTIONS={
 def module(name):return importlib.import_module('rehab.clinical_v8_'+name)
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
+@business_whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
     result=S.V.bootstrap();available=result['capabilities'].get('patient_modules',[])
     result['capabilities']['clinical_modules']=list(MODULES) if '01' in available else []
@@ -35,7 +36,7 @@ def bootstrap():
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def options(patient='',encounter='',episode=''):
     S.access();value=S.V.options()
     value['capabilities']=dict(write=S.can_write(),clinical=S.clinical(),doctor=S.doctor(),manager=S.manager())
@@ -47,7 +48,7 @@ def options(patient='',encounter='',episode=''):
     return value
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def directory(company,search='',selected=''):
     S.access()
     if not S._visible_link('Company',company):S.deny()
@@ -64,7 +65,7 @@ def directory(company,search='',selected=''):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def source_options(patient,encounter,episode='',kind=''):
     S.access();S.context(patient,encounter,episode);result=[]
     specs=[('assessments','Rehab Assessment Task'),('orders','Rehab Order'),('treatments','Rehab Treatment Task'),('clinical_records','Rehab Clinical Record'),('nursing','Rehab Nursing Task')]
@@ -89,7 +90,7 @@ def source_options(patient,encounter,episode='',kind=''):
     return result
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def queue(menu,filters=None,page=1):
     S.access()
     if menu not in MODULES:frappe.throw('诊疗菜单无效。')
@@ -97,21 +98,21 @@ def queue(menu,filters=None,page=1):
     return module(MODULES[menu]).queue(filters,number)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def detail(menu,name):
     S.access()
     if menu not in MODULES:frappe.throw('诊疗菜单无效。')
     return module(MODULES[menu]).detail(S.V.ident(name))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def preview(menu,action,data):
     S.access()
     if menu not in MODULES:frappe.throw('诊疗菜单无效。')
     return module(MODULES[menu]).preview(action,checked(object_value,frappe.parse_json(data)))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def history(name):
     doc=S.read(name)
     versions=frappe.get_all(S.RECORD,filters={'root_record':doc.root_record},pluck='name',order_by='revision desc',limit_page_length=101)
@@ -130,14 +131,14 @@ def receipt_for(doc):
     return dict(result,request_id=doc.request_id,found=True,operation=doc.name)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def receipt(request):
     S.access();request=checked(request_id,request)
     name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request},'name')
     return receipt_for(frappe.get_doc(S.OP,name)) if name else dict(found=False,request_id=request)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def command(action,request,data):
     S.access()

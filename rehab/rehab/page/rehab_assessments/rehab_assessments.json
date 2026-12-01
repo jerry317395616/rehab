@@ -6,11 +6,11 @@
  "module": "Rehab",
  "standard": "Yes",
  "roles": [
-  {"role": "Rehab Manager"},
-  {"role": "Rehab Physician"},
-  {"role": "Rehab Clinical Reviewer"},
-  {"role": "Rehab Therapist"},
-  {"role": "Rehab Auditor"},
-  {"role": "Rehab Nurse"}
+  {
+   "role": "Rehab Physician"
+  },
+  {
+   "role": "Rehab Therapist"
+  }
  ]
 }

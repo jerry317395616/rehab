@@ -1,4 +1,5 @@
 """Current native row/field authority for operational and financial analytics."""
+from rehab.function_access import business_functions
 import json
 from datetime import datetime,timedelta
 from decimal import Decimal
@@ -36,8 +37,8 @@ def deny(message='当前账号缺少运营核算所需的完整原生来源权�
 
 def access(financial=False,manage=False):
     if not staff():deny('运营分析仅供当前已启用且获授权的医院系统人员使用。')
-    if financial and frappe.session.user!='Administrator' and not {'Accounts User','Accounts Manager'}.intersection(frappe.get_roles()):deny('收费和成本分析须同时具备原生财务岗位权限。')
-    if manage and (not is_manager() or frappe.session.user!='Administrator' and 'Accounts Manager' not in frappe.get_roles()):deny('核算口径和完整性核对须由同时获康复管理及原生财务管理权限的人员维护。')
+    if financial and frappe.session.user!='Administrator' and not {'Accounts User','Accounts Manager'}.intersection(business_functions()):deny('收费和成本分析须同时具备原生财务岗位权限。')
+    if manage and (not is_manager() or frappe.session.user!='Administrator' and 'Accounts Manager' not in business_functions()):deny('核算口径和完整性核对须由同时获康复管理及原生财务管理权限的人员维护。')
 
 
 class Native:

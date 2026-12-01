@@ -1,4 +1,5 @@
 """Explicit rehabilitation episode grouping; source clinical records stay unchanged."""
+from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
 from frappe.utils import now_datetime,nowdate
@@ -21,7 +22,7 @@ MAX=1000
 
 
 def deny():frappe.throw('当前账号无权访问该康复诊疗过程或其来源。',frappe.PermissionError)
-def manage():return bool(is_manager() or ROLES.intersection(frappe.get_roles()))
+def manage():return bool(is_manager() or ROLES.intersection(business_functions()))
 def require_manage():
     pc.access()
     if not manage():deny()
@@ -184,7 +185,7 @@ def clinical_overview(episode):
     return dict(name=name,title=payload['title'],at=at,goals=payload['summary']['goals'],outcome=payload['summary']['outcome'])
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_episodes(patient,encounter='all'):
     pc.access();person=pc.patient_doc(patient)
     filters={'patient':person.name}
@@ -200,7 +201,7 @@ def list_episodes(patient,encounter='all'):
     return dict(episodes=result,can_manage=manage())
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_episode(name):
     doc,_,selected=read_episode(name)
     names=frappe.get_all(LINK,filters={'episode':doc.name},pluck='name',order_by='created_at desc,name desc',limit_page_length=MAX+1)
@@ -224,7 +225,7 @@ def get_episode(name):
         can_manage=bool(manage() and _visible_link(reference['kind'],reference['name'])))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_history(name):
     parent,_,_=read_episode(name)
     events=frappe.get_all(EVENT,filters={'episode':parent.name},fields=['name','episode_link','action','actor','event_time','reason'],
@@ -241,7 +242,7 @@ def get_history(name):
     return dict(rows=rows)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_candidates(episode,section,scope='visit',page=1):
     require_manage();parent,person,selected=read_episode(episode)
     visit(person,parent.encounter_key,parent.company,native=True)
@@ -273,7 +274,7 @@ def list_candidates(episode,section,scope='visit',page=1):
     return dict(rows=rows[(page-1)*pc.PAGE_SIZE:page*pc.PAGE_SIZE],page=page,has_more=len(rows)>page*pc.PAGE_SIZE,available=True)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def create_episode(patient,encounter_key,title,request_id,predecessor=None,responsible_team=None,responsible_physician=None,starts_on=None,ends_on=None,indication=None):
@@ -316,7 +317,7 @@ def create_episode(patient,encounter_key,title,request_id,predecessor=None,respo
     return dict(episode=public(doc,PUBLIC_EPISODE),reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def add_source(episode,section,source_name,request_id,evidence='',confirmed=False):
@@ -348,7 +349,7 @@ def add_source(episode,section,source_name,request_id,evidence='',confirmed=Fals
     return dict(link=public(doc,PUBLIC_LINK),reused=False)
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def review_source(name,expected_modified,decision,note,confirmed=False):
@@ -377,7 +378,7 @@ def review_source(name,expected_modified,decision,note,confirmed=False):
     return dict(link=public(doc,PUBLIC_LINK))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def withdraw_source(name,expected_modified,reason):
@@ -393,7 +394,7 @@ def withdraw_source(name,expected_modified,reason):
     return dict(link=public(doc,PUBLIC_LINK))
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def close_episode(name,expected_modified,reason,confirmed=False):

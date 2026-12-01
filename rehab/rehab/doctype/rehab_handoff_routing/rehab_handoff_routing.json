@@ -90,15 +90,7 @@
    "fieldtype": "Small Text"
   }
  ],
- "permissions": [
-  {
-   "role": "Rehab Manager",
-   "read": 1,
-   "select": 1,
-   "create": 1,
-   "write": 1
-  }
- ],
+ "permissions": [],
  "actions": [],
  "links": [],
  "states": [],

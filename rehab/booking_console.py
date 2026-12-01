@@ -1,4 +1,5 @@
 """Treatment booking list, therapist day view and checked single-slot selection."""
+from rehab.function_access import business_whitelist
 
 from datetime import timedelta
 
@@ -24,7 +25,7 @@ def planner():
         S._deny()
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options():
     W.access()
     return A.no_store(dict(
@@ -40,7 +41,7 @@ def visible_task(row, names):
             "therapist_label": names.get(row.assigned_to) or "治疗师"}
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def day(date=None, company="", department="", keyword="", therapist="", status=""):
     W.access()
     keyword = A.text(keyword, 100, empty=True).casefold()
@@ -103,14 +104,14 @@ def assignment(order, start, assigned_to=None, therapy_team=None, lock=False):
     return rule
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def orders(date=None, company="", department="", keyword="", therapist="", at=None,
            include_blocked=0, current=1, page_size=20):
     return _orders(company, department, keyword, therapist, include_blocked, current,
                    page_size, date=date or nowdate(), at=at)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def pending_orders(company="", department="", keyword="", therapist="",
                    include_blocked=0, current=1, page_size=20):
     return _orders(company, department, keyword, therapist, include_blocked, current, page_size)
@@ -197,7 +198,7 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
     return A.no_store(value)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def planning(name, date=None):
     planner()
     order = checked_order(name)
@@ -223,7 +224,7 @@ def duration_for_booking(order, prescription):
     return None
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 def slots(data):
     from rehab.therapy_resource_rules import identifiers
     from rehab.therapy_resources import uses_staff
@@ -316,7 +317,7 @@ def slots(data):
     return A.no_store(dict(slots=results, reasons=sorted(reasons, key=reasons.get, reverse=True)[:3]))
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @controlled_write
 def create(data):
     planner()

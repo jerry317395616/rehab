@@ -3,6 +3,7 @@
 Server-only file locators remain private. Explicitly published education uses
 its separate minimal public policy, never a Guest native DocPerm grant.
 """
+from rehab.function_access import business_functions
 import frappe
 from frappe.utils import today
 from rehab.assessment_api import _visible_link
@@ -56,7 +57,7 @@ def links_allowed(user=None,fields=('media','sha256')):
 def media_source(doc,user=None):
     """Private bytes/metadata inherit a current, native-readable Article source."""
     user=user or frappe.session.user;require_fields(ARTICLE,ARTICLE_SCOPE,user)
-    uploads=(doc.created_by==user or is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user))
+    uploads=(doc.created_by==user or is_manager(user) or reviewer(user) or 'Rehab Auditor' in business_functions(user))
     if not uploads:links_allowed(user,('media',))
     parents=frappe.get_list(ARTICLE,filters={'company':doc.company,'family':doc.family},fields=['name'],user=user,limit_page_length=101)
     if len(parents)>100:deny('素材的知识来源范围异常，不能截断后授权。')

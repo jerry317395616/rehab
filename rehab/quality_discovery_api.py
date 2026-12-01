@@ -1,4 +1,5 @@
 """Capture public NHC PDF text for independent human review; no catalogue activation."""
+from rehab.function_access import business_whitelist
 import hashlib
 import json
 import urllib.error
@@ -57,7 +58,7 @@ def fetch_notice(url):
     return data
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def discover_notices(company, page=1):
     check_company(company, True)
     try:
@@ -69,7 +70,7 @@ def discover_notices(company, page=1):
     return dict(page=page,source_url=url,notices=rows,scope='仅检索自治区卫健委医疗质量栏目本页，不代表全国最新或完整结果。')
 
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def notice_attachments(company, notice):
     check_company(company, True)
     try:
@@ -83,7 +84,7 @@ def save(doc):
     with screening_operation('quality_discovery'): doc.insert(ignore_permissions=True)
     return doc
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def capture(company, source_id, request_id, document_type=None):
     check_company(company, True); require(CANDIDATE, CANDIDATE_FIELDS - {'request_key','request_digest'})
@@ -106,7 +107,7 @@ def capture(company, source_id, request_id, document_type=None):
         extraction_json=canonical(parsed), extraction_digest=digest(parsed), request_key=key, request_digest=payload)))
     return get_candidate(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def capture_copy(company,source_id,document_type,copy_base64,provenance,confirmed,public_confirmed,request_id):
     """Extract a user-provided copy without treating it as server-verified origin."""
@@ -128,12 +129,12 @@ def capture_copy(company,source_id,document_type,copy_base64,provenance,confirme
         extraction_json=canonical(parsed),extraction_digest=digest(parsed),request_key=key,request_digest=payload)))
     return get_candidate(doc.name)
 
-@frappe.whitelist()
+@business_whitelist()
 def list_candidates(company):
     check_company(company); require(CANDIDATE, CANDIDATE_FIELDS - {'request_key','request_digest','extraction_json'})
     return frappe.get_list(CANDIDATE, filters={'company':company}, fields=['name','document_id','source_type','capture_method','sha256','created_by','captured_at'], order_by='creation desc', limit_page_length=50)
 
-@frappe.whitelist()
+@business_whitelist()
 def get_candidate(name):
     doc = read_candidate(name); require(REVIEW, REVIEW_FIELDS)
     reviews = frappe.get_list(REVIEW, filters={'candidate':doc.name}, fields=['actor','reviewed_at','verdict','note','manual_verified'], order_by='creation desc', limit_page_length=100)
@@ -143,7 +144,7 @@ def get_candidate(name):
                 can_review=bool(writer() and reviewer() and frappe.session.user != doc.created_by),
                 can_create_catalog=not doc.source_type or doc.source_type=='Indicator Standard')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def review_candidate(name, verdict, note,manual_copy_confirmed=False):
     actor_lock(); doc = read_candidate(name, True); require(REVIEW, REVIEW_FIELDS)

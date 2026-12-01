@@ -1,4 +1,5 @@
 """Source-authorized internal clinical referrals and retained handoffs."""
+from rehab.function_access import business_whitelist
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -93,7 +94,7 @@ def notify(users):
     for user in set(users):
         frappe.publish_realtime('rehab_referral_changed',{},user=user,after_commit=True)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_options():
     user=frappe.session.user
     if not enabled(user):frappe.throw('当前账号不能访问临床转介。',frappe.PermissionError)
@@ -101,7 +102,7 @@ def get_options():
     if not (submit or receive):frappe.throw('当前岗位不能使用临床转介。',frappe.PermissionError)
     return dict(can_submit=submit,can_receive=receive,notice='站内转介，须按实际就诊、岗位和授权范围核对。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def list_referrals(box='received',page=1):
     user=frappe.session.user
     if not enabled(user) or box not in ('received','sent','feedback') or (box in ('sent','feedback') and not clinical_physician(user)) or (box=='received' and not rehab_clinician(user)):
@@ -122,7 +123,7 @@ def list_referrals(box='received',page=1):
         status=d.status,requester=d.requester,recipient=d.recipient,modified=str(d.modified)) for d in visible[(page-1)*20:page*20]]
     return dict(rows=rows,page=page,has_more=len(visible)>page*20,notice='仅显示本人可读取就诊来源的站内转介。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 def get_referral(name):
     doc=read(name);events=frappe.get_all(EVENT,filters={'referral':doc.name},fields=['actor','event_time','action','reason','snapshot_json','snapshot_digest'],order_by='creation asc,name asc',limit_page_length=MAX+1)
     if len(events)>MAX:frappe.throw('转介历史过多，请联系管理员核对。')
@@ -135,7 +136,7 @@ def get_referral(name):
         is_requester=doc.requester==frappe.session.user,is_recipient=doc.recipient==frappe.session.user,
         notice='站内转介记录；不代表已发送 HIS、完成 CA 签章或生成治疗医嘱。')
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def submit(patient,encounter,recipient,target_department,content,request_id,feedback_recipient=''):
     user=frappe.session.user
@@ -164,7 +165,7 @@ def submit(patient,encounter,recipient,target_department,content,request_id,feed
         application_json=canonical(value),application_digest=digest(value),request_key=key,request_digest=sig)),'submit')
     log(doc,'Submitted','');notify([recipient]);return get_referral(doc.name)
 
-@frappe.whitelist(methods=['POST'])
+@business_whitelist(methods=['POST'])
 @atomic
 def act(name,expected_modified,action,reason='',content=None,recipient='',target_department=''):
     doc=read(name,True);version(doc,expected_modified);user=frappe.session.user
