@@ -39,6 +39,10 @@ it.each([1440, 390])(
     const enter = vi.fn().mockResolvedValue(undefined);
     await render(
       <PatientPicker
+        sources={[
+          { kind: 'outpatient', today: true },
+          { kind: 'inpatient', today: false },
+        ]}
         hasDoctor={false}
         locked={false}
         onCancel={vi.fn()}
@@ -78,5 +82,65 @@ it.each([1440, 390])(
     expect(calls.encounters).toHaveBeenCalledWith(
       expect.objectContaining({ patient, scope: 'authorized' }),
     );
+    await dialog.getByText('住院', { exact: true }).click();
+    await expect
+      .poll(() => calls.patients.mock.lastCall?.[0])
+      .toMatchObject({
+        kind: 'inpatient',
+        view: 'current',
+        current: 1,
+      });
+    await expect
+      .element(dialog.getByRole('button', { name: '进入本次就诊' }))
+      .toBeDisabled();
+  },
+);
+
+it.each([
+  {
+    kind: 'inpatient' as const,
+    today: false,
+    description: '当前可查询住院患者',
+    view: 'current',
+  },
+  {
+    kind: 'outpatient' as const,
+    today: false,
+    description: '当前可查询门诊患者',
+    view: 'current',
+  },
+  {
+    kind: 'outpatient' as const,
+    today: true,
+    description: '当前可查询门诊患者',
+    view: 'today',
+  },
+])(
+  'starts the single available $kind source in its permitted $view filter',
+  async ({ kind, today, description, view }) => {
+    calls.patients.mockClear().mockResolvedValue({ data: [], total: 0 });
+    await render(
+      <PatientPicker
+        sources={[{ kind, today }]}
+        hasDoctor
+        locked={false}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    await expect.element(page.getByText(description)).toBeVisible();
+    await expect
+      .element(page.getByText('当前条件下没有可选患者'))
+      .toBeVisible();
+    expect(
+      calls.patients.mock.calls.map(([query]) => [
+        query.kind,
+        query.view,
+        query.scope,
+      ]),
+    ).toEqual([[kind, view, 'mine']]);
+    expect(
+      page.getByRole('radiogroup', { name: '就诊类型' }).all(),
+    ).toHaveLength(0);
   },
 );

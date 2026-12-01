@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-react';
 import DoctorWorkstation from './index';
 
 const api = vi.hoisted(() => vi.fn());
+const outpatientSources = [{ kind: 'outpatient', today: true }];
 vi.mock('@umijs/max', () => ({
   request: api,
   history: { block: () => () => {} },
@@ -23,7 +24,9 @@ it('identifies the missing visit access and can reopen the workstation after aut
         },
       },
     })
-    .mockResolvedValue({ message: { doctor: [] } });
+    .mockResolvedValue({
+      message: { doctor: [], patient_sources: outpatientSources },
+    });
   await render(
     <App>
       <DoctorWorkstation />
@@ -39,9 +42,28 @@ it('identifies the missing visit access and can reopen the workstation after aut
     .toBeVisible();
 });
 
+it('explains missing searchable sources before issuing any patient query', async () => {
+  api
+    .mockReset()
+    .mockResolvedValue({ message: { doctor: [], patient_sources: [] } });
+  await render(
+    <App>
+      <DoctorWorkstation />
+    </App>,
+  );
+  await expect
+    .element(page.getByText('当前账号没有可查询的就诊来源'))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: '选择患者' }))
+    .toBeDisabled();
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
 it('opens the exact encounter handed over by registration without selecting the patient a second time', async () => {
   api.mockImplementation(async (url, config) => {
-    if (url.endsWith('.get_options')) return { message: { doctor: [] } };
+    if (url.endsWith('.get_options'))
+      return { message: { doctor: [], patient_sources: outpatientSources } };
     expect(url).toMatch(/\.get_context$/);
     expect(config.params.key).toBe('pe:V7');
     const row = {
@@ -65,7 +87,8 @@ it('opens the exact encounter handed over by registration without selecting the 
 
 it('leaves the workstation without a selected patient if the encounter lookup is denied', async () => {
   api.mockImplementation(async (url) => {
-    if (url.endsWith('.get_options')) return { message: { doctor: [] } };
+    if (url.endsWith('.get_options'))
+      return { message: { doctor: [], patient_sources: outpatientSources } };
     throw new Error('无权访问就诊');
   });
   await render(
@@ -96,7 +119,12 @@ it('keeps both clinical tools on the selected visit and protects an unsaved cour
     const method = String(url).split('.').pop();
     switch (method) {
       case 'get_options':
-        return { message: { doctor: [{ value: 'D1' }] } };
+        return {
+          message: {
+            doctor: [{ value: 'D1' }],
+            patient_sources: outpatientSources,
+          },
+        };
       case 'get_patient_choices':
       case 'get_patient_encounters':
         return { message: { data: [row], total: 1 } };

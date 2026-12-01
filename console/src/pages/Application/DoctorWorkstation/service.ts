@@ -95,7 +95,9 @@ export type OrderRow = {
   can_cancel: boolean;
   can_stop: boolean;
 };
+export type PatientSource = { kind: VisitKind; today: boolean };
 export type Options = {
+  patient_sources: PatientSource[];
   doctor: Choice[];
   can_open: boolean;
   can_review: boolean;

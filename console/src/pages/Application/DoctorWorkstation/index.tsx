@@ -717,6 +717,7 @@ export default function DoctorWorkstation({
       />
     );
   if (!options) return <Spin />;
+  const patientSources = options.patient_sources ?? [];
   const related = context?.visit.related;
   const recordView = recordFiltersByKind[orderKind];
   const listedOrders: ListedOrder[] = (context?.records || []).flatMap(
@@ -749,6 +750,14 @@ export default function DoctorWorkstation({
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       {options.notice && <Alert showIcon type="info" title={options.notice} />}
+      {!patientSources.length && (
+        <Alert
+          showIcon
+          type="warning"
+          title="当前账号没有可查询的就诊来源"
+          description="请联系管理员核对门诊接诊或住院记录及其状态字段的读取权限，授权后刷新页面。"
+        />
+      )}
       {handoffError && (
         <Alert
           showIcon
@@ -820,7 +829,7 @@ export default function DoctorWorkstation({
             <Button
               type={context ? 'default' : 'primary'}
               loading={contextLoading}
-              disabled={locked}
+              disabled={locked || !patientSources.length}
               onClick={() => setPatientPicker(true)}
             >
               {context ? '切换患者' : '选择患者'}
@@ -946,8 +955,9 @@ export default function DoctorWorkstation({
           <Empty description="选择患者及本次就诊后查看医嘱" />
         </ProCard>
       )}
-      {patientPicker && (
+      {patientPicker && patientSources.length > 0 && (
         <PatientPicker
+          sources={patientSources}
           hasDoctor={Boolean(options.doctor.length)}
           locked={locked}
           onCancel={() => setPatientPicker(false)}
