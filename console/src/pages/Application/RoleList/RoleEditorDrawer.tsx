@@ -106,7 +106,13 @@ export default function RoleEditorDrawer({
     <DrawerForm<RoleValues>
       key={screens.md ? 'desktop' : 'mobile'}
       name="role-editor"
-      title={editor?.kind === 'create' ? '新增角色' : '编辑角色'}
+      title={
+        editor?.kind === 'create'
+          ? '新增角色'
+          : context
+            ? `编辑角色 · ${context.role.label}`
+            : '编辑角色'
+      }
       open={Boolean(editor)}
       form={form}
       width={screens.md ? 600 : '100%'}
@@ -221,7 +227,7 @@ export default function RoleEditorDrawer({
           )}
           <ProFormText
             name="role_name"
-            label="角色名称"
+            label={editor?.kind === 'edit' ? '角色标识' : '角色名称'}
             disabled={editor?.kind !== 'create' || !allowed('role_name')}
             rules={[
               { required: true, whitespace: true, message: '请输入角色名称' },
@@ -229,9 +235,11 @@ export default function RoleEditorDrawer({
             ]}
             fieldProps={{ maxLength: 140, autoComplete: 'off' }}
             extra={
-              editor?.kind === 'edit'
-                ? '修改名称请使用列表中的“重命名”操作。'
-                : '新角色初始为空权限，业务授权另行设置。'
+              editor?.kind === 'create'
+                ? '新角色初始为空权限，业务授权另行设置。'
+                : context?.can_rename
+                  ? '可在角色卡片的更多操作中重命名。'
+                  : undefined
             }
           />
           <ProFormSelect
