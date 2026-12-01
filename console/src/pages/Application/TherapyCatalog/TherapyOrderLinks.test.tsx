@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import type { RelationsHandle } from './Relations';
@@ -12,6 +12,11 @@ vi.mock('./service', async (original) => ({
   links: lookup,
 }));
 vi.mock('@umijs/max', () => ({ request: vi.fn() }));
+
+beforeEach(async () => {
+  lookup.mockReset();
+  await page.viewport(1280, 900);
+});
 
 it('ignores an earlier search response after a different keyword has returned', async () => {
   let finishEarlier!: (options: Link[]) => void;
@@ -60,4 +65,31 @@ it('allows an in-place replacement at the limit of 100 without adding another ro
   expect(rows).toHaveLength(100);
   expect(rows?.[0]).toMatchObject({ name: 'child-0', order_item: 'RX-NEW' });
   expect(rows?.[99]).toMatchObject({ name: 'child-99', order_item: 'RX-99' });
+});
+
+it('rejects an oversized batch without filling the last place with an arbitrary order', async () => {
+  const initial = Array.from({ length: 99 }, (_, i) => ({
+    _key: `row-${i}`,
+    order_item: `RX-${i}`,
+  }));
+  lookup.mockResolvedValue([
+    { value: 'RX-NEW1', label: '平衡训练' },
+    { value: 'RX-NEW2', label: '步态训练' },
+  ]);
+  const ref = createRef<RelationsHandle>();
+  const dirty = vi.fn();
+  await render(
+    <TherapyOrderLinks ref={ref} initial={initial} editable onDirty={dirty} />,
+  );
+  await expect
+    .element(page.getByRole('button', { name: '批量添加 2 项' }))
+    .toBeDisabled();
+  expect(dirty).not.toHaveBeenCalled();
+  await page.getByRole('button', { name: '添加 步态训练' }).click();
+  await expect
+    .element(page.getByRole('button', { name: '添加 平衡训练' }))
+    .toBeDisabled();
+  const rows = await ref.current?.values();
+  expect(rows).toHaveLength(100);
+  expect(rows?.at(-1)?.order_item).toBe('RX-NEW2');
 });

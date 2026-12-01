@@ -1,9 +1,15 @@
+.workspace {
+  min-width: 0;
+  container-type: inline-size;
+}
+.mobileNav {
+  display: none;
+}
 .orderLinkWorkbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
   gap: 16px;
   align-items: start;
-  container-type: inline-size;
 }
 .orderLinkWorkbench[data-editable="false"] {
   grid-template-columns: minmax(0, 1fr);
@@ -128,6 +134,10 @@
   border-radius: 4px;
   background: var(--ant-color-fill-quaternary, #f0f4f1);
 }
+.term[data-term="Long Term"] {
+  color: #365b78;
+  background: #edf3f9;
+}
 .add,
 .actions,
 .index {
@@ -212,11 +222,89 @@
 .replaceHint button {
   flex-shrink: 0;
 }
+.filterRow,
+.bulkRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.filterRow,
+.libraryFooter {
+  color: var(--ant-color-text-secondary, #56675f);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.filterRow {
+  min-height: 26px;
+}
+.switchLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.libraryFooter:not(:empty) {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--ant-color-border-secondary, #e2eae5);
+  background: var(--ant-color-fill-quaternary, #fafbf9);
+}
+.bulkRow button {
+  flex-shrink: 0;
+}
+.bulkRow > span {
+  flex: 1 1 110px;
+}
+.option,
+.chosen {
+  padding-inline: 6px;
+}
+.options {
+  padding-inline: 8px;
+}
+.option:not([data-added="true"]):hover,
+.chosen:hover {
+  background: var(--ant-color-fill-quaternary, #f7faf8);
+}
+.option[data-added="true"] .add:disabled {
+  color: #38715a;
+}
+.tools {
+  padding-block: 12px 6px;
+}
 @container (max-width: 665px) {
-  .pane {
-    grid-column: 1 / -1;
+  .orderLinkWorkbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mobileNav {
+    display: block;
+    margin-bottom: 10px;
+  }
+  .pane[data-active="false"] {
+    display: none;
   }
   .options {
-    max-height: clamp(175px, 34vh, 350px);
+    max-height: min(48dvh, 430px);
+    overscroll-behavior-y: contain;
+  }
+  .card [class~="ant-pro-card-header"] {
+    padding: 10px 12px;
+    min-height: 46px;
+  }
+  .option,
+  .chosen {
+    gap: 6px;
+    padding-block: 11px;
+  }
+  .add,
+  .actions button,
+  .bulkRow button {
+    min-height: 32px;
+  }
+  .switchLabel {
+    min-height: 32px;
   }
 }

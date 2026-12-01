@@ -39,6 +39,26 @@
 .tabs {
   margin-top: 0;
 }
+.tabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tabCount {
+  min-width: 19px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  background: var(--ant-color-fill-secondary, #e8eeec);
+  color: var(--ant-color-text-secondary, #475a52);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.tabs [class~="ant-tabs-tab-active"] .tabCount {
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  color: var(--ant-color-primary-text, #165dba);
+}
 .tabs [class~="ant-tabs-content-holder"],
 .tabs [class~="ant-tabs-tabpane"] {
   min-width: 0;

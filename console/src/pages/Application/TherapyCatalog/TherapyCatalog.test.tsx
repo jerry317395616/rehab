@@ -1,6 +1,6 @@
 import { App } from 'antd';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import TherapyCatalog from './index';
 import type { Context, Rights, Treatment } from './service';
@@ -467,7 +467,11 @@ it('searches order candidates, prevents duplicates and saves selected codes in o
     .getByRole('textbox', { name: '治疗项目名称' })
     .fill('综合运动功能训练');
   await tab('关联医嘱项目').click();
+  await expect
+    .element(drawer.getByText('综合运动功能训练', { exact: true }))
+    .toBeVisible();
   await searchOrders.fill('平衡');
+  await userEvent.keyboard('{Enter}');
   await expect
     .poll(() =>
       remote.links.mock.calls.some(
@@ -495,7 +499,17 @@ it('searches order candidates, prevents duplicates and saves selected codes in o
   await expect
     .element(selectedOrders.getByText('步态训练', { exact: true }))
     .toBeVisible();
+  await expect.element(tab('关联医嘱项目')).toHaveTextContent('关联医嘱项目2');
   expect(remote.mutate).not.toHaveBeenCalled();
+  await tab('基本信息').click();
+  await expect
+    .element(drawer.getByRole('textbox', { name: '治疗项目编码' }))
+    .toHaveValue('PT-031');
+  await tab('关联医嘱项目').click();
+  await expect
+    .element(selectedOrders.getByText('平衡功能训练', { exact: true }))
+    .toBeVisible();
+  await expect.element(tab('关联医嘱项目')).toHaveTextContent('关联医嘱项目2');
   await tab('基本信息').click();
   await save.click();
   await expect
@@ -532,6 +546,46 @@ it('replaces and removes saved links without losing their identities or overwrit
     });
 });
 
+it('adds only displayed unlinked orders as a batch and keeps selected-list searches out of the saved payload', async () => {
+  await editOrderLinks();
+  await availableOrders.getByRole('switch', { name: '仅看未关联' }).click();
+  await searchOrders.fill('训练');
+  const addBatch = availableOrders.getByRole('button', {
+    name: '批量添加 2 项',
+  });
+  await expect.element(addBatch).toBeEnabled();
+  expect(
+    availableOrders.getByText('平衡功能训练', { exact: true }).elements(),
+  ).toHaveLength(0);
+  await addBatch.click();
+  await expect.element(tab('关联医嘱项目')).toHaveTextContent('关联医嘱项目3');
+  const searchSelected = selectedOrders.getByRole('textbox', {
+    name: '搜索已关联医嘱',
+  });
+  await searchSelected.fill('RX-04');
+  await expect
+    .element(selectedOrders.getByText('关节活动度训练', { exact: true }))
+    .toBeVisible();
+  expect(
+    selectedOrders.getByText('步态训练', { exact: true }).elements(),
+  ).toHaveLength(0);
+  expect(remote.mutate).not.toHaveBeenCalled();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall?.[1])
+    .toEqual({
+      name: balance.name,
+      modified: balance.modified,
+      values: {
+        rehab_order_items: [
+          { name: 'ord', order_item: 'RX-01' },
+          { order_item: 'RX-02' },
+          { order_item: 'RX-04' },
+        ],
+      },
+    });
+});
+
 it('can remove the last mapping without deleting the order item', async () => {
   await editOrderLinks();
   await selectedOrders
@@ -551,20 +605,40 @@ it('can remove the last mapping without deleting the order item', async () => {
     ]);
 });
 
-it('keeps a partially visible order list read-only and never searches order candidates', async () => {
-  hiddenLinks = true;
-  await editOrderLinks();
-  await expect
-    .element(selectedOrders.getByText('平衡功能训练', { exact: true }))
-    .toBeVisible();
-  expect(searchOrders.elements()).toHaveLength(0);
-  expect(
-    selectedOrders.getByRole('button', { name: /移除|更换/ }).elements(),
-  ).toHaveLength(0);
-  expect(
-    remote.links.mock.calls.filter(([field]) => field === 'order_item'),
-  ).toHaveLength(0);
-});
+it.each(['hidden links', 'no lookup permission', 'no child write permission'])(
+  'keeps order links read-only and preserves them on save (%s)',
+  async (restriction) => {
+    hiddenLinks = restriction === 'hidden links';
+    if (restriction === 'no lookup permission')
+      rights.can_select_orders = false;
+    if (restriction === 'no child write permission') {
+      rights.child_write_fields = { ...children, rehab_order_items: [] };
+    }
+    await editOrderLinks();
+    await expect
+      .element(selectedOrders.getByText('平衡功能训练', { exact: true }))
+      .toBeVisible();
+    expect(searchOrders.elements()).toHaveLength(0);
+    expect(
+      selectedOrders.getByRole('button', { name: /移除|更换/ }).elements(),
+    ).toHaveLength(0);
+    expect(
+      remote.links.mock.calls.filter(([field]) => field === 'order_item'),
+    ).toHaveLength(0);
+    await tab('基本信息').click();
+    await drawer
+      .getByRole('textbox', { name: '治疗项目名称' })
+      .fill('平衡进阶训练');
+    await save.click();
+    await expect
+      .poll(() => remote.mutate.mock.lastCall?.[1])
+      .toEqual({
+        name: balance.name,
+        modified: balance.modified,
+        values: { rehab_display_label: '平衡进阶训练' },
+      });
+  },
+);
 
 it('recovers a failed candidate search and fits both order panels on a phone', async () => {
   await mount(390);
@@ -584,15 +658,29 @@ it('recovers a failed candidate search and fits both order panels on a phone', a
   await searchOrders.fill('步态');
   await availableOrders.getByRole('button', { name: '重新查询' }).click();
   await availableOrders.getByRole('button', { name: '添加 步态训练' }).click();
+  const selectPane = drawer.getByText('关联清单 1', { exact: true });
+  await selectPane.click();
   await expect
     .element(selectedOrders.getByText('步态训练', { exact: true }))
     .toBeVisible();
-  for (const region of [availableOrders, selectedOrders]) {
+  function expectFits(region: typeof selectedOrders) {
     const bounds = region.element().getBoundingClientRect();
+    expect(bounds.width).toBeGreaterThan(200);
     expect(bounds.right).toBeLessThanOrEqual(window.innerWidth + 1);
     expect(bounds.left).toBeGreaterThanOrEqual(0);
     expect(region.element().scrollWidth).toBeLessThanOrEqual(
       Math.ceil(bounds.width) + 1,
     );
   }
+  expectFits(selectedOrders);
+  await selectedOrders.getByRole('button', { name: '更换 步态训练' }).click();
+  await expect
+    .element(drawer.getByRole('radio', { name: '候选目录' }))
+    .toBeChecked();
+  await expect
+    .element(
+      availableOrders.getByRole('button', { name: '替换为 运动功能评估' }),
+    )
+    .toBeVisible();
+  expectFits(availableOrders);
 });

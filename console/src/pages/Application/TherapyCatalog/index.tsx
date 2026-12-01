@@ -97,7 +97,9 @@ export default function TherapyCatalog() {
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState('basic');
+  const [orderCount, setOrderCount] = useState<number>();
   const [form] = Form.useForm();
+  const draftName = Form.useWatch('rehab_display_label', form);
   const kind = Form.useWatch('rehab_project_kind', form);
   const needsTherapist = Form.useWatch('rehab_requires_therapist', form);
   const needsEquipment = Form.useWatch('rehab_requires_equipment', form);
@@ -135,6 +137,7 @@ export default function TherapyCatalog() {
     setContext(undefined);
     setError(undefined);
     setTab('basic');
+    setOrderCount(undefined);
     form.resetFields();
     if (!editor) return;
     if (!editor.name) {
@@ -239,6 +242,15 @@ export default function TherapyCatalog() {
     visible.has(orderField) &&
     currentRights?.read_fields.includes(orderField) &&
     currentRights.child_read_fields[orderField]?.includes('order_item');
+  const canEditOrderLinks = Boolean(
+    canReadOrderLinks &&
+      allowed(orderField) &&
+      currentRights?.can_select_orders &&
+      currentRights.child_write_fields[orderField]?.includes('order_item') &&
+      !context?.hidden_links,
+  );
+  const visibleOrderCount =
+    orderCount ?? context?.item.rehab_order_items?.length ?? 0;
   const availableTabs = Object.entries(tabFields)
     .filter(([key, fields]) =>
       key === 'orders'
@@ -316,6 +328,9 @@ export default function TherapyCatalog() {
                 : canSave
                   ? '编辑治疗项目'
                   : '治疗项目详情'}
+              {creating && tab !== 'basic' && draftName && (
+                <small>{draftName}</small>
+              )}
               {context && (
                 <small>
                   {[
@@ -723,21 +738,36 @@ export default function TherapyCatalog() {
               },
               {
                 key: 'orders',
-                label: '关联医嘱项目',
+                label: (
+                  <span className={styles.tabLabel}>
+                    关联医嘱项目
+                    {visibleOrderCount > 0 && !context?.hidden_links && (
+                      <span aria-hidden className={styles.tabCount}>
+                        {visibleOrderCount}
+                      </span>
+                    )}
+                  </span>
+                ),
                 children: (
-                  <div className={styles.stack}>
+                  <div
+                    className={styles.stack}
+                    inert={saving}
+                    aria-busy={saving}
+                  >
+                    {canSave &&
+                      !canEditOrderLinks &&
+                      !context?.hidden_links && (
+                        <Alert
+                          type="info"
+                          showIcon
+                          title="当前账号可以查看关联医嘱项目，修改关联需要相应权限。"
+                        />
+                      )}
                     <TherapyOrderLinks
                       key={editor?.name || 'new'}
                       initial={context?.item.rehab_order_items || []}
-                      editable={Boolean(
-                        canReadOrderLinks &&
-                          allowed(orderField) &&
-                          currentRights?.can_select_orders &&
-                          currentRights.child_write_fields[
-                            orderField
-                          ]?.includes('order_item') &&
-                          !context?.hidden_links,
-                      )}
+                      editable={canEditOrderLinks}
+                      onCountChange={setOrderCount}
                       ref={(handle) => {
                         relationRefs.current[orderField] = handle;
                       }}
