@@ -1,3 +1,8 @@
+.shell [class~="ant-pro-global-header-right-content"] {
+  /* biome-ignore lint/complexity/noImportantStyles: override ProLayout's inline minimum so the same layout can resize without discarding active forms. */
+  min-width: max-content !important;
+}
+
 .search {
   padding: 8px 10px;
 }

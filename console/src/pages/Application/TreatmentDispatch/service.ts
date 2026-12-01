@@ -13,6 +13,7 @@ export type Options = {
   timezone: string;
   site_now: string;
   can_write: boolean;
+  can_filter_therapist?: boolean;
 };
 export type Row = {
   name: string;

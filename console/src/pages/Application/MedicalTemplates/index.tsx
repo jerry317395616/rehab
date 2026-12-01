@@ -58,6 +58,7 @@ export default function MedicalTemplates() {
   const [options, setOptions] = useState<S.Options>();
   const [optionsError, setOptionsError] = useState('');
   const [draft, setDraft] = useState<{ row?: S.Detail; copy?: S.Detail }>();
+  const viewRequest = useRef(0);
   const [previous, setPrevious] = useState<S.Detail>();
   const [categoryDirectory, setCategoryDirectory] = useState<{
     company?: string;
@@ -87,6 +88,7 @@ export default function MedicalTemplates() {
   }, []);
 
   function open(next?: { row?: S.Detail; copy?: S.Detail }) {
+    viewRequest.current++;
     setSaveError('');
     setDraft(next);
     setPrevious(undefined);
@@ -94,14 +96,18 @@ export default function MedicalTemplates() {
   }
 
   async function view(name: string) {
+    let request = ++viewRequest.current;
     try {
       const detail = await S.detail(name);
+      if (request !== viewRequest.current) return;
       open({ row: detail });
+      request = viewRequest.current;
       if (detail.previous_template) {
-        setPrevious(await S.detail(detail.previous_template));
+        const prior = await S.detail(detail.previous_template);
+        if (request === viewRequest.current) setPrevious(prior);
       }
     } catch (reason) {
-      message.error(errorMessage(reason));
+      if (request === viewRequest.current) message.error(errorMessage(reason));
     }
   }
 

@@ -16,6 +16,7 @@ import { type RehabUser, statusOf } from '@/services/rehab/auth';
 import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
 import ApplicationNavigation from './ApplicationNavigation';
+import navigationStyles from './ApplicationNavigation.module.css';
 import ChargeCatalog from './ChargeCatalog';
 import ChargeInvoice from './ChargeCatalog/ChargeInvoice';
 import OrderCatalog from './ChargeCatalog/OrderCatalog';
@@ -178,11 +179,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
       {screens.md ? '返回应用桌面' : null}
     </Button>
   );
-  // ProLayout retains measured action width; reset it when the header changes shape.
   return (
     <ProLayout
-      key={screens.md ? 'desktop' : 'mobile'}
       {...defaultSettings}
+      className={navigationStyles.shell}
       title={data?.app.title || '应用'}
       logo={safeApplicationPath(data?.app.logo) || defaultSettings.logo}
       layout="mix"

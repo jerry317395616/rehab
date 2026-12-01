@@ -91,6 +91,7 @@ export default function RolePermissions({
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setCatalog(undefined);
     setFailure(undefined);
     setDenied(false);
     contexts.current.clear();
@@ -441,6 +442,7 @@ export default function RolePermissions({
             <Button
               type="primary"
               disabled={!changed || Boolean(opening) || changed > 100}
+                aria-label={changed ? `预览并保存（${changed}）` : '预览并保存'}
               loading={busy}
               onClick={() => {
                 void review();
@@ -568,12 +570,16 @@ export default function RolePermissions({
         title="确认角色业务权限变更"
         width={{ xs: '95%', md: 760 }}
         okText="确认保存"
+        okButtonProps={{ 'aria-label': '确认保存' }}
         cancelText="继续配置"
         confirmLoading={busy}
+        closable={!busy}
         mask={{ closable: false }}
         keyboard={!busy}
         cancelButtonProps={{ disabled: busy }}
-        onCancel={() => setPreview(undefined)}
+        onCancel={() => {
+          if (!working.current) setPreview(undefined);
+        }}
         onOk={() => {
           void save();
         }}

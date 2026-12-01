@@ -103,10 +103,16 @@ class TherapyCatalogTest(unittest.TestCase):
         self.modules.stop()
 
     def test_pending_tasks_prevent_execution_rule_changes(self):
-        self.doc.default_duration = 45
+        self.doc.rehab_gap_minutes = 15
         self.frappe.db.exists.side_effect = lambda dt, *args: dt == "Rehab Treatment Task"
         with self.assertRaisesRegex(Invalid, "待执行任务"):
             self.module.validate(self.doc)
+
+    def test_pending_tasks_allow_new_duration_for_future_prescriptions(self):
+        self.doc.default_duration = 45
+        self.frappe.db.exists.side_effect = lambda dt, *args: dt == "Rehab Treatment Task"
+        self.module.validate(self.doc)
+        self.assertEqual(self.doc.default_duration, 45)
 
     def test_declarative_flags_do_not_change_active_task_policy(self):
         self.doc.rehab_fixed_time_booking = 1

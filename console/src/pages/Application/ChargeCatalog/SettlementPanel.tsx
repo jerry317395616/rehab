@@ -123,9 +123,13 @@ export default function SettlementPanel({
   const retry = useRef<{ input: string; id: string }>(undefined);
   const sending = useRef(false);
   const previewRevision = useRef(0);
+  const pendingPreview = useRef<number | undefined>(undefined);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   function resetPreview() {
     previewRevision.current += 1;
+    pendingPreview.current = undefined;
+    setPreviewLoading(false);
     setCreditPreview(undefined);
     setOperationError(undefined);
   }
@@ -391,6 +395,13 @@ export default function SettlementPanel({
                   : actionText[selected],
             },
             submitButtonProps: {
+              'aria-label':
+                selected === 'credit' && !creditPreview
+                  ? '预览退费'
+                  : actionText[selected],
+              ...(selected === 'credit' && !creditPreview
+                ? { loading: previewLoading }
+                : {}),
               disabled:
                 payment &&
                 (!detail.modes.length ||
@@ -417,19 +428,29 @@ export default function SettlementPanel({
               return false;
             }
             if (selected === 'credit' && !creditPreview) {
+              if (pendingPreview.current !== undefined) return false;
               const revision = ++previewRevision.current;
-              try {
-                const value = await post<CreditPreview>(
-                  'execution_settlement',
-                  'preview_credit',
-                  { name, session, version: invoice.version, quantities },
-                );
-                if (revision === previewRevision.current)
-                  setCreditPreview(value);
-              } catch (failure) {
-                if (revision === previewRevision.current)
-                  setOperationError(errorMessage(failure));
-              }
+              pendingPreview.current = revision;
+              setPreviewLoading(true);
+              void post<CreditPreview>(
+                'execution_settlement',
+                'preview_credit',
+                { name, session, version: invoice.version, quantities },
+              )
+                .then((value) => {
+                  if (revision === previewRevision.current)
+                    setCreditPreview(value);
+                })
+                .catch((failure) => {
+                  if (revision === previewRevision.current)
+                    setOperationError(errorMessage(failure));
+                })
+                .finally(() => {
+                  if (pendingPreview.current === revision) {
+                    pendingPreview.current = undefined;
+                    setPreviewLoading(false);
+                  }
+                });
               return false;
             }
             const data = {

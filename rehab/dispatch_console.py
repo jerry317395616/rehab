@@ -177,7 +177,14 @@ def display(doc, lock=False):
 def get_options():
     access()
     from rehab.team_console import options_for
-    return A.no_store(dict(companies=options_for("Company"), departments=options_for("Medical Department"), timezone=frappe.get_system_settings("time_zone"), site_now=str(now_datetime()), can_write=P.native("write") and P.native("create",P.RULE)))
+    return A.no_store(dict(
+        companies=options_for("Company"),
+        departments=options_for("Medical Department"),
+        timezone=frappe.get_system_settings("time_zone"),
+        site_now=str(now_datetime()),
+        can_write=P.native("write") and P.native("create", P.RULE),
+        can_filter_therapist=A.can("User", "read") and "full_name" in A.fields("User", ("full_name",)),
+    ))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

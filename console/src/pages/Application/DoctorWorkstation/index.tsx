@@ -176,7 +176,13 @@ export default function DoctorWorkstation({
         setError('');
       })
       .catch((e) => {
-        if (active) setError(errorMessage(e));
+        if (active)
+          setError(
+            errorMessage(
+              e,
+              '当前账号无法访问医生工作站。请联系管理员核对患者、就诊来源和康复医嘱的访问权限，授权后重试。',
+            ),
+          );
       });
     return () => {
       active = false;

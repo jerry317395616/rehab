@@ -18,7 +18,7 @@ vi.mock('@umijs/max', () => ({
   history: { block: () => () => {} },
   request: vi.fn(),
 }));
-it('只显示范围内的对象，窄屏可筛选并预览逐项修改的权限', async () => {
+it('窄屏筛选及预览权限，保存受阻时保留修改并防止重复提交', async () => {
   const role = 'Rehab Therapist';
   await page.viewport(390, 844);
   const standard = {
@@ -101,4 +101,59 @@ it('只显示范围内的对象，窄屏可筛选并预览逐项修改的权限'
     },
   ]);
   expect(api.savePermissions).not.toHaveBeenCalled();
+  let failSave!: (error: Error) => void;
+  api.savePermissions.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        failSave = reject;
+      }),
+  );
+  const confirm = page.getByRole('button', { name: '确认保存' });
+  const submitButton = confirm.element() as HTMLButtonElement;
+  await confirm.click();
+  await vi.waitFor(() => expect(api.savePermissions).toHaveBeenCalledTimes(1));
+  expect(
+    page.getByRole('dialog').element().querySelector('button.ant-modal-close'),
+  ).toBeNull();
+  submitButton.click();
+  expect(api.savePermissions).toHaveBeenCalledTimes(1);
+  failSave(new Error('connection interrupted'));
+  await expect.element(page.getByText(/待保存内容已保留/)).toBeVisible();
+  await expect
+    .element(page.getByText('待保存（1）', { exact: true }))
+    .toBeVisible();
+  api.savePermissions.mockResolvedValueOnce({ saved: 1 });
+  await page.getByRole('button', { name: '预览并保存（1）' }).click();
+  await confirm.click();
+  await expect
+    .element(page.getByText('已保存 1 个业务对象的角色权限'))
+    .toBeVisible();
+  expect(api.savePermissions).toHaveBeenCalledTimes(2);
+});
+
+it('重新加载后权限已撤回时关闭旧的授权目录', async () => {
+  const role = 'Rehab Therapist';
+  api.getPermissionCatalog
+    .mockResolvedValueOnce({
+      role: 'Rehab Therapist',
+      label: '康复治疗师',
+      editable_role: true,
+      objects: [],
+    })
+    .mockRejectedValueOnce({ response: { status: 403 } });
+  await render(
+    <App>
+      <RolePermissions role={role} onClose={vi.fn()} />
+    </App>,
+  );
+  await expect
+    .element(page.getByRole('heading', { name: '康复治疗师 · 业务权限' }))
+    .toBeVisible();
+  await page.getByRole('button', { name: /重新加载/ }).click();
+  await expect
+    .element(page.getByText('当前账号没有执行此操作的权限，请重新核对授权。'))
+    .toBeVisible();
+  await expect
+    .element(page.getByLabelText('搜索业务对象'))
+    .not.toBeInTheDocument();
 });

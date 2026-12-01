@@ -31,6 +31,7 @@ export default function WriterEditor({
   const frame = useRef<HTMLIFrameElement>(null);
   const [variable, setVariable] = useState<string>();
   const [error, setError] = useState('');
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
 
   function editor() {
@@ -65,6 +66,8 @@ export default function WriterEditor({
   }
 
   async function save() {
+    if (saving.current) return;
+    saving.current = true;
     setError('');
     setBusy(true);
     try {
@@ -73,6 +76,7 @@ export default function WriterEditor({
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }

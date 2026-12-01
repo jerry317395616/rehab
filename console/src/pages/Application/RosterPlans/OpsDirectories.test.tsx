@@ -136,6 +136,45 @@ it.each([
     ).toHaveLength(0);
   },
 );
+it.each([false, true])(
+  'loads the dispatch staff selector only with directory access (%s)',
+  async (canFilter) => {
+    server.get.mockImplementation(async (_module, method) => {
+      if (method === 'get_options')
+        return { ...options, can_filter_therapist: canFilter };
+      return method === 'references' ? [] : empty;
+    });
+    await render(
+      <App>
+        <TreatmentDispatch />
+      </App>,
+    );
+    await expect
+      .element(page.getByRole('heading', { name: '分派队列' }))
+      .toBeVisible();
+    const requestKinds = () =>
+      server.get.mock.calls
+        .filter(([, method]) => method === 'references')
+        .map(([, , p]) => p.kind);
+    await expect
+      .poll(() =>
+        server.get.mock.calls.some(([, method]) => method === 'get_orders'),
+      )
+      .toBe(true);
+    const expand = page.getByText(/^(展开|Expand)$/);
+    if (expand.elements().length) await expand.first().click();
+    if (canFilter) {
+      await expect
+        .element(page.getByRole('combobox', { name: /^责任治疗师/ }))
+        .toBeVisible();
+    } else {
+      await expect
+        .element(page.getByRole('combobox', { name: /^责任治疗师/ }))
+        .not.toBeInTheDocument();
+      expect(requestKinds()).not.toContain('person');
+    }
+  },
+);
 it('filters therapist groups on the server, renders labeled mobile rows and opens a read-only detail', async () => {
   await page.viewport(390, 844);
   server.get.mockImplementation(async (_m, method) => {

@@ -10,6 +10,35 @@ vi.mock('@umijs/max', () => ({
   history: { block: () => () => {} },
 }));
 
+it('identifies the missing visit access and can reopen the workstation after authorization', async () => {
+  api.mockReset();
+  api
+    .mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {
+          _server_messages: JSON.stringify([
+            JSON.stringify({ message: '缺少门诊接诊或住院记录读取权限。' }),
+          ]),
+        },
+      },
+    })
+    .mockResolvedValue({ message: { doctor: [] } });
+  await render(
+    <App>
+      <DoctorWorkstation />
+    </App>,
+  );
+  await expect
+    .element(page.getByText(/当前账号无法读取就诊来源/))
+    .toBeVisible();
+  expect(api).toHaveBeenCalledTimes(1);
+  await page.getByRole('button', { name: /重\s*试/ }).click();
+  await expect
+    .element(page.getByRole('button', { name: '选择患者' }))
+    .toBeVisible();
+});
+
 it('opens the exact encounter handed over by registration without selecting the patient a second time', async () => {
   api.mockImplementation(async (url, config) => {
     if (url.endsWith('.get_options')) return { message: { doctor: [] } };

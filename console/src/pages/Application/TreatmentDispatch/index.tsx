@@ -118,7 +118,9 @@ export default function TreatmentDispatch({
       title: '责任治疗师',
       dataIndex: 'therapist',
       valueType: 'select',
-      ...reference('person'),
+      ...(options?.can_filter_therapist
+        ? reference('person')
+        : { search: false }),
       render: (_, r) => (
         <Space wrap>
           <span>{r.responsibility}</span>
