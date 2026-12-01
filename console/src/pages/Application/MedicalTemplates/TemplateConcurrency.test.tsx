@@ -82,10 +82,21 @@ it('retains the most recently opened template if a previous detail request finis
     .element(modal.getByRole('textbox', { name: /模板名称/ }))
     .toHaveValue('乙模板');
 });
-it('inserts the chosen field, retains Writer content after a failed sync and sends only one retry', async () => {
+it('opens the saved Writer body, recovers a local alternative by choice and retains edits through one retry', async () => {
   await page.viewport(390, 844);
   const updated = makeRow('门诊模板');
-  api.sync.mockRejectedValueOnce(new Error('同步失败'));
+  api.sync.mockRejectedValueOnce({
+    response: {
+      status: 417,
+      data: {
+        _server_messages: JSON.stringify([
+          JSON.stringify({
+            message: '当前记录正被其他操作处理，本次操作已回滚，请刷新后重试。',
+          }),
+        ]),
+      },
+    },
+  });
   let complete: ((row: Detail) => void) | undefined;
   api.sync.mockImplementationOnce(
     () =>
@@ -99,6 +110,7 @@ it('inserts the chosen field, retains Writer content after a failed sync and sen
       <WriterEditor
         name="T1"
         session={{ url: '/writer/w/qa-body', modified: 'v1' }}
+        savedBody="<p>上次保存的正文</p>"
         fields={{ patient_name: '患者姓名' }}
         onClose={vi.fn()}
         onSave={saved}
@@ -111,29 +123,65 @@ it('inserts the chosen field, retains Writer content after a failed sync and sen
   await expect
     .poll(() => frame?.contentDocument?.location.pathname)
     .toBe('/writer/w/qa-body');
+  await expect.poll(() => !!frame?.contentDocument?.body).toBe(true);
   const doc = frame?.contentDocument;
   if (!doc) throw new Error('未载入嵌入页');
   const el = doc.createElement('div');
   el.className = 'tiptap ProseMirror';
   el.contentEditable = 'true';
+  el.innerHTML = '<p>本机暂存内容</p>';
   const insert = vi.fn((token: string) => {
-    el.textContent = token;
+    el.lastElementChild?.append(token);
+    return true;
+  });
+  const setContent = vi.fn((html: string) => {
+    el.innerHTML = html;
     return true;
   });
   Object.assign(el, {
     editor: {
       getHTML: () => el.innerHTML,
-      commands: { focus: vi.fn(), insertContent: insert },
+      commands: { focus: vi.fn(), insertContent: insert, setContent },
     },
   });
   doc.body.appendChild(el);
+  await expect.poll(() => el.innerHTML).toBe('<p>上次保存的正文</p>');
+  expect(setContent).toHaveBeenCalledWith('<p>上次保存的正文</p>', {
+    emitUpdate: false,
+  });
+  const restore = page
+    .getByRole('alert')
+    .getByRole('button', { name: '使用本机正文' });
+  await restore.click();
+  await page.getByRole('button', { name: '保留当前编辑内容' }).click();
+  expect(el.innerHTML).toBe('<p>上次保存的正文</p>');
+  await restore.click();
+  await page
+    .getByRole('dialog')
+    .filter({ hasText: '用本机正文替换当前编辑内容？' })
+    .getByRole('button', { name: '使用本机正文' })
+    .click();
+  await expect.poll(() => el.innerHTML).toBe('<p>本机暂存内容</p>');
+  expect(api.sync).not.toHaveBeenCalled();
   await page.getByRole('combobox', { name: '模板字段' }).click();
   await page.getByText('患者姓名', { exact: true }).last().click();
   await page.getByRole('button', { name: '插入字段' }).click();
   expect(insert).toHaveBeenCalledWith('{{patient_name}}');
+  await page.getByRole('button', { name: /^(close|关闭)$/i }).click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  expect(el.innerHTML).toBe('<p>本机暂存内容{{patient_name}}</p>');
   const save = page.getByRole('button', { name: /保存模板正文/ });
   await save.click();
-  await expect.element(page.getByRole('alert')).toBeVisible();
+  await expect
+    .element(
+      page
+        .getByRole('alert')
+        .getByText(
+          '模板暂时被占用，正文仍在当前编辑窗口。请稍后再次点击「保存模板正文」。',
+          { exact: true },
+        ),
+    )
+    .toBeVisible();
   await expect
     .poll(() => save.element().classList.contains('ant-btn-loading'))
     .toBe(false);
@@ -141,7 +189,11 @@ it('inserts the chosen field, retains Writer content after a failed sync and sen
   button.click();
   button.click();
   await expect.poll(() => api.sync.mock.calls.length).toBe(2);
-  expect(api.sync.mock.lastCall).toEqual(['T1', 'v1', '{{patient_name}}']);
+  expect(api.sync.mock.lastCall).toEqual([
+    'T1',
+    'v1',
+    '<p>本机暂存内容{{patient_name}}</p>',
+  ]);
   complete?.(updated);
   await expect.poll(() => saved.mock.calls.length).toBe(1);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(391);

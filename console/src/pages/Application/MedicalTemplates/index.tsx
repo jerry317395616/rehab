@@ -648,6 +648,7 @@ export default function MedicalTemplates() {
         <WriterEditor
           name={row.name}
           session={writer}
+          savedBody={row.rich_body}
           fields={options?.placeholders ?? {}}
           onClose={() => setWriter(undefined)}
           onSave={(updated) => {
