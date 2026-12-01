@@ -39,6 +39,11 @@ import {
 
 type Draft = { context: PermissionContext; rules: PermissionRule[] };
 
+const appLabels = new Map([
+  ['rehab', '康复应用'],
+  ['healthcare', '医疗管理应用'],
+]);
+
 export default function RolePermissions({
   role,
   onClose,
@@ -131,7 +136,7 @@ export default function RolePermissions({
       { key: 'all', title: '全部可管理业务对象' },
       ...[...apps].map(([app, modules]) => ({
         key: `app:${app}`,
-        title: app,
+        title: appLabels.get(app) ?? app,
         children: [...modules].map(([module, label]) => ({
           key: `module:${module}`,
           title: label,

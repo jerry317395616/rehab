@@ -6,6 +6,8 @@ from ione_core import console_roles as roles
 
 from rehab.role_catalog import JOBS
 
+PERMISSION_APPS = ("rehab", "healthcare")
+
 
 def _restricted():
     return frappe.session.user not in ("Administrator", "Guest") and "康复系统管理员" in frappe.get_roles()
@@ -96,13 +98,27 @@ def get_catalog(role):
     if not _restricted():
         return permissions.get_catalog(role)
     _check(role)
-    return {**permissions.get_catalog(role), "label": JOBS[role]}
+    catalog = permissions.get_catalog(role)
+    return {**catalog, "label": JOBS[role],
+            "objects": [row for row in catalog["objects"] if row["app"] in PERMISSION_APPS]}
+
+
+def _check_permission_objects(names):
+    if not names or not all(isinstance(name, str) and name for name in names):
+        frappe.throw("请选择需要配置的业务对象。", frappe.ValidationError)
+    modules = frappe.get_all("Module Def", filters={"app_name": ["in", PERMISSION_APPS]}, pluck="name")
+    allowed = frappe.get_all(
+        "DocType", filters={"name": ["in", names], "module": ["in", modules]}, pluck="name"
+    ) if modules else []
+    if set(names) - set(allowed):
+        frappe.throw("当前账号仅可配置康复和医疗管理应用的业务权限。", frappe.PermissionError)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def permission_context(role, doctype):
     if _restricted():
         _check(role)
+        _check_permission_objects([doctype])
     return permissions.get_context(role, doctype)
 
 
@@ -146,9 +162,20 @@ def save_role(data):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def preview_permissions(data):
-    return permissions.preview_change(_checked_data(data))
+    return permissions.preview_change(_permission_data(data))
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_permissions(data):
-    return permissions.save_permissions(_checked_data(data))
+    return permissions.save_permissions(_permission_data(data))
+
+
+def _permission_data(data):
+    if _restricted():
+        data = management.payload(data, {"role", "changes", "token"})
+        _check(data.get("role"))
+        changes = data.get("changes")
+        if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
+            frappe.throw("请一次提交 1 到 100 个业务对象的变更。", frappe.ValidationError)
+        _check_permission_objects([row.get("doctype") if isinstance(row, dict) else None for row in changes])
+    return data

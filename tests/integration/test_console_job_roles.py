@@ -54,3 +54,34 @@ class RehabConsoleRoleTests(unittest.TestCase):
         frappe.set_user("Administrator")
         self.assertEqual(api.get_role("System Manager")["name"], "System Manager")
         self.assertGreater(api.get_roles(page_size=1)["total"], len(JOBS))
+
+    def test_business_permissions_intersect_delegated_modules_with_the_two_apps(self):
+        from ione_core.console_permission_policy import provision_business_manager
+
+        account, role = frappe.session.user, "Rehab Therapist"
+        allowed = ("Rehab Order Item", "Healthcare Practitioner")
+        other = "Sales Invoice"
+        modules = {frappe.db.get_value("DocType", name, "module") for name in (*allowed, other)}
+        frappe.set_user("Administrator")
+        provision_business_manager("康复系统管理员", modules=modules)
+        self.assertIn(other, {row["doctype"] for row in api.get_catalog(role)["objects"]})
+        frappe.set_user(account)
+        objects = api.get_catalog(role)["objects"]
+        self.assertEqual({row["app"] for row in objects}, {"healthcare", "rehab"})
+        for name in allowed:
+            self.assertIn(name, {row["doctype"] for row in objects})
+            self.assertEqual(api.permission_context(role, name)["doctype"], name)
+        with self.assertRaises(frappe.PermissionError):
+            api.permission_context(role, other)
+        changes = [{"doctype": name, "version": "", "rules": []} for name in (allowed[0], other)]
+        for method in (api.preview_permissions, api.save_permissions):
+            with self.subTest(method=method.__name__), self.assertRaises(frappe.PermissionError):
+                method(frappe.as_json({"role": role, "changes": changes}))
+
+        # Removing delegated Healthcare access also removes it from this narrower catalog.
+        frappe.set_user("Administrator")
+        provision_business_manager("康复系统管理员", modules=["Rehab"])
+        frappe.set_user(account)
+        self.assertEqual({row["app"] for row in api.get_catalog(role)["objects"]}, {"rehab"})
+        with self.assertRaises(frappe.PermissionError):
+            api.permission_context(role, allowed[1])
