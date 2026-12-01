@@ -5,9 +5,10 @@ import {
   ProFormText,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Grid, Tabs } from 'antd';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import { creationError } from '../UserList/creationErrors';
+import styles from './DepartmentDirectory.module.css';
 import MedicalMappings from './MedicalMappings';
 import {
   createDepartment,
@@ -270,7 +271,7 @@ export default function DepartmentEditorDrawer({
               label: '部门资料',
               forceRender: true,
               children: (
-                <React.Fragment key="department-fields">
+                <div className={styles.editorFields}>
                   {context?.is_root && (
                     <Alert
                       type="info"
@@ -284,7 +285,7 @@ export default function DepartmentEditorDrawer({
                       name="name"
                       label="部门编号"
                       disabled
-                      extra="修改部门名称请使用列表中的“重命名”操作。"
+                      extra="可从部门列表的“更多操作”中重命名。"
                     />
                   )}
                   {visible.has('department_name') && (
@@ -320,7 +321,7 @@ export default function DepartmentEditorDrawer({
                         )
                       }
                       fieldProps={{ filterOption: false, allowClear: false }}
-                      extra="公司创建后保持不变。"
+                      extra="部门创建后无法更改所属公司。"
                     />
                   )}
                   {visible.has('parent_department') && (
@@ -362,7 +363,7 @@ export default function DepartmentEditorDrawer({
                       extra="只修改当前部门状态，下级部门分别管理。"
                     />
                   )}
-                </React.Fragment>
+                </div>
               ),
             },
             ...(!creating &&
