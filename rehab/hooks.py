@@ -56,6 +56,15 @@ doctype_js.update({name:'public/js/quality_data_forms.js' for name in ('Rehab Qu
 doctype_js.update({name:'public/js/insurance_action_forms.js' for name in ('Therapy Session','Sales Invoice')})
 
 override_whitelisted_methods = {
+    "ione_core.console_roles.get_roles": "rehab.console_job_roles.read_roles",
+    "ione_core.console_roles.get_role": "rehab.console_job_roles.get_role",
+    **{f"ione_core.console_role_management.{method}": f"rehab.console_job_roles.{method}"
+       for method in ("get_roles", "get_options", "get_context", "create_role", "preview_change",
+                      "save_role", "rename_role", "delete_role")},
+    "ione_core.console_role_permissions.get_catalog": "rehab.console_job_roles.get_catalog",
+    "ione_core.console_role_permissions.get_context": "rehab.console_job_roles.permission_context",
+    "ione_core.console_role_permissions.preview_change": "rehab.console_job_roles.preview_permissions",
+    "ione_core.console_role_permissions.save_permissions": "rehab.console_job_roles.save_permissions",
     "frappe.desk.page.setup_wizard.setup_wizard.initialize_system_settings_and_user":
         "rehab.setup_wizard.initialize_system_settings_and_user",
     "frappe.desk.page.setup_wizard.setup_wizard.setup_complete":
