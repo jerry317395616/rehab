@@ -3,15 +3,15 @@
     "umi": {
       "name": "umi",
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js",
+        "_0qvn99veycgo-.53cbdaab.async.js",
         "_0kkf_nsh9d96-.2c57829f.async.js",
         "_02_w_l1b1uvt0.2bf8e3fd.async.js",
         "_0dl27-qp8vovu.5dcff133.css",
-        "umi.6c033f78.js"
+        "umi.21df5a56.js"
       ],
       "assets": [
         {
-          "name": "_11zz12enru0ua.db1a8a49.async.js"
+          "name": "_0qvn99veycgo-.53cbdaab.async.js"
         },
         {
           "name": "_0kkf_nsh9d96-.2c57829f.async.js"
@@ -23,7 +23,7 @@
           "name": "_0dl27-qp8vovu.5dcff133.css"
         },
         {
-          "name": "umi.6c033f78.js"
+          "name": "umi.21df5a56.js"
         }
       ]
     }
@@ -310,11 +310,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "node_modules_0a-d73jdu01cs.2ebd5370.async.js",
-      "size": 327702,
+      "id": "node_modules_0a-d73jdu01cs.5ab4339c.async.js",
+      "size": 327734,
       "hash": "",
       "files": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ]
     },
     {
@@ -442,11 +442,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "node_modules_0a-d73jdu01cs.2ebd5370.async.js",
-      "size": 327702,
+      "id": "node_modules_0a-d73jdu01cs.5ab4339c.async.js",
+      "size": 327734,
       "hash": "",
       "files": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ]
     },
     {
@@ -466,11 +466,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js",
-      "size": 515361,
+      "id": "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js",
+      "size": 518883,
       "hash": "",
       "files": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ]
     },
     {
@@ -514,11 +514,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_0q6p95dednd5d.1c43fcb6.css",
-      "size": 14457,
+      "id": "src_pages_Application_1g1yvt699d336.43607784.css",
+      "size": 16782,
       "hash": "",
       "files": [
-        "src_pages_Application_0q6p95dednd5d.1c43fcb6.css"
+        "src_pages_Application_1g1yvt699d336.43607784.css"
       ]
     },
     {
@@ -526,11 +526,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_11zz12enru0ua.db1a8a49.async.js",
+      "id": "_0qvn99veycgo-.53cbdaab.async.js",
       "size": 10635,
       "hash": "",
       "files": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ]
     },
     {
@@ -574,11 +574,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "umi.6c033f78.js",
+      "id": "umi.21df5a56.js",
       "size": 11946,
       "hash": "",
       "files": [
-        "umi.6c033f78.js"
+        "umi.21df5a56.js"
       ]
     }
   ],
@@ -837,14 +837,14 @@
     },
     {
       "type": "asset",
-      "name": "node_modules_0a-d73jdu01cs.2ebd5370.async.js",
+      "name": "node_modules_0a-d73jdu01cs.5ab4339c.async.js",
       "info": {},
-      "size": 327702,
+      "size": 327734,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ]
     },
     {
@@ -945,14 +945,14 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js",
+      "name": "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js",
       "info": {},
-      "size": 515361,
+      "size": 518883,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ]
     },
     {
@@ -981,26 +981,26 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_0q6p95dednd5d.1c43fcb6.css",
+      "name": "src_pages_Application_1g1yvt699d336.43607784.css",
       "info": {},
-      "size": 14457,
+      "size": 16782,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_0q6p95dednd5d.1c43fcb6.css"
+        "src_pages_Application_1g1yvt699d336.43607784.css"
       ]
     },
     {
       "type": "asset",
-      "name": "_11zz12enru0ua.db1a8a49.async.js",
+      "name": "_0qvn99veycgo-.53cbdaab.async.js",
       "info": {},
       "size": 10635,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ]
     },
     {
@@ -1041,14 +1041,14 @@
     },
     {
       "type": "asset",
-      "name": "umi.6c033f78.js",
+      "name": "umi.21df5a56.js",
       "info": {},
       "size": 11946,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "umi.6c033f78.js"
+        "umi.21df5a56.js"
       ]
     },
     {
@@ -2541,15 +2541,15 @@
       "name": "node_modules/@ant-design/pro-components/es/field/ValueTypeToComponent.js",
       "id": 62199,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
-      "size": 880807
+      "size": 880894
     },
     {
       "name": "node_modules/@ant-design/pro-components/es/field/components/Text/index.js",
       "id": 61143,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
       "size": 207
     },
@@ -2557,7 +2557,7 @@
       "name": "node_modules/@ant-design/pro-components/es/utils/genCopyable/index.js",
       "id": 1067,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
       "size": 11749
     },
@@ -2565,7 +2565,7 @@
       "name": "node_modules/@ant-design/pro-components/es/utils/useEditableArray/index.js",
       "id": 27967,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
       "size": 40138
     },
@@ -2573,7 +2573,7 @@
       "name": "node_modules/antd/es/badge/index.js",
       "id": 68074,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
       "size": 28172
     },
@@ -2581,7 +2581,7 @@
       "name": "node_modules/antd/es/divider/index.js",
       "id": 14173,
       "chunks": [
-        "node_modules_0a-d73jdu01cs.2ebd5370.async.js"
+        "node_modules_0a-d73jdu01cs.5ab4339c.async.js"
       ],
       "size": 207
     },
@@ -2690,10 +2690,18 @@
       "size": 794
     },
     {
+      "name": "src/pages/Application/DepartmentList/DepartmentCreateForm.module.css",
+      "id": 50456,
+      "chunks": [
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
+      ],
+      "size": 432
+    },
+    {
       "name": "src/pages/Application/DepartmentList/DepartmentDirectory.module.css",
       "id": 93444,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ],
       "size": 892
     },
@@ -2701,7 +2709,7 @@
       "name": "src/pages/Application/RoleList/RoleDirectory.module.css",
       "id": 77785,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ],
       "size": 725
     },
@@ -2709,7 +2717,7 @@
       "name": "src/pages/Application/TreatmentBooking/BookingPanel.module.css",
       "id": 4742,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ],
       "size": 323
     },
@@ -2717,7 +2725,7 @@
       "name": "src/pages/Application/TreatmentBooking/TherapistDay.module.css",
       "id": 18989,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ],
       "size": 744
     },
@@ -2725,9 +2733,9 @@
       "name": "src/pages/Application/index.tsx",
       "id": 94669,
       "chunks": [
-        "src_pages_Application_0ty-5inlnwm5i.4fa7d379.async.js"
+        "src_pages_Application_1uw8vxgt65t41.c8b3c3eb.async.js"
       ],
-      "size": 1137551
+      "size": 1145671
     },
     {
       "name": "node_modules/@ant-design/icons/es/icons/ApartmentOutlined.js",
@@ -2813,7 +2821,7 @@
       "name": "node_modules/antd/es/skeleton/index.js",
       "id": 81867,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 204
     },
@@ -2821,7 +2829,7 @@
       "name": "node_modules/dayjs/plugin/advancedFormat.js",
       "id": 42022,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 1219
     },
@@ -2829,7 +2837,7 @@
       "name": "node_modules/dayjs/plugin/customParseFormat.js",
       "id": 24263,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 4808
     },
@@ -2837,7 +2845,7 @@
       "name": "node_modules/dayjs/plugin/localeData.js",
       "id": 55166,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 2386
     },
@@ -2845,7 +2853,7 @@
       "name": "node_modules/dayjs/plugin/weekOfYear.js",
       "id": 71713,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 864
     },
@@ -2853,7 +2861,7 @@
       "name": "node_modules/dayjs/plugin/weekYear.js",
       "id": 18404,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 437
     },
@@ -2861,7 +2869,7 @@
       "name": "node_modules/dayjs/plugin/weekday.js",
       "id": 50562,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 464
     },
@@ -2869,7 +2877,7 @@
       "name": "src/.umi-production/core/EmptyRoute.tsx",
       "id": 54141,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 289
     },
@@ -2877,7 +2885,7 @@
       "name": "src/.umi-production/plugin-layout/Layout.tsx",
       "id": 20079,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 473
     },
@@ -2885,7 +2893,7 @@
       "name": "src/pages/Application/index.tsx",
       "id": 84649,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 1200
     },
@@ -2893,7 +2901,7 @@
       "name": "src/pages/Apps/index.tsx",
       "id": 29427,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 518
     },
@@ -2901,7 +2909,7 @@
       "name": "src/pages/Session/index.tsx",
       "id": 60158,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 870
     },
@@ -2909,7 +2917,7 @@
       "name": "src/pages/exception/404/index.tsx",
       "id": 55334,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 319
     },
@@ -2917,7 +2925,7 @@
       "name": "src/pages/user/login/index.tsx",
       "id": 50521,
       "chunks": [
-        "_11zz12enru0ua.db1a8a49.async.js"
+        "_0qvn99veycgo-.53cbdaab.async.js"
       ],
       "size": 622
     },

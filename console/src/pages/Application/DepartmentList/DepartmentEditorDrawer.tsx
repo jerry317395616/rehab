@@ -1,3 +1,4 @@
+import { ApartmentOutlined } from '@ant-design/icons';
 import {
   DrawerForm,
   ProFormSelect,
@@ -8,6 +9,8 @@ import { Alert, App, Button, Form, Grid, Tabs } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import { creationError } from '../UserList/creationErrors';
+import DepartmentCreateFields from './DepartmentCreateFields';
+import createStyles from './DepartmentCreateForm.module.css';
 import styles from './DepartmentDirectory.module.css';
 import MedicalMappings from './MedicalMappings';
 import {
@@ -39,6 +42,7 @@ export default function DepartmentEditorDrawer({
 }) {
   const [form] = Form.useForm<DepartmentValues>();
   const company = Form.useWatch('company', form);
+  const parent = Form.useWatch('parent_department', form);
   const { message, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const [options, setOptions] = useState<DepartmentOptions>();
@@ -68,8 +72,8 @@ export default function DepartmentEditorDrawer({
             form.setFieldsValue({
               company: editor.company,
               parent_department: editor.parent,
-              is_group: false,
-              disabled: false,
+              is_group: 0,
+              disabled: 0,
             });
           })
         : getDepartment(editor.department).then((value) => {
@@ -96,10 +100,13 @@ export default function DepartmentEditorDrawer({
     };
   }, [editor, attempt, form]);
   const creating = editor?.kind === 'create';
+  const canCreate = Boolean(
+    options?.can_create &&
+      options.create_fields.includes('department_name') &&
+      options.create_fields.includes('company'),
+  );
   const canSave = Boolean(
-    creating
-      ? options?.can_create
-      : editor?.kind === 'edit' && context?.can_edit,
+    creating ? canCreate : editor?.kind === 'edit' && context?.can_edit,
   );
   const fields = creating
     ? options?.create_fields || []
@@ -120,19 +127,91 @@ export default function DepartmentEditorDrawer({
       });
     else onClose();
   }
+  const placementFields = (
+    <>
+      {visible.has('company') && (
+        <ProFormSelect
+          name="company"
+          label="所属公司"
+          disabled={!creating || !allowed('company')}
+          rules={[{ required: true, message: '请选择公司' }]}
+          showSearch
+          debounceTime={300}
+          request={async ({ keyWords }) =>
+            searchDepartmentCompanies(
+              keyWords || (!creating && form.getFieldValue('company')) || '',
+            )
+          }
+          fieldProps={{
+            virtual: creating ? false : undefined,
+            filterOption: false,
+            allowClear: false,
+            'aria-label': '所属公司',
+          }}
+          placeholder="搜索并选择公司"
+          extra="创建后无法更改所属公司。"
+        />
+      )}
+      {visible.has('parent_department') && (
+        <ProFormSelect
+          key={creating ? company || 'no-company' : 'edit-parent'}
+          name="parent_department"
+          label="上级部门"
+          disabled={!allowed('parent_department') || !company}
+          params={{ company }}
+          showSearch
+          debounceTime={300}
+          request={async ({ keyWords }) =>
+            company
+              ? searchDepartmentParents(
+                  company,
+                  keyWords || '',
+                  editor && editor.kind !== 'create'
+                    ? editor.department
+                    : undefined,
+                )
+              : []
+          }
+          fieldProps={{
+            virtual: creating ? false : undefined,
+            filterOption: false,
+            allowClear: true,
+            'aria-label': '上级部门',
+          }}
+          placeholder={company ? '选择上级部门（可选）' : '请先选择所属公司'}
+          extra={
+            creating
+              ? '留空时挂在公共根节点下。'
+              : '仅可选择同公司启用的分组部门；留空放在公共根节点下。'
+          }
+        />
+      )}
+    </>
+  );
   return (
     <DrawerForm<DepartmentValues>
       name="department-editor"
       title={
-        creating
-          ? '新增部门'
-          : editor?.kind === 'edit'
-            ? '编辑部门'
-            : '部门详情'
+        creating ? (
+          <span className={createStyles.drawerTitle}>
+            <span className={createStyles.drawerIcon} aria-hidden="true">
+              <ApartmentOutlined />
+            </span>
+            {parent && visible.has('parent_department')
+              ? '新增下级部门'
+              : '新增部门'}
+          </span>
+        ) : editor?.kind === 'edit' ? (
+          '编辑部门'
+        ) : (
+          '部门详情'
+        )
       }
       open={Boolean(editor)}
       form={form}
-      width={screens.md ? 600 : '100%'}
+      width="min(var(--department-drawer-width, 600px), 100vw)"
+      disabled={saving}
+      scrollToFirstError={{ block: 'center', focus: true }}
       loading={loading}
       onValuesChange={(changed) => {
         dirty.current = true;
@@ -145,6 +224,15 @@ export default function DepartmentEditorDrawer({
       }}
       drawerProps={{
         destroyOnHidden: true,
+        rootClassName: creating ? createStyles.createDrawer : undefined,
+        styles: creating
+          ? {
+              body: {
+                background: 'var(--ant-color-bg-layout, #f5f7f7)',
+                padding: screens.sm ? 20 : 12,
+              },
+            }
+          : undefined,
         closable: !saving,
         keyboard: !saving,
         mask: { closable: !saving },
@@ -172,9 +260,16 @@ export default function DepartmentEditorDrawer({
         setSaving(true);
         setError(undefined);
         try {
-          const data = departmentValues(values, fields);
-          if (editor.kind === 'create') await createDepartment(data);
-          else if (context) {
+          const data = departmentValues(
+            editor.kind === 'create'
+              ? { parent_department: null, ...values }
+              : values,
+            fields,
+          );
+          if (editor.kind === 'create') {
+            const created = await createDepartment(data);
+            void message.success(`部门“${created.name}”已创建。`);
+          } else if (context) {
             const preview = await previewDepartment(
               editor.department,
               context.department.modified,
@@ -210,7 +305,7 @@ export default function DepartmentEditorDrawer({
               preview.token,
             );
           } else return false;
-          void message.success(creating ? '部门已创建。' : '部门资料已保存。');
+          if (!creating) void message.success('部门资料已保存。');
           dirty.current = false;
           onSaved();
           onClose();
@@ -255,7 +350,25 @@ export default function DepartmentEditorDrawer({
           />
         )}
       </Form.Item>
-      {(options || context) && (
+      {creating &&
+        options &&
+        (canCreate ? (
+          <DepartmentCreateFields fields={options.create_fields}>
+            {placementFields}
+          </DepartmentCreateFields>
+        ) : (
+          <Alert
+            type="warning"
+            showIcon
+            title="当前账号无法创建部门"
+            description={
+              options.can_create
+                ? '请核对部门名称和所属公司的创建权限。'
+                : '请核对部门的新增权限。'
+            }
+          />
+        ))}
+      {!creating && context && (
         <Tabs
           activeKey={tab}
           onChange={(next) => {
@@ -280,73 +393,20 @@ export default function DepartmentEditorDrawer({
                       style={{ marginBottom: 16 }}
                     />
                   )}
-                  {!creating && (
-                    <ProFormText
-                      name="name"
-                      label="部门编号"
-                      disabled
-                      extra="可从部门列表的“更多操作”中重命名。"
-                    />
-                  )}
+                  <ProFormText
+                    name="name"
+                    label="部门编号"
+                    disabled
+                    extra="可从部门列表的“更多操作”中重命名。"
+                  />
                   {visible.has('department_name') && (
                     <ProFormText
                       name="department_name"
                       label="部门名称"
-                      disabled={!creating || !allowed('department_name')}
-                      rules={
-                        creating
-                          ? [
-                              {
-                                required: true,
-                                whitespace: true,
-                                message: '请输入部门名称',
-                              },
-                            ]
-                          : []
-                      }
-                      fieldProps={{ maxLength: 140 }}
+                      disabled
                     />
                   )}
-                  {visible.has('company') && (
-                    <ProFormSelect
-                      name="company"
-                      label="所属公司"
-                      disabled={!creating || !allowed('company')}
-                      rules={[{ required: true, message: '请选择公司' }]}
-                      showSearch
-                      debounceTime={300}
-                      request={async ({ keyWords }) =>
-                        searchDepartmentCompanies(
-                          keyWords || form.getFieldValue('company') || '',
-                        )
-                      }
-                      fieldProps={{ filterOption: false, allowClear: false }}
-                      extra="部门创建后无法更改所属公司。"
-                    />
-                  )}
-                  {visible.has('parent_department') && (
-                    <ProFormSelect
-                      name="parent_department"
-                      label="上级部门"
-                      disabled={!allowed('parent_department') || !company}
-                      params={{ company }}
-                      showSearch
-                      debounceTime={300}
-                      request={async ({ keyWords }) =>
-                        company
-                          ? searchDepartmentParents(
-                              company,
-                              keyWords || '',
-                              editor && editor.kind !== 'create'
-                                ? editor.department
-                                : undefined,
-                            )
-                          : []
-                      }
-                      fieldProps={{ filterOption: false, allowClear: true }}
-                      extra="仅可选择同公司启用的分组部门；留空放在公共根节点下。"
-                    />
-                  )}
+                  {placementFields}
                   {visible.has('is_group') && (
                     <ProFormSwitch
                       name="is_group"

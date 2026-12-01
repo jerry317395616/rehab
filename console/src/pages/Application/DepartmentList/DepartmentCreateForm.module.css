@@ -1,0 +1,136 @@
+.createDrawer {
+  --department-drawer-width: 660px;
+}
+.drawerTitle,
+.heading,
+.typeLabel strong,
+.status {
+  display: flex;
+  align-items: center;
+}
+.drawerTitle {
+  gap: 11px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.drawerIcon {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 9px;
+  background: #216e62;
+  color: white;
+  font-size: 17px;
+}
+.cards {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.card {
+  border: 1px solid var(--ant-color-border-secondary, #dce5e3);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgb(41 74 66 / 4%);
+}
+.card > [class~="ant-pro-card-header"] {
+  padding: 17px 20px 0;
+}
+.card > [class~="ant-pro-card-body"] {
+  padding: 15px 20px 18px;
+}
+.heading {
+  margin: 0;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.heading > span {
+  color: #28776b;
+}
+.cards [class~="ant-form-item"] {
+  margin-bottom: 14px;
+}
+.cards [class~="ant-form-item"]:last-child,
+.placement [class~="ant-form-item"] {
+  margin-bottom: 0;
+}
+.types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 10px;
+}
+.types > label {
+  display: flex;
+  align-items: center;
+  margin-inline-end: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border, #d7e2df);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.types > label:hover,
+.types > label:focus-within {
+  border-color: var(--ant-color-primary, #1677ff);
+}
+.types > [class~="ant-radio-wrapper-checked"] {
+  border-color: var(--ant-color-primary, #1677ff);
+  background: var(--ant-color-primary-bg, #edf5ff);
+}
+.typeLabel {
+  display: grid;
+  gap: 2px;
+}
+.typeLabel strong {
+  gap: 6px;
+  font-weight: 600;
+}
+.typeLabel small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ant-color-text-secondary, #5b6876);
+}
+.placement {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.placement > :only-child {
+  grid-column: 1 / -1;
+}
+.status {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--ant-color-bg-container, white);
+  border: 1px solid var(--ant-color-border-secondary, #dce5e3);
+  border-radius: 12px;
+}
+.statusHeading {
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .cards {
+    gap: 10px;
+  }
+  .card > [class~="ant-pro-card-header"] {
+    padding: 14px 14px 0;
+  }
+  .card > [class~="ant-pro-card-body"] {
+    padding: 12px 14px 14px;
+  }
+  .placement,
+  .types {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .types {
+    gap: 6px;
+  }
+  .types > label {
+    padding: 8px 10px;
+  }
+  .status {
+    padding: 10px 14px;
+  }
+}
