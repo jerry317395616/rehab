@@ -12,6 +12,7 @@ from ione_core.navigation import require_staff
 
 from rehab import charge_access as A
 from rehab import medical_staff as staff
+from rehab.personnel_jobs import validate_new_account
 from rehab.rehab.doctype.rehab_personnel_onboarding_receipt.rehab_personnel_onboarding_receipt import recording
 from rehab.screening_api import atomic
 
@@ -97,6 +98,7 @@ def _create_or_link(existing, account_values, employee_values, practitioner_valu
             A.fail("请选择已启用的个人工作台账号。")
         _check_links(ids, employee, practitioner)
     if account_values is not None:
+        validate_new_account(account_values)
         result = users.create_user(account_values)
         if combined and not result["can_login_console"]:
             A.fail("关联员工或医务档案需要启用的工作台账号，请选择可授权的桌面角色，或先办理档案。")

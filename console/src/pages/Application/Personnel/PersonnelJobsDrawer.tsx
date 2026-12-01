@@ -1,0 +1,190 @@
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Drawer,
+  Form,
+  Select,
+  Space,
+} from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../ChargeCatalog/feedback';
+import {
+  getPersonnelJobs,
+  type PersonnelJobs,
+  savePersonnelJobs,
+} from './service';
+
+export default function PersonnelJobsDrawer({
+  user,
+  onClose,
+  onSaved,
+}: {
+  user: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { message } = App.useApp();
+  const [jobs, setJobs] = useState<PersonnelJobs>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    setJobs(undefined);
+    setConfirmed(false);
+    getPersonnelJobs(user)
+      .then((result) => {
+        if (active) {
+          setJobs(result);
+          setSelected(result.selected);
+        }
+      })
+      .catch((reason) => {
+        if (active) setError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, attempt]);
+
+  const losesDesk =
+    jobs?.requires_desk &&
+    !jobs.options.some(
+      (item) => item.desk_access && selected.includes(item.name),
+    );
+  const changed =
+    jobs &&
+    (selected.length !== jobs.selected.length ||
+      selected.some((key) => !jobs.selected.includes(key)));
+
+  async function save() {
+    if (
+      !jobs?.can_edit ||
+      busy.current ||
+      !changed ||
+      (losesDesk && !confirmed)
+    )
+      return;
+    busy.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await savePersonnelJobs({
+        user,
+        modified: jobs.modified,
+        roles: selected,
+        confirm_loss_of_desk_access: !!losesDesk && confirmed,
+      });
+      message.success('康复岗位已保存');
+      onSaved();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Drawer
+      open
+      title="配置康复岗位"
+      size="min(480px, 100vw)"
+      onClose={() => {
+        if (!busy.current) onClose();
+      }}
+      loading={!jobs && !error}
+      footer={
+        <Space>
+          <Button disabled={saving} onClick={onClose}>
+            关闭
+          </Button>
+          {jobs?.can_edit && (
+            <Button
+              type="primary"
+              loading={saving}
+              disabled={!changed || (!!losesDesk && !confirmed)}
+              onClick={save}
+            >
+              保存岗位
+            </Button>
+          )}
+        </Space>
+      }
+    >
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            <Button
+              size="small"
+              disabled={saving}
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              重新加载
+            </Button>
+          }
+        />
+      )}
+      {jobs && (
+        <Form layout="vertical">
+          <Form.Item label="登录账号">{user}</Form.Item>
+          {jobs.can_edit && (
+            <Form.Item label="康复岗位" htmlFor="personnel-jobs">
+              <Select
+                id="personnel-jobs"
+                mode="multiple"
+                value={selected}
+                disabled={saving}
+                placeholder="选择康复岗位"
+                options={jobs.options.map((row) => ({
+                  value: row.name,
+                  label: row.label,
+                }))}
+                onChange={(values) => {
+                  setSelected(values);
+                  setConfirmed(false);
+                }}
+              />
+            </Form.Item>
+          )}
+          {jobs.fixed_jobs.length > 0 && (
+            <Form.Item label="只读岗位">{jobs.fixed_jobs.join('、')}</Form.Item>
+          )}
+          {jobs.profile_managed && (
+            <Alert
+              type="info"
+              showIcon
+              title="此人的岗位由角色配置统一管理。"
+            />
+          )}
+          {!jobs.can_edit && !jobs.profile_managed && (
+            <Alert
+              type="info"
+              showIcon
+              title="当前账号仅可查看此人的康复岗位。"
+            />
+          )}
+          {jobs.can_edit && losesDesk && changed && (
+            <Checkbox
+              checked={confirmed}
+              disabled={saving}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            >
+              确认移除最后一个工作台岗位，此人将无法进入工作台
+            </Checkbox>
+          )}
+        </Form>
+      )}
+    </Drawer>
+  );
+}

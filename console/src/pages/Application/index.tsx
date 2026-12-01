@@ -294,9 +294,14 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                 }}
                 projectRoute={routeFor('Rehab Staff Project Scope')}
                 teamRoute={routeFor('Rehab Therapy Team')}
-                renderDirectory={(source, keyword) => {
+                renderDirectory={(source, keyword, actions) => {
                   if (source === 'user')
-                    return <UserList initialKeyword={keyword} />;
+                    return (
+                      <UserList
+                        initialKeyword={keyword}
+                        personnelActions={actions}
+                      />
+                    );
                   if (source === 'employee')
                     return (
                       <EmployeeList

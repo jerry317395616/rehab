@@ -12,7 +12,7 @@ const scenarioDetails = {
   internal: { icon: MedicineBoxOutlined, description: '员工与医务档案' },
   staff: { icon: IdcardOutlined, description: '员工档案' },
   external: { icon: ContactsOutlined, description: '医务档案' },
-  account: { icon: SafetyCertificateOutlined, description: '登录与角色' },
+  account: { icon: SafetyCertificateOutlined, description: '登录与康复岗位' },
 };
 
 export function ScenarioChoices({

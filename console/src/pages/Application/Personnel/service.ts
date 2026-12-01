@@ -1,4 +1,33 @@
 import { get, post } from '../ChargeCatalog/service';
+import type { CreationOptions } from '../UserList/service';
+
+export function getPersonnelCreationOptions() {
+  return get<CreationOptions>('personnel_jobs', 'creation_options');
+}
+
+export type PersonnelJobs = {
+  user: string;
+  modified: string;
+  can_edit: boolean;
+  profile_managed: boolean;
+  options: CreationOptions['roles'];
+  selected: string[];
+  fixed_jobs: string[];
+  requires_desk: boolean;
+};
+
+export function getPersonnelJobs(user: string) {
+  return get<PersonnelJobs>('personnel_jobs', 'get_jobs', { user });
+}
+
+export function savePersonnelJobs(data: {
+  user: string;
+  modified: string;
+  roles: string[];
+  confirm_loss_of_desk_access: boolean;
+}) {
+  return post('personnel_jobs', 'save_jobs', data);
+}
 
 export const personnelViews = {
   user: 'User',

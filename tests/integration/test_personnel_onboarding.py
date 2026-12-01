@@ -7,6 +7,8 @@ import frappe
 
 from rehab import medical_staff as staff
 from rehab import personnel_onboarding as onboarding
+from rehab import personnel_jobs as jobs
+from rehab.role_catalog import JOBS
 from rehab import system_admin_bootstrap as bootstrap
 
 
@@ -147,6 +149,80 @@ class PersonnelOnboardingTests(unittest.TestCase):
         hits = list_people(view="user", keyword=self.email)
         self.assertEqual(hits["total"], 1)
         self.assertEqual((hits["data"][0]["user"], hits["data"][0]["user_type"]), (user, "Website User"))
+
+    def test_job_scope_for_creation_and_edits(self):
+        manager = "康复系统管理员"
+        if not frappe.db.exists("Custom DocPerm", {"parent": "User", "role": manager}):
+            defaults = bootstrap.baseline()
+            bootstrap.seed_permissions({**defaults, "permissions": {"User": defaults["permissions"]["User"]}})
+        self.assertEqual({r["name"] for r in jobs.creation_options()["roles"]}, set(JOBS))
+        operator = onboarding.save(self.request(account={**self.account, "roles": [manager]}))["user"]
+        target = frappe.get_doc(dict(doctype="User", email="target-" + self.email, first_name=self.label,
+                                     send_welcome_email=0, roles=[dict(role=k) for k in
+                                     (manager, "Accounts User", "Rehab Therapist")])).insert().name
+        frappe.set_user(operator)
+        expected = set(JOBS) - {manager}
+        self.assertEqual({r["name"] for r in jobs.creation_options()["roles"]}, expected)
+        candidate = "new-" + self.email
+        for forbidden in (manager, "Accounts User", "System Manager", "Rehab Refund Reviewer"):
+            with self.assertRaises(frappe.ValidationError):
+                onboarding.save(self.request(account={**self.account, "email": candidate, "roles": [forbidden]}))
+            self.assertFalse(frappe.db.exists("User", candidate))
+        onboarding.save(self.request(account={**self.account, "email": candidate,
+                                               "roles": ["Rehab Physician", "Rehab Therapist"]}))
+        state = jobs.get_jobs(target)
+        self.assertEqual(set(state["selected"]), {"Rehab Therapist"})
+        self.assertEqual(state["fixed_jobs"], [manager])
+        self.assertFalse(state["requires_desk"])
+        payload = dict(user=target, modified=state["modified"], roles=["Rehab Physician"])
+        for forbidden in (manager, "Accounts User"):
+            with self.assertRaises(frappe.ValidationError):
+                jobs.save_jobs({**payload, "roles": [forbidden]})
+        jobs.save_jobs(payload)
+        actual = {r.role for r in frappe.get_doc("User", target).roles}
+        self.assertEqual(actual & (set(JOBS) | {"Accounts User"}), {manager, "Accounts User", "Rehab Physician"})
+        with self.assertRaises(frappe.TimestampMismatchError):
+            jobs.save_jobs({**payload, "roles": []})
+        frappe.set_user("Administrator")
+        site_manager = frappe.get_doc(dict(doctype="User", email="site-" + self.email, first_name=self.label,
+                                           send_welcome_email=0, roles=[dict(role="System Manager")])).insert()
+        frappe.set_user(site_manager.name)
+        self.assertEqual({r["name"] for r in jobs.creation_options()["roles"]}, set(JOBS))
+        state = jobs.get_jobs(candidate)
+        jobs.save_jobs(dict(user=candidate, modified=state["modified"], roles=[manager]))
+        self.assertIn(manager, frappe.get_roles(candidate))
+
+    def test_pending_account_profiles_and_desk_confirmation(self):
+        pending = onboarding.save(self.request(account={**self.account, "roles": []}))["user"]
+        state = jobs.get_jobs(pending)
+        jobs.save_jobs(dict(user=pending, modified=state["modified"], roles=["Rehab Therapist"]))
+        state = jobs.get_jobs(pending)
+        self.assertTrue(state["requires_desk"])
+        empty = dict(user=pending, modified=state["modified"], roles=[])
+        with self.assertRaisesRegex(frappe.ValidationError, "工作台"):
+            jobs.save_jobs(empty)
+        jobs.save_jobs({**empty, "confirm_loss_of_desk_access": True})
+        self.assertEqual(frappe.db.get_value("User", pending, "user_type"), "Website User")
+        profile = frappe.get_doc(dict(doctype="Role Profile", role_profile=self.label,
+                                      roles=[dict(role="Rehab Therapist"), dict(role="Accounts User")]))
+        # This new test-only profile has no existing members to update in a background job.
+        with patch.object(profile, "queue_action"):
+            profile.insert()
+        target = frappe.get_doc("User", pending)
+        target.append("role_profiles", {"role_profile": profile.name})
+        target.save()
+        state = jobs.get_jobs(pending)
+        self.assertTrue(state["profile_managed"])
+        self.assertFalse(state["can_edit"])
+        with self.assertRaises(frappe.PermissionError):
+            jobs.save_jobs(dict(user=pending, modified=state["modified"], roles=[]))
+        for account in ("Guest", "Administrator"):
+            with self.assertRaises(frappe.PermissionError):
+                jobs.get_jobs(account)
+        portal = frappe.get_doc(dict(doctype="User", email="patient-" + self.email,
+                                     first_name=self.label, send_welcome_email=0, roles=[dict(role="Patient")])).insert()
+        with self.assertRaises(frappe.PermissionError):
+            jobs.get_jobs(portal.name)
 
     def test_unauthorized_clinician_cannot_create_accounts(self):
         user = onboarding.save(self.request(account=self.account))["user"]

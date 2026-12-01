@@ -74,6 +74,26 @@ def _staff_accounts(receipts, patient_access):
     return f" AND ({kind}) AND {dedicated}"
 
 
+def _staff_source(ids, fields, params):
+    sql = _source("User", USER_FIELDS, fields, ids, params)
+    if ids is not None:
+        sql += _staff_accounts(frappe.db.table_exists("Rehab Personnel Onboarding Receipt"),
+                               frappe.db.table_exists("Rehab Patient Access"))
+    return sql
+
+
+def require_staff_account(name):
+    policy = NavigationPolicy()
+    if name in ("Administrator", "Guest") or not (policy.administrator or policy.allows("DocType", "User")):
+        access.fail("当前账号无权维护此人员的康复岗位。", frappe.PermissionError)
+    params = NamedParameterWrapper()
+    ids = UserReadQuery().get_query(table="User", fields=["name"], filters={"name": name},
+                                    ignore_permissions=False, db_query_compat=True, order_by=None, limit=None)
+    sql = _staff_source(ids, [], params)
+    if not frappe.db.sql(sql, params.get_parameters()):
+        access.fail("当前账号无权维护此人员的康复岗位。", frappe.PermissionError)
+
+
 def _queries(rights, params):
     user_ids = employee_ids = practitioner_ids = None
     user_fields, employee_fields, practitioner_fields = [], [], []
@@ -92,10 +112,7 @@ def _queries(rights, params):
         practitioner_ids = clinical.directory_select(
             clinical._directory_profile(), filters=clinical.directory_scope(), **opts,
         )
-    users = _source("User", USER_FIELDS, user_fields, user_ids, params)
-    if user_ids is not None:
-        users += _staff_accounts(frappe.db.table_exists("Rehab Personnel Onboarding Receipt"),
-                                 frappe.db.table_exists("Rehab Patient Access"))
+    users = _staff_source(user_ids, user_fields, params)
     return (
         users,
         _source(hr.TYPE, EMPLOYEE_FIELDS, employee_fields, employee_ids, params),

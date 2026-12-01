@@ -29,7 +29,7 @@ import { errorMessage } from '../ChargeCatalog/feedback';
 import { choices } from '../EmployeeList/service';
 import { options as clinicalOptions } from '../MedicalStaff/service';
 import { creationError } from '../UserList/creationErrors';
-import { type CreationOptions, getCreationOptions } from '../UserList/service';
+import type { CreationOptions } from '../UserList/service';
 import {
   availablePlans,
   compatible,
@@ -46,6 +46,7 @@ import styles from './PersonnelDrawer.module.css';
 import { ScenarioChoices, Section } from './PersonnelLayout';
 import {
   getMappedDepartments,
+  getPersonnelCreationOptions,
   listPeople,
   type PersonnelResult,
   type PersonnelRights,
@@ -217,7 +218,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
     if (!rights.can_create_user) return;
     let active = true;
     setRolesError(undefined);
-    getCreationOptions()
+    getPersonnelCreationOptions()
       .then((data) => {
         if (!active) return;
         setRoles(data);
@@ -847,7 +848,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
                 {roles?.can_assign_roles && (
                   <ProFormSelect
                     name="roles"
-                    label="系统角色"
+                    label="康复岗位"
                     mode="multiple"
                     showSearch
                     options={roles.roles.map((r) => ({
@@ -866,7 +867,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
                                   ? Promise.resolve()
                                   : Promise.reject(
                                       new Error(
-                                        '请选择至少一个可进入工作台的角色',
+                                        '请选择至少一个可进入工作台的康复岗位',
                                       ),
                                     ),
                             },
@@ -886,7 +887,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
                             ]);
                           }}
                         >
-                          使用推荐角色「{roleHint.label}」
+                          使用推荐岗位「{roleHint.label}」
                         </Button>
                       ) : undefined
                     }

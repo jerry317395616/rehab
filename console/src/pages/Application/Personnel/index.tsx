@@ -16,8 +16,9 @@ import {
 } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
-import UserRolesDrawer from '../UserList/UserRolesDrawer';
+import type { PersonnelAccountActions } from '../UserList';
 import PersonnelDrawer from './PersonnelDrawer';
+import PersonnelJobsDrawer from './PersonnelJobsDrawer';
 import {
   listPeople,
   type PersonnelResult,
@@ -107,7 +108,11 @@ type Props = {
   routes: Partial<Record<Source, string>>;
   projectRoute?: string;
   teamRoute?: string;
-  renderDirectory: (source: Source, keyword?: string) => ReactNode;
+  renderDirectory: (
+    source: Source,
+    keyword: string | undefined,
+    actions: PersonnelAccountActions,
+  ) => ReactNode;
 };
 
 export default function Personnel({
@@ -147,7 +152,21 @@ export default function Personnel({
             {directories[directory.source]}
           </Typography.Text>
         </Space>
-        {renderDirectory(directory.source, directory.keyword)}
+        {renderDirectory(directory.source, directory.keyword, {
+          onCreate: rights?.can_create_user
+            ? () => {
+                setDirectory(undefined);
+                setView('user');
+                setDrawer({});
+              }
+            : undefined,
+          onEdit: rights?.can_edit_user_roles
+            ? (user) => {
+                setDirectory(undefined);
+                setRoleUser(user);
+              }
+            : undefined,
+        })}
       </>
     );
   }
@@ -331,17 +350,15 @@ export default function Personnel({
               );
               return (
                 <Space size="small">
-                  {row.user &&
-                    row.user_type === 'Website User' &&
-                    rights?.can_edit_user_roles && (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={() => setRoleUser(row.user)}
-                      >
-                        配置角色
-                      </Button>
-                    )}
+                  {row.user && rights?.can_edit_user_roles && (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => setRoleUser(row.user)}
+                    >
+                      配置康复岗位
+                    </Button>
+                  )}
                   {missing.length > 0 && row.user_type !== 'Website User' && (
                     <Button
                       size="small"
@@ -395,10 +412,12 @@ export default function Personnel({
         />
       )}
       {roleUser && (
-        <UserRolesDrawer
+        <PersonnelJobsDrawer
+          key={roleUser}
           user={roleUser}
           onClose={() => setRoleUser(undefined)}
           onSaved={() => {
+            setRoleUser(undefined);
             void table.current?.reload();
           }}
         />

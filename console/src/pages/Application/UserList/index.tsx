@@ -83,20 +83,29 @@ const columns: ProColumns<UserRow>[] = [
   },
 ];
 
+export type PersonnelAccountActions = {
+  onCreate?: () => void;
+  onEdit?: (user: string) => void;
+};
+
 export default function UserList({
   initialKeyword,
+  personnelActions,
 }: {
   initialKeyword?: string;
+  personnelActions?: PersonnelAccountActions;
 } = {}) {
   const actionRef = useRef<ActionType>(undefined);
   const [failure, setFailure] = useState<'403' | '500'>();
   const [roleAccess, setRoleAccess] = useState<RoleAccess>();
   const [roleUser, setRoleUser] = useState<string>();
+  const inPersonnel = !!personnelActions;
   const refreshRoleAccess = useCallback(() => {
+    if (inPersonnel) return;
     getRoleAccess()
       .then(setRoleAccess)
       .catch(() => setRoleAccess(undefined));
-  }, []);
+  }, [inPersonnel]);
   useEffect(refreshRoleAccess, [refreshRoleAccess]);
   if (failure) {
     return (
@@ -116,38 +125,75 @@ export default function UserList({
       <ProTable<UserRow, UserSearch>
         actionRef={actionRef}
         form={{ initialValues: { keyword: initialKeyword } }}
-        toolBarRender={() => [
-          <CreateUserDrawer
-            key="create-user"
-            onCreated={() => {
-              void actionRef.current?.reload();
-            }}
-          />,
-        ]}
+        toolBarRender={() =>
+          personnelActions
+            ? [
+                personnelActions.onCreate && (
+                  <Button
+                    key="add-person"
+                    type="primary"
+                    onClick={personnelActions.onCreate}
+                  >
+                    新增人员
+                  </Button>
+                ),
+              ]
+            : [
+                <CreateUserDrawer
+                  key="create-user"
+                  onCreated={() => {
+                    void actionRef.current?.reload();
+                  }}
+                />,
+              ]
+        }
         rowKey="name"
         columns={
-          roleAccess?.can_view
-            ? [
-                ...columns,
-                {
-                  title: '操作',
-                  key: 'role_actions',
-                  valueType: 'option',
-                  width: 140,
-                  fixed: 'right',
-                  render: (_, row) =>
-                    !roleAccess.is_administrator &&
-                    ['Administrator', 'Guest'].includes(row.name) ? null : (
-                      <Button type="link" onClick={() => setRoleUser(row.name)}>
-                        {roleAccess.can_edit &&
-                        !['Administrator', 'Guest'].includes(row.name)
-                          ? '角色与权限'
-                          : '查看角色'}
-                      </Button>
-                    ),
-                },
-              ]
-            : columns
+          personnelActions
+            ? personnelActions.onEdit
+              ? [
+                  ...columns,
+                  {
+                    title: '操作',
+                    valueType: 'option',
+                    key: 'personnel-jobs',
+                    render: (_, row) =>
+                      !['Administrator', 'Guest'].includes(row.name) && (
+                        <Button
+                          type="link"
+                          onClick={() => personnelActions.onEdit?.(row.name)}
+                        >
+                          配置康复岗位
+                        </Button>
+                      ),
+                  },
+                ]
+              : columns
+            : roleAccess?.can_view
+              ? [
+                  ...columns,
+                  {
+                    title: '操作',
+                    key: 'role_actions',
+                    valueType: 'option',
+                    width: 140,
+                    fixed: 'right',
+                    render: (_, row) =>
+                      !roleAccess.is_administrator &&
+                      ['Administrator', 'Guest'].includes(row.name) ? null : (
+                        <Button
+                          type="link"
+                          onClick={() => setRoleUser(row.name)}
+                        >
+                          {roleAccess.can_edit &&
+                          !['Administrator', 'Guest'].includes(row.name)
+                            ? '角色与权限'
+                            : '查看角色'}
+                        </Button>
+                      ),
+                  },
+                ]
+              : columns
         }
         request={getUsers}
         headerTitle="用户列表"
@@ -166,14 +212,16 @@ export default function UserList({
             window.dispatchEvent(new Event('rehab:session-expired'));
         }}
       />
-      <UserRolesDrawer
-        user={roleUser}
-        onClose={() => setRoleUser(undefined)}
-        onSaved={() => {
-          void actionRef.current?.reload();
-          refreshRoleAccess();
-        }}
-      />
+      {!inPersonnel && (
+        <UserRolesDrawer
+          user={roleUser}
+          onClose={() => setRoleUser(undefined)}
+          onSaved={() => {
+            void actionRef.current?.reload();
+            refreshRoleAccess();
+          }}
+        />
+      )}
     </>
   );
 }
