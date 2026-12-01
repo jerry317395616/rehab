@@ -1,0 +1,223 @@
+.panel {
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  color: var(--ant-color-text, #19292a);
+  min-width: 0;
+}
+.panel h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+.panel small,
+.muted {
+  color: var(--ant-color-text-secondary, #566965);
+  font-size: 12px;
+}
+.searchCard {
+  background: linear-gradient(110deg, #edf7f4 0%, #f7fbfa 85%);
+  border: 1px solid #cee5dc;
+  border-radius: 10px;
+}
+.searchCard [class~="ant-pro-card-body"] {
+  display: grid;
+  gap: 12px;
+  padding: 15px 18px;
+}
+.searchHeader,
+.sectionHeader,
+.heading,
+.actions,
+.option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.symbol,
+.lineIcon {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+}
+.symbol {
+  width: 35px;
+  height: 35px;
+  font-size: 18px;
+  color: white;
+  background: #226c60;
+}
+.searchHeader {
+  gap: 11px;
+}
+.searchHeader .muted {
+  display: block;
+  margin-top: 2px;
+}
+.picker {
+  width: 100%;
+  min-width: 0;
+}
+.option,
+.sectionHeader {
+  justify-content: space-between;
+}
+.option > span:first-child {
+  display: grid;
+  min-width: 0;
+}
+.option strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.option small {
+  color: var(--ant-color-text-secondary, #586662);
+  font-size: 12px;
+}
+.sectionHeader {
+  margin-top: 4px;
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+.count {
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #e9f4f0;
+  color: #216452;
+}
+.preview {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--ant-color-fill-quaternary, #f6f8f8);
+  border-radius: 8px;
+}
+.preview label,
+.fields > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, #566965);
+}
+.preview label {
+  flex: 1 1 130px;
+}
+.preview > [role="alert"],
+.preview > [class~="ant-alert"] {
+  flex: 1 1 100%;
+}
+.chargeLineCard {
+  display: grid;
+  gap: 13px;
+  padding: 14px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--ant-color-border-secondary, #dce5e2);
+  background: var(--ant-color-bg-container, #fff);
+  min-width: 0;
+}
+.lineHeader {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lineIcon {
+  width: 30px;
+  height: 32px;
+  color: #357466;
+  background: #ebf4ef;
+}
+.identity {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 100px;
+  overflow-wrap: anywhere;
+}
+.identity strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.identity small {
+  font-variant-numeric: tabular-nums;
+}
+.actions {
+  gap: 0;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--ant-color-border-secondary, #dde4e1);
+}
+.fields {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 11px;
+  border-top: 1px solid var(--ant-color-border-secondary, #e6ece8);
+}
+.fields strong,
+.unitPrice strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ant-color-text, #19292a);
+}
+.fields [class~="ant-input-number"],
+.fields [class~="ant-select"] {
+  width: 100%;
+}
+.chargeLineCard[data-inactive="true"] .lineIcon {
+  color: var(--ant-color-text-secondary, #687772);
+  background: var(--ant-color-fill-secondary, #f2f4f3);
+}
+.unitPrice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 5px;
+  background: #f4f8f6;
+  padding: 5px 9px;
+  color: #425b50;
+  font-size: 12px;
+}
+.empty {
+  border: 1px dashed var(--ant-color-border, #cad8d1);
+  border-radius: 9px;
+  background: var(--ant-color-fill-quaternary, #fafcfb);
+}
+.panel .error {
+  color: var(--ant-color-error, #bd3535);
+}
+.note {
+  margin: 0;
+}
+@container (max-width: 530px) {
+  .searchCard [class~="ant-pro-card-body"],
+  .chargeLineCard {
+    padding: 12px;
+  }
+  .lineHeader {
+    gap: 6px;
+  }
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .fields > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .actions {
+    padding-inline-start: 2px;
+  }
+}
+@container (max-width: 340px) {
+  .actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    border: 0;
+  }
+}

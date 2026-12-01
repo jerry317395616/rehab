@@ -129,7 +129,19 @@ beforeEach(() => {
           ]
         : [{ value: 'C1', label: '运动治疗 · C1' }];
     if (method === 'search_items')
-      return [{ label: '训练服务', value: 'SF-000021', uom: '次' }];
+      return [
+        { label: '训练服务', value: 'SF-000021', uom: '次' },
+        { label: '评估服务', value: 'SF-000022', uom: '次' },
+        { label: '辅助训练', value: 'SF-000023', uom: '组' },
+      ].filter((option) =>
+        (option.label + option.value).includes(params.keyword || ''),
+      );
+    if (method === 'get_item_prices')
+      return {
+        'SF-000021': { status: 'priced', amount: 0, currency: 'CNY' },
+        'SF-000022': { status: 'missing' },
+        'SF-000023': { status: 'ambiguous' },
+      };
     return { data: [], total: 0, success: true };
   });
   api.getOrderItems.mockImplementation(async (p) => {
@@ -277,11 +289,38 @@ it('creates a classified order item and opens dictionary maintenance', async () 
   await page.getByText('治疗 · T1', { exact: true }).last().click();
   await drawer.getByRole('combobox', { name: '医嘱分类' }).click();
   await page.getByText('运动治疗 · C1', { exact: true }).last().click();
+  await drawer.getByRole('tab', { name: '关联收费项目' }).click();
+  await addCharge('训练服务');
+  await addCharge('评估服务');
+  const first = drawer.getByRole('region', { name: '训练服务', exact: true });
+  await first.getByRole('spinbutton', { name: '每次收费数量' }).fill('2.5');
+  await first.getByRole('combobox', { name: '数量依据' }).click();
+  await page.getByText('按本次实际数量', { exact: true }).last().click();
+  await first.getByRole('combobox', { name: '计费属性' }).click();
+  await page.getByText('按实际选用', { exact: true }).last().click();
+  await first.getByRole('switch').click();
+  expect(api.post).not.toHaveBeenCalled();
   await drawer.getByRole('button', { name: '保存医嘱项目' }).click();
   await expect
     .poll(() => api.post.mock.lastCall?.[2])
     .toMatchObject({
       values: {
+        charge_items: [
+          {
+            item_code: 'SF-000021',
+            default_qty: 2.5,
+            quantity_mode: 'Actual',
+            requirement: 'Optional',
+            enabled: 0,
+          },
+          {
+            item_code: 'SF-000022',
+            default_qty: 1,
+            quantity_mode: 'Fixed',
+            requirement: 'Required',
+            enabled: 1,
+          },
+        ],
         code: 'RX-31',
         item_name: '步行耐力训练',
         order_type: 'T1',
@@ -295,4 +334,87 @@ it('creates a classified order item and opens dictionary maintenance', async () 
   await expect
     .element(drawer.getByText('所属医嘱类型', { exact: true }))
     .toBeVisible();
+});
+
+async function addCharge(label: string) {
+  const picker = drawer.getByRole('combobox', { name: '搜索并添加收费项目' });
+  await picker.click();
+  await picker.fill(label);
+  await page.getByText(label, { exact: true }).last().click();
+  await expect
+    .element(drawer.getByRole('region', { name: label, exact: true }))
+    .toBeVisible();
+}
+
+it('keeps the row identity on replacement, blocks an empty quantity and fits a phone', async () => {
+  await mount(390);
+  await page.getByRole('button', { name: '1 项启用' }).click();
+  const picker = drawer.getByRole('combobox', { name: '搜索并添加收费项目' });
+  await picker.click();
+  await expect.element(page.getByText('已关联', { exact: true })).toBeVisible();
+  expect(
+    page
+      .getByText('已关联', { exact: true })
+      .element()
+      .closest('[aria-selected], .ant-select-item-option')?.className,
+  ).toContain('disabled');
+  await drawer.getByRole('tab', { name: '关联收费项目' }).click();
+  await drawer.getByRole('button', { name: /更\s*换/ }).click();
+  await drawer.getByRole('combobox', { name: '搜索替换收费项目' }).click();
+  await page.getByText('辅助训练', { exact: true }).last().click();
+  const card = drawer.getByRole('region', { name: '辅助训练' });
+  await expect.element(card).toBeVisible();
+  const box = card.element().getBoundingClientRect();
+  expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+  expect(card.element().scrollWidth).toBeLessThanOrEqual(Math.ceil(box.width));
+  await card.getByRole('spinbutton').fill('');
+  await drawer.getByRole('button', { name: '保存医嘱项目' }).click();
+  await expect.element(card.getByText('请输入大于零的有效数量')).toBeVisible();
+  expect(api.post).not.toHaveBeenCalled();
+  await card.getByRole('spinbutton').fill('3');
+  await drawer.getByRole('button', { name: '保存医嘱项目' }).click();
+  await expect
+    .poll(() => api.post.mock.lastCall?.[2].values.charge_items)
+    .toEqual([
+      {
+        name: 'detail-a',
+        item_code: 'SF-000023',
+        default_qty: 3,
+        quantity_mode: 'Fixed',
+        requirement: 'Required',
+        enabled: 1,
+      },
+    ]);
+});
+
+it('previews zero, missing and conflicting prices and respects read-only access', async () => {
+  canMaintain = false;
+  api.getOrderItem.mockResolvedValue({
+    ...detail,
+    can_edit: false,
+    can_read_prices: true,
+    charge_items: [
+      charge,
+      { ...charge, name: 'b', item_code: 'SF-000022', item_name: '评估服务' },
+      { ...charge, name: 'c', item_code: 'SF-000023', item_name: '辅助训练' },
+    ],
+  });
+  api.searchPriceOptions.mockResolvedValue([{ value: '零售', label: '零售' }]);
+  await mount();
+  await page.getByRole('button', { name: item.item_name }).click();
+  await drawer.getByRole('tab', { name: '关联收费项目' }).click();
+  expect(
+    drawer.getByRole('combobox', { name: '搜索并添加收费项目' }).elements(),
+  ).toHaveLength(0);
+  expect(drawer.getByRole('switch').elements()).toHaveLength(0);
+  await drawer.getByRole('button', { name: '价格预览' }).click();
+  await drawer.getByRole('combobox', { name: '预览价目表' }).click();
+  await page.getByText('零售', { exact: true }).last().click();
+  for (const value of ['0 CNY', '未配置有效价格', '有效价格冲突'])
+    await expect
+      .element(drawer.getByText(value, { exact: true }))
+      .toBeVisible();
+  await drawer.getByRole('button', { name: '价格预览' }).click();
+  expect(drawer.getByText('0 CNY', { exact: true }).elements()).toHaveLength(0);
+  expect(api.post).not.toHaveBeenCalled();
 });
