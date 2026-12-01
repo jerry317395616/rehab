@@ -111,6 +111,9 @@ def has_app_permission():
 
 
 def _access_condition(user, table):
+    from rehab.execution_charge_scope import companies, completed_source
+    if companies(user):
+        return completed_source("Rehab Order")
     if is_manager(user):
         return ""
     from rehab.dispatch_permissions import order_scope
@@ -159,6 +162,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
     if doc and doc.get('patient_encounter'):
         from rehab.order_encounter import access
         if not access(doc,user):return False
+    from rehab.execution_charge_scope import companies, readable
+    if action in ("read", "select") and companies(user):
+        return readable(doc, user)
     if is_manager(user):
         return True  # controller hooks may only deny; base role/User Permission checks still apply
     if action in ("read", "select"):

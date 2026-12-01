@@ -83,6 +83,9 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     from rehab.therapy_resources import native_right
     if not (is_manager(user) or ROLES.intersection(business_functions(user)) or native_right("read",user)):
         return False
+    from rehab.execution_charge_scope import companies, readable
+    if action in ("read", "select") and companies(user):
+        return readable(doc, user)
     if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
         return False
     from rehab.transfer_rules import reading

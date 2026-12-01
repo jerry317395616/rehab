@@ -83,6 +83,9 @@ def checked(doctype, name, right="read", lock=False):
         fail("当前账号无权访问此记录。", frappe.PermissionError)
     doc = frappe.get_doc(doctype, name, for_update=lock)
     require(doctype, right, doc)
+    if doctype == "Therapy Session":
+        from rehab.execution_charge_scope import check_session
+        check_session(doc)
     return doc
 
 

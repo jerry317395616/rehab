@@ -567,3 +567,10 @@ after_install = [*after_install, 'rehab.job_permissions.install']
 after_migrate = [*after_migrate, 'rehab.job_permissions.install']
 after_install = [*after_install, 'rehab.six_job_migration.migrate']
 after_migrate = [*after_migrate, 'rehab.six_job_migration.migrate']
+for _finance_type, _query in (("Sales Invoice", "invoice_query"), ("Payment Entry", "payment_query"),
+                              ("Account", "account_query"), ("Customer", "customer_query")):
+    permission_query_conditions[_finance_type] = "rehab.execution_charge_scope." + _query
+    has_permission[_finance_type] = "rehab.execution_charge_scope.native_permission"
+
+after_install = [*after_install, "rehab.execution_charge_install.install"]
+after_migrate = [*after_migrate, "rehab.execution_charge_install.install"]

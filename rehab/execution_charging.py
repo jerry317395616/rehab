@@ -1,6 +1,7 @@
 """Read the execution billing queue from submitted sessions and original invoices."""
 
 import frappe
+from rehab import execution_charge_scope as collection
 from frappe.query_builder.functions import Count
 from frappe.utils import getdate
 from pypika import Order
@@ -167,7 +168,7 @@ def queue_query(view, keyword, from_date, to_date, settlement=None):
     return query
 
 
-@frappe.whitelist(methods=["GET"])
+@collection.collection_endpoint(methods=["GET"])
 def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=1, page_size=20, settlement=None):
     for doctype in (INVOICE, SESSION, "Rehab Order", "Patient"):
         A.require(doctype, "read")

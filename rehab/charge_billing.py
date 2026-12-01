@@ -4,6 +4,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 import frappe
+from rehab import execution_charge_scope as collection
 
 from rehab import charge_access as A
 from rehab.charge_binding import mapped_lines, snapshot
@@ -179,7 +180,7 @@ def verify_prices(invoice, session, rows):
         row.rehab_charge_price = price["name"]
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@collection.collection_endpoint(allow_guest=True, methods=["POST"])
 def preview_session(data):
     """Return provenance-complete draft rows; native invoice creation owns totals."""
     data = A.payload(data, {"session", "price_list", "selections", "execution_queue"})
@@ -276,7 +277,7 @@ def preview_session(data):
     return A.no_store(result | {"confirmation": digest(result)})
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@collection.collection_endpoint(allow_guest=True, methods=["POST"])
 def create_session_invoice(data):
     data = A.payload(data, {"session", "price_list", "selections", "confirmation", "execution_queue", "request_id"}).copy()
     from rehab import execution_charge_receipts as receipts
@@ -320,7 +321,7 @@ def create_session_invoice(data):
     return A.no_store(result)
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@collection.collection_endpoint(allow_guest=True, methods=["GET"])
 def get_session_lines(session):
     A.require("Sales Invoice", "create")
     doc = A.checked("Therapy Session", session)

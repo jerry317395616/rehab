@@ -54,7 +54,8 @@ def api(monkeypatch):
     return result
 
 
-def test_billing_roles_come_from_native_permissions(api):
+def test_receipt_requires_native_rights_and_credit_also_needs_individual_approval(api, monkeypatch):
+    monkeypatch.setattr(api.collection, "can_reverse", lambda: False)
     invoice = SimpleNamespace(docstatus=1)
     figures = dict(remaining={"line": Decimal("1")}, outstanding=Decimal("12"),
                    credited={}, open_credits={}, received=Decimal(0), refunded=Decimal(0))
@@ -66,6 +67,8 @@ def test_billing_roles_come_from_native_permissions(api):
     basic_rights.add(("Sales Invoice", "submit"))
     assert api.available(invoice, figures) == ["receive"]
     basic_rights.add(("Sales Invoice", "write"))
+    assert api.available(invoice, figures) == ["receive"]
+    monkeypatch.setattr(api.collection, "can_reverse", lambda: True)
     assert api.available(invoice, figures) == ["credit", "receive"]
 
 
