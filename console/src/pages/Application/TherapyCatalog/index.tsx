@@ -46,6 +46,7 @@ import {
 import TherapyDirectory from './TherapyDirectory';
 import styles from './TherapyEditor.module.css';
 import TherapyEditorSection from './TherapyEditorSection';
+import TherapyOrderLinks from './TherapyOrderLinks';
 
 const tabFields = {
   basic: [
@@ -233,10 +234,21 @@ export default function TherapyCatalog() {
         {element}
       </Col>,
     );
+  const orderField = 'rehab_order_items';
+  const canReadOrderLinks =
+    visible.has(orderField) &&
+    currentRights?.read_fields.includes(orderField) &&
+    currentRights.child_read_fields[orderField]?.includes('order_item');
   const availableTabs = Object.entries(tabFields)
-    .filter(([, fields]) => fields.some((name) => visible.has(name)))
+    .filter(([key, fields]) =>
+      key === 'orders'
+        ? canReadOrderLinks
+        : fields.some((name) => visible.has(name)),
+    )
     .map(([key]) => key);
-  const relations = (name: RelationField) =>
+  const resourceRelations = (
+    name: Exclude<RelationField, 'rehab_order_items'>,
+  ) =>
     visible.has(name) ? (
       <Relations
         key={`${editor?.name || 'new'}:${name}`}
@@ -253,14 +265,10 @@ export default function TherapyCatalog() {
           !context?.hidden_links &&
           (name === 'rehab_departments'
             ? ['company', 'department', 'is_default']
-            : name === 'rehab_order_items'
-              ? ['order_item']
-              : ['equipment_type', 'quantity']
+            : ['equipment_type', 'quantity']
           ).every((key) =>
             currentRights?.child_write_fields[name]?.includes(key),
-          ) &&
-          (name !== 'rehab_order_items' ||
-            Boolean(currentRights?.can_select_orders))
+          )
         }
         ref={(value) => {
           relationRefs.current[name] = value;
@@ -716,23 +724,31 @@ export default function TherapyCatalog() {
               {
                 key: 'orders',
                 label: '关联医嘱项目',
-                forceRender: true,
                 children: (
                   <div className={styles.stack}>
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="选择此治疗项目可承接的医嘱，执行和计费以患者本次医嘱为准。"
-                    />
-                    {relations('rehab_order_items')}
-                    {context &&
-                      visible.has('rehab_order_items') &&
-                      currentRights?.can_read_reference_prices && (
-                        <ReferencePrices
-                          key={context.item.modified}
-                          name={context.item.name}
-                        />
+                    <TherapyOrderLinks
+                      key={editor?.name || 'new'}
+                      initial={context?.item.rehab_order_items || []}
+                      editable={Boolean(
+                        canReadOrderLinks &&
+                          allowed(orderField) &&
+                          currentRights?.can_select_orders &&
+                          currentRights.child_write_fields[
+                            orderField
+                          ]?.includes('order_item') &&
+                          !context?.hidden_links,
                       )}
+                      ref={(handle) => {
+                        relationRefs.current[orderField] = handle;
+                      }}
+                      onDirty={() => dirty.current.add(orderField)}
+                    />
+                    {context && currentRights?.can_read_reference_prices && (
+                      <ReferencePrices
+                        key={context.item.modified}
+                        name={context.item.name}
+                      />
+                    )}
                   </div>
                 ),
               },
@@ -844,8 +860,8 @@ export default function TherapyCatalog() {
                           />,
                         )}
                     </TherapyEditorSection>
-                    {relations('rehab_departments')}
-                    {relations('rehab_equipment_types')}
+                    {resourceRelations('rehab_departments')}
+                    {resourceRelations('rehab_equipment_types')}
                   </div>
                 ),
               },

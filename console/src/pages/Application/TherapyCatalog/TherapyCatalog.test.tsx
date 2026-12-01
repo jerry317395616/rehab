@@ -139,13 +139,48 @@ const assessment: Treatment = {
   enabled: false,
   rehab_catalog_disabled: 1,
 };
+const orderOptions = [
+  {
+    value: 'RX-01',
+    item_name: '平衡功能训练',
+    order_term: 'Long Term',
+    default_sessions: 7,
+  },
+  {
+    value: 'RX-02',
+    item_name: '步态训练',
+    order_term: 'Temporary',
+    default_sessions: 1,
+  },
+  {
+    value: 'RX-03',
+    item_name: '运动功能评估',
+    order_term: 'Temporary',
+    default_sessions: 1,
+  },
+  {
+    value: 'RX-04',
+    item_name: '关节活动度训练',
+    order_term: 'Long Term',
+    default_sessions: 10,
+  },
+].map((option) => ({
+  ...option,
+  label: `${option.value} · ${option.item_name}`,
+}));
 const cases = [balance, assessment];
+let existingLinks: Treatment['rehab_order_items'];
+let hiddenLinks = false;
+let failOrderSearch = false;
 let rights: Rights;
 let failListOnce = false;
 beforeEach(() => {
   vi.resetAllMocks();
   rights = { ...baseline };
   failListOnce = false;
+  existingLinks = balance.rehab_order_items;
+  hiddenLinks = false;
+  failOrderSearch = false;
   remote.api.mockImplementation(async (method, params = {}) => {
     if (method === 'get_options') return rights;
     if (method === 'get_treatment') {
@@ -153,11 +188,11 @@ beforeEach(() => {
       if (!item) throw new Error('未知治疗项目');
       return {
         ...rights,
-        item,
+        item: { ...item, rehab_order_items: existingLinks },
         can_edit: rights.can_create,
         can_delete: false,
         native_disabled: false,
-        hidden_links: false,
+        hidden_links: hiddenLinks,
         definition: { schema_version: 1, attributes: {} },
       } satisfies Context;
     }
@@ -193,7 +228,14 @@ beforeEach(() => {
     }
     throw new Error(`Unexpected method ${method}`);
   });
-  remote.links.mockImplementation(async (field) => {
+  remote.links.mockImplementation(async (field, keyword = '') => {
+    if (field === 'order_item') {
+      if (failOrderSearch) {
+        failOrderSearch = false;
+        throw new Error('医嘱项目查询失败');
+      }
+      return orderOptions.filter((option) => option.label.includes(keyword));
+    }
     if (field === 'rehab_category_ref')
       return [
         { value: 'C-PT', label: '运动治疗' },
@@ -401,4 +443,156 @@ it('keeps linked orders and resource requirements accessible on a phone', async 
   expect(row.element().getBoundingClientRect().right).toBeLessThanOrEqual(
     window.innerWidth + 1,
   );
+});
+
+const availableOrders = drawer.getByRole('region', { name: '可选医嘱项目' });
+const selectedOrders = drawer.getByRole('region', { name: '已关联医嘱项目' });
+const searchOrders = availableOrders.getByRole('textbox', {
+  name: '搜索医嘱项目',
+});
+async function editOrderLinks() {
+  await mount();
+  await page
+    .getByRole('button', { name: /编\s*辑/ })
+    .first()
+    .click();
+  await tab('关联医嘱项目').click();
+}
+
+it('searches order candidates, prevents duplicates and saves selected codes in order from the basic tab', async () => {
+  await mount();
+  await newButton.click();
+  await drawer.getByRole('textbox', { name: '治疗项目编码' }).fill('PT-031');
+  await drawer
+    .getByRole('textbox', { name: '治疗项目名称' })
+    .fill('综合运动功能训练');
+  await tab('关联医嘱项目').click();
+  await searchOrders.fill('平衡');
+  await expect
+    .poll(() =>
+      remote.links.mock.calls.some(
+        ([field, keyword]) => field === 'order_item' && keyword === '平衡',
+      ),
+    )
+    .toBe(true);
+  await availableOrders
+    .getByRole('button', { name: '添加 平衡功能训练' })
+    .click();
+  await expect
+    .element(
+      availableOrders.getByRole('button', { name: '已关联 平衡功能训练' }),
+    )
+    .toBeDisabled();
+  await searchOrders.fill('RX-02');
+  await availableOrders.getByRole('button', { name: '添加 步态训练' }).click();
+  await searchOrders.fill('');
+  await expect
+    .element(availableOrders.getByRole('button', { name: '添加 运动功能评估' }))
+    .toBeVisible();
+  await expect
+    .element(selectedOrders.getByText('平衡功能训练', { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(selectedOrders.getByText('步态训练', { exact: true }))
+    .toBeVisible();
+  expect(remote.mutate).not.toHaveBeenCalled();
+  await tab('基本信息').click();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall?.[1].values.rehab_order_items)
+    .toEqual([{ order_item: 'RX-01' }, { order_item: 'RX-02' }]);
+});
+
+it('replaces and removes saved links without losing their identities or overwriting unrelated resources', async () => {
+  existingLinks = [
+    ...(balance.rehab_order_items || []),
+    { _key: 'ord2', name: 'ord2', order_item: 'RX-02', item_name: '步态训练' },
+  ];
+  await editOrderLinks();
+  await selectedOrders
+    .getByRole('button', { name: '更换 平衡功能训练' })
+    .click();
+  await availableOrders
+    .getByRole('button', { name: '替换为 运动功能评估' })
+    .click();
+  await selectedOrders.getByRole('button', { name: '移除 步态训练' }).click();
+  await availableOrders.getByRole('button', { name: '添加 步态训练' }).click();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall?.[1])
+    .toEqual({
+      name: balance.name,
+      modified: balance.modified,
+      values: {
+        rehab_order_items: [
+          { name: 'ord', order_item: 'RX-03' },
+          { name: 'ord2', order_item: 'RX-02' },
+        ],
+      },
+    });
+});
+
+it('can remove the last mapping without deleting the order item', async () => {
+  await editOrderLinks();
+  await selectedOrders
+    .getByRole('button', { name: '移除 平衡功能训练' })
+    .click();
+  expect(remote.mutate).not.toHaveBeenCalled();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall)
+    .toEqual([
+      'save_treatment',
+      {
+        name: balance.name,
+        modified: balance.modified,
+        values: { rehab_order_items: [] },
+      },
+    ]);
+});
+
+it('keeps a partially visible order list read-only and never searches order candidates', async () => {
+  hiddenLinks = true;
+  await editOrderLinks();
+  await expect
+    .element(selectedOrders.getByText('平衡功能训练', { exact: true }))
+    .toBeVisible();
+  expect(searchOrders.elements()).toHaveLength(0);
+  expect(
+    selectedOrders.getByRole('button', { name: /移除|更换/ }).elements(),
+  ).toHaveLength(0);
+  expect(
+    remote.links.mock.calls.filter(([field]) => field === 'order_item'),
+  ).toHaveLength(0);
+});
+
+it('recovers a failed candidate search and fits both order panels on a phone', async () => {
+  await mount(390);
+  await newButton.click();
+  await drawer
+    .getByRole('textbox', { name: '治疗项目名称' })
+    .fill('步态协调训练');
+  await expect
+    .poll(() => Math.round(drawer.element().getBoundingClientRect().left))
+    .toBe(0);
+  await tab('关联医嘱项目').click();
+
+  await expect
+    .element(availableOrders.getByRole('button', { name: '添加 步态训练' }))
+    .toBeVisible();
+  failOrderSearch = true;
+  await searchOrders.fill('步态');
+  await availableOrders.getByRole('button', { name: '重新查询' }).click();
+  await availableOrders.getByRole('button', { name: '添加 步态训练' }).click();
+  await expect
+    .element(selectedOrders.getByText('步态训练', { exact: true }))
+    .toBeVisible();
+  for (const region of [availableOrders, selectedOrders]) {
+    const bounds = region.element().getBoundingClientRect();
+    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth + 1);
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(region.element().scrollWidth).toBeLessThanOrEqual(
+      Math.ceil(bounds.width) + 1,
+    );
+  }
 });
