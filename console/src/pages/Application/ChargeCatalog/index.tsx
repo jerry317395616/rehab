@@ -1,26 +1,40 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  BookOutlined,
+  DollarOutlined,
+  FolderOpenOutlined,
+  MoreOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
+  ProCard,
   type ProColumns,
   ProTable,
 } from '@ant-design/pro-components';
 import {
   Alert,
   App,
+  Badge,
   Button,
-  Card,
-  Col,
+  DatePicker,
   Drawer,
+  Dropdown,
+  Empty,
   Grid,
   Input,
   Result,
-  Row,
+  Segmented,
   Select,
-  Space,
-  Tree,
+  Skeleton,
+  Tag,
 } from 'antd';
-import React, { useEffect, useRef, useState } from 'react';
+import type { Dayjs } from 'dayjs';
+import { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import CatalogGroups from './CatalogGroups';
+import styles from './ChargeCatalog.module.css';
 import { errorMessage } from './feedback';
 import ItemEditor, { type ItemEditorState } from './ItemEditor';
 import {
@@ -35,276 +49,322 @@ import {
   searchPriceOptions,
 } from './service';
 
-type GroupNode = { key: string; title: string; children: GroupNode[] };
-export function groupTree(rows: Group[]): GroupNode[] {
-  const nodes = new Map(
-    rows.map((row) => [
-      row.name,
-      { key: row.name, title: row.name, children: [] as GroupNode[] },
-    ]),
+type Status = 'all' | 'enabled' | 'disabled';
+const sortOptions = [
+  { label: '最近更新', value: 'modified:descend' },
+  { label: '编码升序', value: 'name:ascend' },
+  { label: '编码降序', value: 'name:descend' },
+  { label: '名称升序', value: 'item_name:ascend' },
+  { label: '名称降序', value: 'item_name:descend' },
+];
+const priceFields = [
+  'item_code',
+  'price_list',
+  'uom',
+  'currency',
+  'price_list_rate',
+  'valid_from',
+  'valid_upto',
+];
+const amountFormat = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 20,
+});
+
+function effectivePrice(price: ChargeItem['price']) {
+  if (price?.status === 'ambiguous')
+    return <Tag color="warning">价格有效期冲突</Tag>;
+  if (price?.status === 'missing')
+    return <span className={styles.secondary}>未定价</span>;
+  if (price?.amount == null || price.status !== 'priced') return '—';
+  return (
+    <span className={styles.price}>
+      <strong>{amountFormat.format(price.amount)}</strong> {price.currency} /{' '}
+      {price.uom}
+    </span>
   );
-  const roots: GroupNode[] = [];
-  for (const row of rows) {
-    const node = nodes.get(row.name);
-    if (!node) continue;
-    const parent = row.parent_item_group
-      ? nodes.get(row.parent_item_group)
-      : undefined;
-    if (parent && parent !== node) parent.children.push(node);
-    else roots.push(node);
-  }
-  return roots;
 }
+
 export default function ChargeCatalog() {
   const actionRef = useRef<ActionType>(undefined);
   const [options, setOptions] = useState<ChargeOptions>();
   const [groups, setGroups] = useState<Group[]>([]);
   const [group, setGroup] = useState<string>();
   const [priceList, setPriceList] = useState<string>();
+  const [date, setDate] = useState<Dayjs | null>(null);
   const [priceOptions, setPriceOptions] = useState<LinkOption[]>([]);
+  const [priceQuery, setPriceQuery] = useState('');
+  const [priceAttempt, setPriceAttempt] = useState(0);
+  const [priceLoading, setPriceLoading] = useState(false);
+  const [status, setStatus] = useState<Status>('all');
+  const [sort, setSort] = useState('modified:descend');
+  const [sortField, sortOrder] = sort.split(':');
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
   const [editor, setEditor] = useState<ItemEditorState>();
   const [treeOpen, setTreeOpen] = useState(false);
   const [failure, setFailure] = useState<'403' | '500'>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string>();
+  const [listError, setListError] = useState<string>();
   const { modal, message } = App.useApp();
   const screens = Grid.useBreakpoint();
+  const compact = !screens.md;
+  const readable = new Set(options?.item.read_fields);
+  const canGroup = options?.can_read_groups && readable.has('item_group');
+  const canQuote = Boolean(
+    options?.price.can_read &&
+      readable.has('stock_uom') &&
+      priceFields.every((f) => options.price.read_fields.includes(f)),
+  );
   useEffect(() => {
     let active = true;
-    Promise.all([getOptions(), getGroups()])
-      .then(([permissions, tree]) => {
-        if (active) {
-          setOptions(permissions);
-          setGroups(tree.nodes);
-        }
-      })
-      .catch((reason) => {
-        if (active)
-          setFailure(
-            statusOf(reason) === 401 || statusOf(reason) === 403
-              ? '403'
-              : '500',
-          );
+    const load = async () => {
+      const permissions = await getOptions();
+      const rows =
+        permissions.item.can_read &&
+        permissions.can_read_groups &&
+        permissions.item.read_fields.includes('item_group')
+          ? (await getGroups()).nodes
+          : [];
+      if (active) {
+        setGroups(rows);
+        setOptions(permissions);
+        if (!permissions.item.can_read) setFailure('403');
+      }
+    };
+    void load().catch((reason) => {
+      if (active) {
         errorMessage(reason);
-      });
+        setFailure(
+          statusOf(reason) === 401 || statusOf(reason) === 403 ? '403' : '500',
+        );
+      }
+    });
     return () => {
       active = false;
     };
   }, [attempt]);
   useEffect(() => {
-    if (!options?.price.can_read) return;
+    if (!canQuote) return;
     let active = true;
-    searchPriceOptions('price_list')
-      .then((rows) => {
-        if (active) setPriceOptions(rows);
-      })
-      .catch((reason) => {
-        if (active) setError(errorMessage(reason));
-      });
+    const timer = window.setTimeout(
+      () => {
+        setPriceLoading(true);
+        searchPriceOptions('price_list', priceQuery)
+          .then((rows) => {
+            if (active) setPriceOptions(rows);
+          })
+          .catch((reason) => {
+            if (active) {
+              setPriceOptions([]);
+              setError(errorMessage(reason));
+            }
+          })
+          .finally(() => {
+            if (active) setPriceLoading(false);
+          });
+      },
+      priceQuery ? 200 : 0,
+    );
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [options]);
-  const readable = new Set(options?.item.read_fields || []);
-  const tree = (
-    <>
-      <Button
-        type="link"
-        onClick={() => {
-          setGroup(undefined);
-          setTreeOpen(false);
-        }}
-      >
-        全部收费分组
-      </Button>
-      <Tree
-        key={groups.length}
-        aria-label="收费项目分组"
-        blockNode
-        defaultExpandAll
-        height={520}
-        treeData={groupTree(groups)}
-        selectedKeys={group ? [group] : []}
-        styles={{ root: { overflowX: 'auto' } }}
-        onSelect={(keys) => {
-          setGroup(keys[0] ? String(keys[0]) : undefined);
-          setTreeOpen(false);
-        }}
-        titleRender={(node) => (
-          <span
-            title={node.title}
-            style={{
-              display: 'inline-block',
-              maxWidth: 210,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+  }, [canQuote, priceQuery, priceAttempt]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  function selectGroup(value?: string) {
+    setGroup(value);
+    setTreeOpen(false);
+  }
+  function resetFilters() {
+    setKeyword('');
+    setSearch('');
+    setStatus('all');
+    setGroup(undefined);
+  }
+  function remove(row: ChargeItem) {
+    let typed = '';
+    const dialog = modal.confirm({
+      title: '删除收费项目',
+      content: (
+        <>
+          <p>
+            请输入完整收费编码 <strong>{row.name}</strong>{' '}
+            确认删除。已有关联记录的项目可在编辑中停用。
+          </p>
+          <Input
+            aria-label="确认删除收费编码"
+            autoComplete="off"
+            onChange={(event) => {
+              typed = event.target.value;
+              dialog.update({
+                okButtonProps: { danger: true, disabled: typed !== row.name },
+              });
             }}
-          >
-            {node.title}
-          </span>
-        )}
-      />
-    </>
-  );
+          />
+        </>
+      ),
+      okText: '删除收费项目',
+      cancelText: '取消',
+      okButtonProps: { danger: true, disabled: true },
+      onOk: async () => {
+        try {
+          await post('charge_catalog_api', 'delete_item', {
+            item_code: row.name,
+            modified: row.modified,
+            confirm_name: typed,
+          });
+          void message.success('收费项目已删除。');
+          void actionRef.current?.reload();
+        } catch (reason) {
+          setError(errorMessage(reason));
+          throw reason;
+        }
+      },
+    });
+  }
+  const filtered = Boolean(keyword || group || status !== 'all');
   const columns: ProColumns<ChargeItem>[] = [
     {
-      title: '编码或名称',
-      dataIndex: 'keyword',
-      hideInTable: true,
-      fieldProps: {
-        placeholder: '项目名称、收费编码或对照编码',
-        maxLength: 140,
-      },
+      title: '收费项目',
+      dataIndex: readable.has('item_name') ? 'item_name' : 'name',
+      render: (_, row) => (
+        <div className={styles.identity}>
+          <button
+            type="button"
+            className={styles.itemName}
+            onClick={() => setEditor({ kind: 'view', itemCode: row.name })}
+          >
+            {row.item_name || row.name}
+          </button>
+          {row.item_name && (
+            <small className={styles.itemCode}>{row.name}</small>
+          )}
+          {compact && row.item_group && <small>{row.item_group}</small>}
+          {compact && readable.has('disabled') && (
+            <Badge
+              status={row.disabled ? 'default' : 'success'}
+              text={row.disabled ? '停用' : '启用'}
+            />
+          )}
+        </div>
+      ),
     },
-    {
-      title: '核价日期',
-      dataIndex: 'on_date',
-      valueType: 'date',
-      hideInTable: true,
-      search: priceList ? undefined : false,
-    },
-    {
-      title: '收费编码',
-      dataIndex: 'name',
-      search: false,
-      sorter: true,
-      width: 200,
-    },
-    {
-      title: '收费名称',
-      dataIndex: 'item_name',
-      hideInTable: !readable.has('item_name'),
-      search: false,
-      sorter: true,
-      width: 200,
-    },
-    {
-      title: '项目分组',
-      dataIndex: 'item_group',
-      hideInTable: !readable.has('item_group'),
-      search: false,
-      width: 150,
-    },
-    {
-      title: '计价单位',
-      dataIndex: 'stock_uom',
-      hideInTable: !readable.has('stock_uom'),
-      search: false,
-      width: 100,
-    },
-    {
-      title: '所选价目表价格',
-      dataIndex: 'price',
-      hideInTable: !options?.price.can_read,
-      search: false,
-      width: 180,
-      render: (_, row) =>
-        !priceList
-          ? '请选择价目表'
-          : row.price?.status === 'priced'
-            ? `${row.price.amount} ${row.price.currency} / ${row.price.uom}`
-            : row.price?.status === 'ambiguous'
-              ? '价格有效期冲突'
-              : '未定价',
-    },
-    {
-      title: '状态',
-      dataIndex: 'disabled',
-      hideInTable: !readable.has('disabled'),
-      search: readable.has('disabled') ? undefined : false,
-      valueType: 'select',
-      valueEnum: {
-        0: { text: '启用', status: 'Success' },
-        1: { text: '停用', status: 'Default' },
-      },
-      width: 100,
-    },
+    ...(readable.has('item_group') && !compact
+      ? [
+          {
+            title: '项目分组',
+            dataIndex: 'item_group',
+            width: 140,
+            ellipsis: true,
+          },
+        ]
+      : []),
+    ...(readable.has('stock_uom') && !compact
+      ? [{ title: '计价单位', dataIndex: 'stock_uom', width: 90 }]
+      : []),
+    ...(canQuote && priceList
+      ? [
+          {
+            title: '有效价格',
+            dataIndex: 'price',
+            width: compact ? 125 : 175,
+            render: (_: unknown, row: ChargeItem) => effectivePrice(row.price),
+          },
+        ]
+      : []),
+    ...(readable.has('disabled') && !compact
+      ? [
+          {
+            title: '状态',
+            dataIndex: 'disabled',
+            width: 85,
+            render: (_: unknown, row: ChargeItem) => (
+              <Badge
+                status={row.disabled ? 'default' : 'success'}
+                text={row.disabled ? '停用' : '启用'}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       title: '操作',
       valueType: 'option',
-      fixed: screens.lg ? 'right' : undefined,
-      width: 240,
-      render: (_, row) => [
-        <Button
-          key="view"
-          type="link"
-          onClick={() => setEditor({ kind: 'view', itemCode: row.name })}
-        >
-          查看
-        </Button>,
-        row.can_edit && (
-          <Button
-            key="edit"
-            type="link"
-            onClick={() => setEditor({ kind: 'edit', itemCode: row.name })}
-          >
-            编辑
-          </Button>
-        ),
-        options?.price.can_read && (
-          <Button
-            key="price"
-            type="link"
-            onClick={() => setEditor({ kind: 'prices', itemCode: row.name })}
-          >
-            价格
-          </Button>
-        ),
-        row.can_delete && (
-          <Button
-            key="delete"
-            type="link"
-            danger
-            onClick={() => {
-              let typed = '';
-              const dialog = modal.confirm({
-                title: '删除收费项目',
-                content: (
-                  <>
-                    <p>
-                      请输入完整收费编码：{row.name}
-                      。存在关联的项目请使用停用操作。
-                    </p>
-                    <Input
-                      aria-label="确认删除收费编码"
-                      autoComplete="off"
-                      onChange={(event) => {
-                        typed = event.target.value;
-                        dialog.update({
-                          okButtonProps: {
-                            danger: true,
-                            disabled: typed !== row.name,
-                          },
-                        });
-                      }}
-                    />
-                  </>
-                ),
-                okText: '删除收费项目',
-                cancelText: '取消',
-                okButtonProps: { danger: true, disabled: true },
-                onOk: async () => {
-                  try {
-                    await post('charge_catalog_api', 'delete_item', {
-                      item_code: row.name,
-                      modified: row.modified,
-                      confirm_name: typed,
-                    });
-                    void message.success('收费项目已删除。');
-                    void actionRef.current?.reload();
-                  } catch (reason) {
-                    setError(errorMessage(reason));
-                    throw reason;
+      width: compact ? 62 : 148,
+      render: (_, row) => {
+        const more = [
+          ...(compact && row.can_edit
+            ? [{ key: 'edit', label: '编辑项目' }]
+            : []),
+          ...(compact && options?.price.can_read
+            ? [{ key: 'prices', label: '价格记录' }]
+            : []),
+          ...(row.can_delete
+            ? [{ key: 'delete', label: '删除项目', danger: true }]
+            : []),
+        ];
+        return (
+          <div className={styles.rowActions}>
+            {!compact && row.can_edit && (
+              <Button
+                size="small"
+                type="link"
+                onClick={() => setEditor({ kind: 'edit', itemCode: row.name })}
+              >
+                编辑
+              </Button>
+            )}
+            {!compact && options?.price.can_read && (
+              <Button
+                size="small"
+                type="link"
+                onClick={() =>
+                  setEditor({ kind: 'prices', itemCode: row.name })
+                }
+              >
+                价格
+              </Button>
+            )}
+            {more.length > 0 && (
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: more,
+                  onClick: ({ key }) => {
+                    if (key === 'delete') remove(row);
+                    else if (key === 'edit' || key === 'prices')
+                      setEditor({ kind: key, itemCode: row.name });
+                  },
+                }}
+              >
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<MoreOutlined />}
+                  aria-label={`更多操作 ${row.name}`}
+                />
+              </Dropdown>
+            )}
+            {!more.length &&
+              (compact || (!row.can_edit && !options?.price.can_read)) && (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() =>
+                    setEditor({ kind: 'view', itemCode: row.name })
                   }
-                },
-              });
-            }}
-          >
-            删除
-          </Button>
-        ),
-      ],
+                >
+                  查看
+                </Button>
+              )}
+          </div>
+        );
+      },
     },
   ];
   if (failure)
@@ -320,7 +380,8 @@ export default function ChargeCatalog() {
           <Button
             onClick={() => {
               setFailure(undefined);
-              setAttempt((value) => value + 1);
+              setOptions(undefined);
+              setAttempt((a) => a + 1);
             }}
           >
             重新加载
@@ -328,101 +389,245 @@ export default function ChargeCatalog() {
         }
       />
     );
+  if (!options)
+    return (
+      <ProCard>
+        <Skeleton active />
+      </ProCard>
+    );
+  const navigation = (
+    <CatalogGroups rows={groups} selected={group} onSelect={selectGroup} />
+  );
   return (
-    <>
-      {error && (
+    <section aria-label="收费项目目录">
+      {(error || listError) && (
         <Alert
-          showIcon
           type="error"
-          title={error}
-          closable={{ onClose: () => setError(undefined) }}
-          style={{ marginBottom: 16 }}
+          showIcon
+          title={error || listError}
+          closable={{
+            onClose: () => {
+              setError(undefined);
+              setListError(undefined);
+            },
+          }}
+          className={styles.notice}
         />
       )}
-      <Row gutter={[16, 16]}>
-        {screens.lg && options?.can_read_groups && (
-          <Col span={6}>
-            <Card title="收费项目分组">{tree}</Card>
-          </Col>
-        )}
-        <Col
-          span={screens.lg && options?.can_read_groups ? 18 : 24}
-          style={{ minWidth: 0 }}
+      <ProCard className={styles.catalog}>
+        <header className={styles.header}>
+          <div className={styles.heading}>
+            <span className={styles.brand}>
+              <BookOutlined />
+            </span>
+            <h2>收费项目目录</h2>
+          </div>
+          {options.item.can_create && (
+            <Button
+              type="primary"
+              aria-label="新增收费项目"
+              icon={<PlusOutlined />}
+              onClick={() =>
+                setEditor({
+                  kind: 'create',
+                  group: groups.some(
+                    (row) => row.name === group && !row.is_group,
+                  )
+                    ? group
+                    : undefined,
+                })
+              }
+            >
+              新增收费项目
+            </Button>
+          )}
+        </header>
+        <div
+          className={styles.workspace}
+          data-sidebar={Boolean(screens.lg && canGroup)}
         >
-          <ProTable<ChargeItem>
-            actionRef={actionRef}
-            rowKey="name"
-            columns={columns}
-            request={getItems}
-            params={{ item_group: group, price_list: priceList }}
-            headerTitle="收费项目目录"
-            form={{ name: 'charge-catalog-search' }}
-            search={{ defaultCollapsed: false, labelWidth: 'auto' }}
-            pagination={{
-              defaultPageSize: 20,
-              showSizeChanger: true,
-              pageSizeOptions: [10, 20, 50, 100],
-            }}
-            scroll={{ x: 1250 }}
-            toolbar={{ multipleLine: !screens.lg }}
-            toolBarRender={() => [
-              <Space key="actions" wrap>
-                {!screens.lg && options?.can_read_groups && (
-                  <Button key="groups" onClick={() => setTreeOpen(true)}>
-                    项目分组
-                  </Button>
+          {screens.lg && canGroup && (
+            <aside className={styles.sidebar}>{navigation}</aside>
+          )}
+          <div className={styles.main}>
+            <div className={styles.filters}>
+              <Input
+                className={styles.search}
+                aria-label="搜索收费项目"
+                prefix={<SearchOutlined />}
+                placeholder="搜索名称、收费编码或对照码"
+                maxLength={140}
+                value={search}
+                allowClear
+                onChange={(e) => setSearch(e.target.value)}
+                onPressEnter={() => setKeyword(search.trim())}
+              />
+              {readable.has('disabled') && (
+                <Segmented
+                  aria-label="按项目状态筛选"
+                  value={status}
+                  onChange={setStatus}
+                  options={[
+                    { label: '全部', value: 'all' },
+                    { label: '启用', value: 'enabled' },
+                    { label: '停用', value: 'disabled' },
+                  ]}
+                />
+              )}
+              {!screens.lg && canGroup && (
+                <Button
+                  icon={<FolderOpenOutlined />}
+                  aria-label={group ? `项目分组，当前为${group}` : '项目分组'}
+                  onClick={() => setTreeOpen(true)}
+                >
+                  {group || '项目分组'}
+                </Button>
+              )}
+            </div>
+            {canQuote && (
+              <section aria-label="核价条件" className={styles.pricing}>
+                <span className={styles.priceHeading}>
+                  <DollarOutlined /> 价格查询
+                </span>
+                <Select
+                  className={styles.priceSelect}
+                  aria-label="收费价目表"
+                  placeholder="选择销售价目表"
+                  allowClear
+                  loading={priceLoading}
+                  options={priceOptions}
+                  value={priceList}
+                  showSearch={{ filterOption: false, onSearch: setPriceQuery }}
+                  onOpenChange={(open) => {
+                    if (open) {
+                      setPriceQuery('');
+                      if (!priceOptions.length && !priceLoading)
+                        setPriceAttempt((value) => value + 1);
+                    }
+                  }}
+                  onChange={(value) => {
+                    setPriceList(value);
+                    setPriceQuery('');
+                    if (!value) setDate(null);
+                  }}
+                />
+                {priceList ? (
+                  <label className={styles.date} htmlFor="charge-quote-date">
+                    核价日期
+                    <DatePicker
+                      id="charge-quote-date"
+                      aria-label="核价日期"
+                      value={date}
+                      onChange={setDate}
+                      placeholder="当天"
+                      allowClear
+                    />
+                  </label>
+                ) : (
+                  <span className={styles.priceHint}>
+                    选择价目表可查看有效价格
+                  </span>
                 )}
-                {options?.price.can_read && (
-                  <Select
-                    key="prices"
-                    aria-label="收费价目表"
-                    placeholder="选择销售价目表"
-                    style={{ width: 210 }}
-                    allowClear
-                    showSearch={{
-                      filterOption: false,
-                      onSearch: (keyword) => {
-                        void searchPriceOptions('price_list', keyword)
-                          .then(setPriceOptions)
-                          .catch((reason) => setError(errorMessage(reason)));
-                      },
-                    }}
-                    options={priceOptions}
-                    value={priceList}
-                    onChange={setPriceList}
-                  />
-                )}
-                {options?.item.can_create && (
-                  <Button
-                    key="create"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setEditor({ kind: 'create' })}
+              </section>
+            )}
+            <ProTable<ChargeItem>
+              key={JSON.stringify([priceList, date?.format('YYYY-MM-DD')])}
+              className={styles.table}
+              actionRef={actionRef}
+              rowKey="name"
+              columns={columns}
+              request={getItems}
+              params={{
+                item_group: group,
+                keyword,
+                sort_field: sortField,
+                sort_order: sortOrder,
+                disabled:
+                  status === 'all' ? undefined : Number(status === 'disabled'),
+                price_list: canQuote ? priceList : undefined,
+                on_date:
+                  canQuote && priceList
+                    ? date?.format('YYYY-MM-DD')
+                    : undefined,
+              }}
+              headerTitle={group || '全部收费项目'}
+              search={false}
+              size="middle"
+              cardBordered={false}
+              options={
+                compact
+                  ? false
+                  : { density: true, setting: true, reload: false }
+              }
+              toolBarRender={() => [
+                <Select
+                  key="sort"
+                  aria-label="项目排序"
+                  variant="borderless"
+                  value={sort}
+                  options={sortOptions.filter(
+                    (option) =>
+                      readable.has('item_name') ||
+                      !option.value.startsWith('item_name'),
+                  )}
+                  onChange={setSort}
+                />,
+                <Button
+                  key="refresh"
+                  type="text"
+                  aria-label="刷新项目"
+                  title="刷新项目"
+                  icon={<ReloadOutlined />}
+                  onClick={() => void actionRef.current?.reload()}
+                />,
+              ]}
+              scroll={compact ? undefined : { x: priceList ? 815 : 660 }}
+              pagination={{
+                defaultPageSize: 20,
+                showSizeChanger: !compact,
+                pageSizeOptions: [10, 20, 50, 100],
+                showTotal: (total) => `共 ${total} 项`,
+              }}
+              locale={{
+                emptyText: (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      listError ||
+                      (filtered
+                        ? '未找到符合条件的收费项目'
+                        : '暂无可见收费项目')
+                    }
                   >
-                    新增收费项目
-                  </Button>
-                )}
-              </Space>,
-            ]}
-            onRequestError={(reason) => {
-              errorMessage(reason);
-              setFailure(
-                statusOf(reason) === 401 || statusOf(reason) === 403
-                  ? '403'
-                  : '500',
-              );
-            }}
-          />
-        </Col>
-      </Row>
-      <Drawer
-        title="收费项目分组"
-        open={treeOpen && !screens.lg}
-        size="min(360px, 100%)"
-        onClose={() => setTreeOpen(false)}
-      >
-        {tree}
-      </Drawer>
+                    {listError && (
+                      <Button onClick={() => void actionRef.current?.reload()}>
+                        重新查询
+                      </Button>
+                    )}
+                    {!listError && filtered && (
+                      <Button onClick={resetFilters}>清除筛选</Button>
+                    )}
+                  </Empty>
+                ),
+              }}
+              onRequestError={(reason) => {
+                setListError(errorMessage(reason));
+              }}
+              onLoad={() => setListError(undefined)}
+            />
+          </div>
+        </div>
+      </ProCard>
+      {canGroup && !screens.lg && (
+        <Drawer
+          open={treeOpen}
+          title="选择项目分组"
+          size="min(350px, 100%)"
+          onClose={() => setTreeOpen(false)}
+        >
+          {navigation}
+        </Drawer>
+      )}
       <ItemEditor
         editor={editor}
         options={options}
@@ -431,6 +636,6 @@ export default function ChargeCatalog() {
           void actionRef.current?.reload();
         }}
       />
-    </>
+    </section>
   );
 }

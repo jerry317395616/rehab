@@ -1,5 +1,7 @@
+import { FileTextOutlined, LinkOutlined } from '@ant-design/icons';
 import {
   DrawerForm,
+  ProCard,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
@@ -8,6 +10,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Input, Tabs, Typography } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import styles from './ChargeCatalog.module.css';
 import { errorMessage } from './feedback';
 import PriceManager from './PriceManager';
 import {
@@ -22,7 +25,7 @@ import {
 } from './service';
 
 export type ItemEditorState =
-  | { kind: 'create' }
+  | { kind: 'create'; group?: string }
   | { kind: 'view' | 'edit' | 'prices'; itemCode: string };
 export default function ItemEditor({
   editor,
@@ -47,15 +50,15 @@ export default function ItemEditor({
   const { message, modal } = App.useApp();
   useEffect(() => {
     let active = true;
+    if (!editor) return;
     form.resetFields();
     changes.current.clear();
     setContext(undefined);
     setError(undefined);
     setLoading(Boolean(editor && editor.kind !== 'create'));
     setTab(editor?.kind === 'prices' ? 'prices' : 'basic');
-    if (!editor) return;
     if (editor.kind === 'create') {
-      form.setFieldsValue({ disabled: false });
+      form.setFieldsValue({ disabled: false, item_group: editor.group });
       return;
     }
     getItem(editor.itemCode)
@@ -107,11 +110,21 @@ export default function ItemEditor({
       name="charge-item"
       form={form}
       title={
-        creating
-          ? '新增收费项目'
-          : editor?.kind === 'edit'
-            ? '编辑收费项目'
-            : '收费项目详情'
+        <div className={styles.drawerTitle}>
+          {creating
+            ? '新增收费项目'
+            : editor?.kind === 'edit'
+              ? '编辑收费项目'
+              : '收费项目详情'}
+          {itemCode && (
+            <small>
+              {context?.item.item_name && context.item.item_name !== itemCode
+                ? `${context.item.item_name} · `
+                : ''}
+              {itemCode}
+            </small>
+          )}
+        </div>
       }
       open={Boolean(editor)}
       width="min(900px, 100vw)"
@@ -262,6 +275,7 @@ export default function ItemEditor({
         )}
       </Form.Item>
       <Tabs
+        renderTabBar={creating ? () => <></> : undefined}
         activeKey={tab}
         onChange={setTab}
         items={[
@@ -270,98 +284,135 @@ export default function ItemEditor({
             label: '基本资料',
             forceRender: true,
             children: (
-              <>
-                {(creating || visible.has('item_code')) && (
-                  <ProFormText
-                    name={creating ? undefined : 'item_code'}
-                    label="收费编码"
-                    disabled
-                    placeholder={creating ? '保存后自动生成' : '—'}
-                  />
-                )}
-                {visible.has('item_name') && (
-                  <ProFormText
-                    name="item_name"
-                    label="收费项目名称"
-                    disabled={!allowed('item_name')}
-                    rules={[
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入项目名称',
-                      },
-                    ]}
-                    fieldProps={{ maxLength: 140, 'aria-label': '收费项目名称' }}
-                  />
-                )}
-                {visible.has('item_group') && (
-                  <ProFormSelect
-                    name="item_group"
-                    label="项目分组"
-                    disabled={!allowed('item_group')}
-                    showSearch
-                    debounceTime={300}
-                    request={async ({ keyWords }) =>
-                      searchItemOptions(
-                        'item_group',
-                        keyWords || form.getFieldValue('item_group') || '',
-                      )
+              <div className={styles.sections}>
+                <ProCard
+                  className={styles.formSection}
+                  title={
+                    <span className={styles.sectionTitle}>
+                      <FileTextOutlined />
+                      项目信息
+                    </span>
+                  }
+                >
+                  <div className={styles.formGrid}>
+                    {visible.has('item_name') && (
+                      <ProFormText
+                        name="item_name"
+                        label="收费项目名称"
+                        disabled={!allowed('item_name')}
+                        rules={[
+                          {
+                            required: true,
+                            whitespace: true,
+                            message: '请输入项目名称',
+                          },
+                        ]}
+                        fieldProps={{
+                          maxLength: 140,
+                          'aria-label': '收费项目名称',
+                        }}
+                      />
+                    )}
+                    {(creating || visible.has('item_code')) && (
+                      <ProFormText
+                        name={creating ? undefined : 'item_code'}
+                        label="收费编码"
+                        disabled
+                        placeholder={creating ? '保存后自动生成' : '—'}
+                      />
+                    )}
+                    {visible.has('item_group') && (
+                      <ProFormSelect
+                        name="item_group"
+                        label="项目分组"
+                        disabled={!allowed('item_group')}
+                        showSearch
+                        debounceTime={300}
+                        request={async ({ keyWords }) =>
+                          searchItemOptions(
+                            'item_group',
+                            keyWords || form.getFieldValue('item_group') || '',
+                          )
+                        }
+                        fieldProps={{
+                          filterOption: false,
+                          'aria-label': '项目分组',
+                        }}
+                        rules={[{ required: true, message: '请选择分组' }]}
+                      />
+                    )}
+                    {visible.has('stock_uom') && (
+                      <ProFormSelect
+                        name="stock_uom"
+                        label="基本计价单位"
+                        disabled={!creating || !allowed('stock_uom')}
+                        showSearch
+                        debounceTime={300}
+                        request={async ({ keyWords }) =>
+                          searchItemOptions(
+                            'stock_uom',
+                            keyWords || form.getFieldValue('stock_uom') || '',
+                          )
+                        }
+                        fieldProps={{
+                          filterOption: false,
+                          'aria-label': '基本计价单位',
+                        }}
+                        rules={[{ required: true, message: '请选择单位' }]}
+                      />
+                    )}
+                    {visible.has('description') && (
+                      <ProFormTextArea
+                        formItemProps={{ className: styles.wide }}
+                        name="description"
+                        label="项目说明"
+                        disabled={!allowed('description')}
+                        fieldProps={{
+                          maxLength: 10000,
+                          autoSize: { minRows: 3, maxRows: 8 },
+                        }}
+                      />
+                    )}
+                    {visible.has('disabled') && (
+                      <ProFormSwitch
+                        name="disabled"
+                        label="停用"
+                        disabled={!allowed('disabled')}
+                      />
+                    )}
+                  </div>
+                </ProCard>
+                {(visible.has('rehab_his_code') ||
+                  visible.has('rehab_insurance_code')) && (
+                  <ProCard
+                    className={styles.formSection}
+                    title={
+                      <span className={styles.sectionTitle}>
+                        <LinkOutlined />
+                        外部编码对照
+                      </span>
                     }
-                    fieldProps={{ filterOption: false, 'aria-label': '项目分组' }}
-                    rules={[{ required: true, message: '请选择分组' }]}
-                  />
+                  >
+                    <div className={styles.formGrid}>
+                      {[
+                        ['rehab_his_code', 'HIS 项目编码'],
+                        ['rehab_insurance_code', '医保目录编码'],
+                      ].map(([field, label]) =>
+                        visible.has(field) ? (
+                          <ProFormText
+                            key={field}
+                            name={field}
+                            label={label}
+                            disabled={!allowed(field)}
+                            placeholder={allowed(field) ? '选填' : '—'}
+                            fieldProps={{ maxLength: 140, 'aria-label': label }}
+                          />
+                        ) : null,
+                      )}
+                    </div>
+                  </ProCard>
                 )}
-                {visible.has('stock_uom') && (
-                  <ProFormSelect
-                    name="stock_uom"
-                    label="基本计价单位"
-                    disabled={!creating || !allowed('stock_uom')}
-                    showSearch
-                    debounceTime={300}
-                    request={async ({ keyWords }) =>
-                      searchItemOptions(
-                        'stock_uom',
-                        keyWords || form.getFieldValue('stock_uom') || '',
-                      )
-                    }
-                    fieldProps={{ filterOption: false, 'aria-label': '基本计价单位' }}
-                    rules={[{ required: true, message: '请选择单位' }]}
-                  />
-                )}
-                {[
-                  ['rehab_his_code', 'HIS 项目编码'],
-                  ['rehab_insurance_code', '医保目录编码'],
-                ].map(([field, label]) =>
-                  visible.has(field) ? (
-                    <ProFormText
-                      key={field}
-                      name={field}
-                      label={label}
-                      disabled={!allowed(field)}
-                      placeholder={allowed(field) ? '选填' : '—'}
-                      fieldProps={{ maxLength: 140, 'aria-label': label }}
-                    />
-                  ) : null,
-                )}
-                {visible.has('description') && (
-                  <ProFormTextArea
-                    name="description"
-                    label="项目说明"
-                    disabled={!allowed('description')}
-                    fieldProps={{
-                      maxLength: 10000,
-                      autoSize: { minRows: 3, maxRows: 8 },
-                    }}
-                  />
-                )}
-                {visible.has('disabled') && (
-                  <ProFormSwitch
-                    name="disabled"
-                    label="停用"
-                    disabled={!allowed('disabled')}
-                  />
-                )}
-              </>
+              </div>
             ),
           },
           ...(!creating && itemCode && options?.price.can_read
@@ -373,6 +424,7 @@ export default function ItemEditor({
                     <PriceManager
                       itemCode={itemCode}
                       capabilities={options.price}
+                      onSaved={onSaved}
                     />
                   ),
                 },

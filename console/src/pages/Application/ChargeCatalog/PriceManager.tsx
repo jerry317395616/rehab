@@ -27,9 +27,11 @@ type PriceAction =
 export default function PriceManager({
   itemCode,
   capabilities,
+  onSaved,
 }: {
   itemCode: string;
   capabilities: Capability;
+  onSaved: () => void;
 }) {
   const actionRef = useRef<ActionType>(undefined);
   const [action, setAction] = useState<PriceAction>();
@@ -215,6 +217,7 @@ export default function PriceManager({
             setAction(undefined);
             void message.success('收费价格已保存。');
             void actionRef.current?.reload();
+            onSaved();
             return true;
           } catch (reason) {
             setError(errorMessage(reason));

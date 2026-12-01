@@ -225,8 +225,8 @@ export function getItems(
     current: params.current ?? 1,
     page_size: params.pageSize ?? 20,
     pageSize: undefined,
-    sort_field: order?.[0] || 'modified',
-    sort_order: order?.[1] || 'descend',
+    sort_field: order?.[0] || params.sort_field || 'modified',
+    sort_order: order?.[1] || params.sort_order || 'descend',
   });
 }
 export const getOrderItems = (
