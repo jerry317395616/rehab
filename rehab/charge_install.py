@@ -7,7 +7,9 @@ import frappe
 
 def install():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+    from rehab import charge_item_codes
 
+    charge_item_codes.install()
     repair_order_item_permissions()
     extensions = {
         "Item": [

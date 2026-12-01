@@ -148,8 +148,8 @@ def switch(value):
     return int(value)
 
 
-def like(value):
-    value = text(value, 120, empty=True)
+def like(value, maximum=120):
+    value = text(value, maximum, empty=True)
     return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 

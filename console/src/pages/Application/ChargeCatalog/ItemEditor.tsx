@@ -204,7 +204,7 @@ export default function ItemEditor({
             });
             if (!confirmed) return false;
           }
-          await post(
+          const saved = await post(
             'charge_catalog_api',
             creating ? 'create_item' : 'save_item',
             creating
@@ -217,7 +217,11 @@ export default function ItemEditor({
                 },
           );
           changes.current.clear();
-          void message.success('收费项目已保存。');
+          void message.success(
+            creating
+              ? `已创建收费项目：${data.item_name}（${saved.name}）`
+              : '收费项目已保存。',
+          );
           onSaved();
           onClose();
           return true;
@@ -267,20 +271,12 @@ export default function ItemEditor({
             forceRender: true,
             children: (
               <>
-                {visible.has('item_code') && (
+                {(creating || visible.has('item_code')) && (
                   <ProFormText
-                    name="item_code"
+                    name={creating ? undefined : 'item_code'}
                     label="收费编码"
-                    disabled={!creating || !allowed('item_code')}
-                    rules={[
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入收费编码',
-                      },
-                    ]}
-                    fieldProps={{ maxLength: 140 }}
-                    extra="编码创建后保持不变。"
+                    disabled
+                    placeholder={creating ? '保存后自动生成' : '—'}
                   />
                 )}
                 {visible.has('item_name') && (
@@ -295,7 +291,7 @@ export default function ItemEditor({
                         message: '请输入项目名称',
                       },
                     ]}
-                    fieldProps={{ maxLength: 140 }}
+                    fieldProps={{ maxLength: 140, 'aria-label': '收费项目名称' }}
                   />
                 )}
                 {visible.has('item_group') && (
@@ -311,7 +307,7 @@ export default function ItemEditor({
                         keyWords || form.getFieldValue('item_group') || '',
                       )
                     }
-                    fieldProps={{ filterOption: false }}
+                    fieldProps={{ filterOption: false, 'aria-label': '项目分组' }}
                     rules={[{ required: true, message: '请选择分组' }]}
                   />
                 )}
@@ -328,9 +324,24 @@ export default function ItemEditor({
                         keyWords || form.getFieldValue('stock_uom') || '',
                       )
                     }
-                    fieldProps={{ filterOption: false }}
+                    fieldProps={{ filterOption: false, 'aria-label': '基本计价单位' }}
                     rules={[{ required: true, message: '请选择单位' }]}
                   />
+                )}
+                {[
+                  ['rehab_his_code', 'HIS 项目编码'],
+                  ['rehab_insurance_code', '医保目录编码'],
+                ].map(([field, label]) =>
+                  visible.has(field) ? (
+                    <ProFormText
+                      key={field}
+                      name={field}
+                      label={label}
+                      disabled={!allowed(field)}
+                      placeholder={allowed(field) ? '选填' : '—'}
+                      fieldProps={{ maxLength: 140, 'aria-label': label }}
+                    />
+                  ) : null,
                 )}
                 {visible.has('description') && (
                   <ProFormTextArea

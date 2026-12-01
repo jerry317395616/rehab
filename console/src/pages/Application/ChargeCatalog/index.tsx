@@ -152,7 +152,10 @@ export default function ChargeCatalog() {
       title: '编码或名称',
       dataIndex: 'keyword',
       hideInTable: true,
-      fieldProps: { placeholder: '收费编码或名称', maxLength: 120 },
+      fieldProps: {
+        placeholder: '项目名称、收费编码或对照编码',
+        maxLength: 140,
+      },
     },
     {
       title: '核价日期',

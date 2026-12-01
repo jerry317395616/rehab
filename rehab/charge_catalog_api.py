@@ -3,9 +3,11 @@
 import frappe
 
 from rehab import charge_access as A
+from rehab.charge_item_codes import EXTERNAL_CODES, next_code
 
-ITEM_FIELDS = ("item_code", "item_name", "item_group", "stock_uom", "description", "disabled")
-EDIT_FIELDS = ("item_name", "item_group", "description", "disabled")
+EDIT_FIELDS = ("item_name", "item_group", "description", "disabled", *EXTERNAL_CODES)
+CREATE_FIELDS = (*EDIT_FIELDS, "stock_uom")
+ITEM_FIELDS = ("item_code", *CREATE_FIELDS)
 SERVICE = {"is_stock_item": 0, "is_sales_item": 1, "is_fixed_asset": 0}
 
 
@@ -23,12 +25,12 @@ def mark_managed(name):
     frappe.clear_document_cache("Item", name)
 
 
-def options_for(doctype, names):
+def options_for(doctype, names, writable=None):
     return {
         "can_" + right: A.can(doctype, right) for right in ("read", "create", "write", "delete")
     } | {
         "read_fields": A.fields(doctype, names),
-        "write_fields": A.fields(doctype, names, "write"),
+        "write_fields": A.fields(doctype, writable if writable is not None else names, "write"),
     }
 
 
@@ -39,7 +41,7 @@ def get_options():
 
     return A.no_store(
         {
-            "item": options_for("Item", ITEM_FIELDS),
+            "item": options_for("Item", ITEM_FIELDS, CREATE_FIELDS),
             "price": options_for("Item Price", PRICE_FIELDS),
             "can_read_groups": A.can("Item Group", "read"),
             "can_read_therapies": A.can("Therapy Type", "read"),
@@ -115,8 +117,11 @@ def get_items(
         filters["disabled"] = A.integer(disabled, 0, 1)
     condition = {"filters": filters}
     if keyword:
+        pattern = A.like(keyword, maximum=140)
         condition["or_filters"] = {
-            field: ["like", A.like(keyword)] for field in ("name", "item_name") if field in selected
+            field: ["like", pattern]
+            for field in ("name", "item_name", *EXTERNAL_CODES)
+            if field in selected
         }
     rows = A.query(
         "Item",
@@ -163,19 +168,23 @@ def get_item(item_code):
 
 
 def values_of(values, creating=False):
-    allowed = set(A.fields("Item", ITEM_FIELDS if creating else EDIT_FIELDS, "write"))
+    allowed = set(A.fields("Item", CREATE_FIELDS if creating else EDIT_FIELDS, "write"))
+    if creating and isinstance(values, dict) and "item_code" in values:
+        A.fail("收费编码由系统自动生成，请刷新页面后重新保存。")
     values = A.payload(values, allowed)
     if not values:
         A.fail("请填写收费项目资料。")
     if "disabled" in values:
         values["disabled"] = A.switch(values["disabled"])
-    for field in ("item_code", "item_name"):
+    if "item_name" in values:
+        values["item_name"] = A.text(values["item_name"])
+    for field in EXTERNAL_CODES:
         if field in values:
-            values[field] = A.text(values[field])
+            values[field] = A.text(values[field], empty=True)
     if creating and not all(
-        values.get(field) for field in ("item_code", "item_name", "item_group", "stock_uom")
+        values.get(field) for field in ("item_name", "item_group", "stock_uom")
     ):
-        A.fail("请填写收费编码、名称、项目组和计价单位。")
+        A.fail("请填写收费项目名称、项目组和计价单位。")
     for field, doctype in (("item_group", "Item Group"), ("stock_uom", "UOM")):
         if field in values:
             values[field] = A.validate_link(doctype, values[field], "Item", field)
@@ -191,11 +200,22 @@ def values_of(values, creating=False):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def create_item(data):
-    A.require("Item", "create")
     data = A.payload(data, {"values"})
-    doc = frappe.new_doc("Item")
-    doc.update(values_of(data.get("values"), True) | SERVICE)
-    doc.insert()
+    for attempt in range(3):
+        A.require("Item", "create")
+        doc = frappe.new_doc("Item")
+        doc.update(values_of(data.get("values"), True) | SERVICE)
+        may_restart = not frappe.db.transaction_writes
+        try:
+            doc.item_code = next_code(doc)
+            break
+        except frappe.QueryDeadlockError:
+            # A competing commit can invalidate MariaDB's snapshot at the series
+            # lock. Recheck permissions and inputs in a fresh transaction.
+            if not may_restart or attempt == 2:
+                raise
+            frappe.db.rollback()
+    doc.insert(set_name=doc.item_code)
     mark_managed(doc.name)
     A.audit(doc, "新增康复收费项目")
     return A.no_store({"name": doc.name, "modified": str(doc.modified)})

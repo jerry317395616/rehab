@@ -20,6 +20,8 @@ export type ChargeItem = {
   name: string;
   modified: string;
   item_code?: string;
+  rehab_his_code?: string;
+  rehab_insurance_code?: string;
   item_name?: string;
   item_group?: string;
   stock_uom?: string;
