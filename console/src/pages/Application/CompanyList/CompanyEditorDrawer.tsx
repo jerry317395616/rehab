@@ -1,16 +1,14 @@
-import {
-  DrawerForm,
-  ProFormSelect,
-  ProFormSwitch,
-  ProFormText,
-} from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Grid } from 'antd';
-import React, { useEffect, useRef, useState } from 'react';
+import { BankOutlined } from '@ant-design/icons';
+import { DrawerForm } from '@ant-design/pro-components';
+import { Alert, App, Button, Form } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import { creationError } from '../UserList/creationErrors';
+import styles from './Organization.module.css';
+
+import OrganizationFields from './OrganizationFields';
 import {
   type CompanyContext,
-  type CompanyField,
   type CompanyOptions,
   type CompanyValues,
   companyValues,
@@ -18,7 +16,6 @@ import {
   getCompany,
   getCompanyOptions,
   saveCompany,
-  searchCompanyOptions,
 } from './service';
 
 export type CompanyEditor =
@@ -35,7 +32,6 @@ export default function CompanyEditorDrawer({
 }) {
   const [form] = Form.useForm<CompanyValues>();
   const { message, modal } = App.useApp();
-  const screens = Grid.useBreakpoint();
   const [options, setOptions] = useState<CompanyOptions>();
   const [context, setContext] = useState<CompanyContext>();
   const [loading, setLoading] = useState(false);
@@ -60,7 +56,7 @@ export default function CompanyEditorDrawer({
             setOptions(value);
             form.setFieldsValue({
               ...value.defaults,
-              is_group: Boolean(value.defaults.is_group),
+              is_group: value.defaults.is_group ? 1 : 0,
             });
           })
         : getCompany(editor.company).then((value) => {
@@ -68,13 +64,13 @@ export default function CompanyEditorDrawer({
             setContext(value);
             form.setFieldsValue({
               ...value.company,
-              is_group: Boolean(value.company.is_group),
+              is_group: value.company.is_group ? 1 : 0,
             });
           });
     task
       .catch((reason) => {
         if (active)
-          setError(creationError(reason, '无法读取公司资料，请重试。').message);
+          setError(creationError(reason, '无法读取机构资料，请重试。').message);
         if (statusOf(reason) === 401)
           window.dispatchEvent(new Event('rehab:session-expired'));
       })
@@ -94,18 +90,16 @@ export default function CompanyEditorDrawer({
   const fields = creating
     ? options?.create_fields || []
     : context?.write_fields || [];
-  const visible = new Set<CompanyField>([
-    ...(options?.create_fields || []),
-    ...(context?.read_fields || []),
-  ]);
-  const allowed = (field: CompanyField) => canSave && fields.includes(field);
+  const visible = creating
+    ? options?.create_fields || []
+    : context?.read_fields || [];
   const company =
     editor && editor.kind !== 'create' ? editor.company : undefined;
   function close() {
     if (working.current) return;
     if (canSave && dirty.current)
       modal.confirm({
-        title: '放弃尚未保存的公司资料？',
+        title: '放弃尚未保存的机构资料？',
         okText: '放弃',
         cancelText: '继续编辑',
         onOk: onClose,
@@ -116,15 +110,25 @@ export default function CompanyEditorDrawer({
     <DrawerForm<CompanyValues>
       name="company-editor"
       title={
-        creating
-          ? '新增公司'
-          : editor?.kind === 'edit'
-            ? '编辑公司'
-            : '公司详情'
+        <span className={styles.drawerTitle}>
+          <span className={styles.brand}>
+            <BankOutlined aria-hidden="true" />
+          </span>
+          <span>
+            {creating
+              ? '新增机构'
+              : editor?.kind === 'edit'
+                ? '编辑机构'
+                : '机构详情'}
+            {company && <small>{company}</small>}
+          </span>
+        </span>
       }
       open={Boolean(editor)}
       form={form}
-      width={screens.md ? 640 : '100%'}
+      width="min(700px, 100vw)"
+      disabled={saving}
+      scrollToFirstError={{ block: 'center', focus: true }}
       loading={loading}
       onValuesChange={() => {
         dirty.current = true;
@@ -135,6 +139,7 @@ export default function CompanyEditorDrawer({
       }}
       drawerProps={{
         destroyOnHidden: true,
+        rootClassName: styles.drawer,
         closable: !saving,
         keyboard: !saving,
         mask: { closable: !saving },
@@ -143,7 +148,7 @@ export default function CompanyEditorDrawer({
         canSave
           ? {
               searchConfig: {
-                submitText: creating ? '创建公司' : '保存',
+                submitText: creating ? '创建机构' : '保存',
                 resetText: '取消',
               },
               render: (_, buttons) => [
@@ -166,7 +171,7 @@ export default function CompanyEditorDrawer({
           else if (context)
             await saveCompany(editor.company, context.company.modified, data);
           else return false;
-          void message.success(creating ? '公司已创建。' : '公司资料已保存。');
+          void message.success(creating ? '机构已创建。' : '机构资料已保存。');
           dirty.current = false;
           onSaved();
           onClose();
@@ -211,156 +216,30 @@ export default function CompanyEditorDrawer({
           />
         )}
       </Form.Item>
-      {(options || context) && (
-        <React.Fragment key="company-fields">
-          {creating && (
-            <Alert
-              type="info"
-              showIcon
-              title="创建公司时会按 ERPNext 原生规则初始化关联资料。"
-              style={{ marginBottom: 16 }}
-            />
-          )}
-          {visible.has('company_name') && (
-            <ProFormText
-              name="company_name"
-              label="公司名称"
-              disabled={!allowed('company_name')}
-              rules={
-                creating
-                  ? [
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入公司名称',
-                      },
-                    ]
-                  : []
-              }
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('abbr') && (
-            <ProFormText
-              name="abbr"
-              label="公司简称"
-              disabled={!allowed('abbr')}
-              rules={
-                creating
-                  ? [
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入公司简称',
-                      },
-                    ]
-                  : []
-              }
-              fieldProps={{ maxLength: 140 }}
-              extra={
-                creating ? '用于关联资料的编号，创建后保持不变。' : undefined
-              }
-            />
-          )}
-          {visible.has('is_group') && (
-            <ProFormSwitch
-              name="is_group"
-              label="集团公司"
-              disabled={!allowed('is_group')}
-            />
-          )}
-          {(['parent_company', 'country', 'default_currency'] as const)
-            .filter((field) => visible.has(field))
-            .map((field) => (
-              <ProFormSelect
-                key={field}
-                name={field}
-                label={
-                  {
-                    parent_company: '上级公司',
-                    country: '国家/地区',
-                    default_currency: '默认币种',
-                  }[field]
-                }
-                disabled={!allowed(field)}
-                rules={
-                  field !== 'parent_company'
-                    ? [{ required: true, message: '请选择此项' }]
-                    : []
-                }
-                showSearch
-                debounceTime={300}
-                request={async ({ keyWords }) =>
-                  searchCompanyOptions(
-                    field,
-                    keyWords || form.getFieldValue(field) || '',
-                    company,
-                  )
-                }
-                fieldProps={{
-                  filterOption: false,
-                  allowClear: field === 'parent_company',
-                }}
-              />
-            ))}
-          {visible.has('valuation_method') && (
-            <ProFormSelect
-              name="valuation_method"
-              label="默认库存计价方式"
-              disabled={!allowed('valuation_method')}
-              options={(
-                options?.valuation_methods ||
-                context?.valuation_methods ||
-                []
-              ).map((value) => ({
-                value,
-                label:
-                  (
-                    {
-                      FIFO: '先进先出',
-                      'Moving Average': '移动加权平均',
-                      LIFO: '后进先出',
-                    } as Record<string, string>
-                  )[value] || value,
-              }))}
-              rules={[{ required: true, message: '请选择计价方式' }]}
-              allowClear={false}
-            />
-          )}
-          {visible.has('tax_id') && (
-            <ProFormText
-              name="tax_id"
-              label="税号"
-              disabled={!allowed('tax_id')}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('phone_no') && (
-            <ProFormText
-              name="phone_no"
-              label="电话"
-              disabled={!allowed('phone_no')}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('email') && (
-            <ProFormText
-              name="email"
-              label="邮箱"
-              disabled={!allowed('email')}
-              rules={[{ type: 'email', message: '请输入有效邮箱' }]}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('website') && (
-            <ProFormText
-              name="website"
-              label="网站"
-              disabled={!allowed('website')}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-        </React.Fragment>
+      {creating &&
+        options &&
+        (options.can_create ? (
+          <Alert
+            className={styles.notice}
+            type="info"
+            showIcon
+            title="创建机构时，ERPNext 将同步初始化关联资料。"
+          />
+        ) : (
+          <Alert type="warning" showIcon title="当前账号没有新增机构的权限" />
+        ))}
+      {((options && canSave) || context) && (
+        <OrganizationFields
+          visible={visible}
+          writable={fields}
+          creating={creating}
+          view={!canSave}
+          company={company}
+          values={context?.company}
+          methods={
+            options?.valuation_methods || context?.valuation_methods || []
+          }
+        />
       )}
     </DrawerForm>
   );
