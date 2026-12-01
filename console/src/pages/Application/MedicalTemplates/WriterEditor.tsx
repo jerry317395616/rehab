@@ -1,6 +1,8 @@
+import { SnippetsOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Select, Space } from 'antd';
 import { useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { DataTitle, dataStyles } from '../DataWorkspace';
 import { type Detail, sync, type WriterSession } from './service';
 
 type EmbeddedEditor = HTMLElement & {
@@ -91,10 +93,13 @@ export default function WriterEditor({
     >
       <Space orientation="vertical" style={{ width: '100%' }}>
         {error && <Alert showIcon type="error" title={error} />}
-        <Space wrap>
+        <div className={dataStyles.actionBar}>
+          <DataTitle icon={<SnippetsOutlined />}>模板字段</DataTitle>
           <Select
             aria-label="模板字段"
-            placeholder="选择模板字段"
+            placeholder="查找模板字段"
+            style={{ width: 200, maxWidth: '100%' }}
+            showSearch={{ optionFilterProp: 'label' }}
             value={variable}
             onChange={setVariable}
             options={Object.entries(fields).map(([value, label]) => ({
@@ -105,7 +110,7 @@ export default function WriterEditor({
           <Button onClick={insert} disabled={!variable || busy}>
             插入字段
           </Button>
-        </Space>
+        </div>
         <iframe
           ref={frame}
           title="Frappe Writer"

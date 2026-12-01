@@ -1,0 +1,118 @@
+.desktop {
+  width: min(1180px, 100%);
+  margin-inline: auto;
+  min-width: 0;
+}
+.launchpad,
+.profileCard {
+  border: 1px solid var(--ant-color-border-secondary, #dce6e6);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.launchpad > [class~="ant-pro-card-body"] {
+  padding: clamp(16px, 3vw, 32px);
+}
+.header,
+.appRow,
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e3ebeb);
+}
+.header h2,
+.profile h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+  color: var(--ant-color-text-heading, #183a39);
+}
+.search {
+  flex: 0 1 356px;
+  max-width: 100%;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  list-style: none;
+  gap: 16px;
+  padding: 0;
+  margin: 22px 0 0;
+}
+.link {
+  display: block;
+  border-radius: 12px;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.tile {
+  height: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--ant-color-border-secondary, #dde7e7);
+  background: var(--ant-color-bg-container, #fff);
+}
+.link:focus-visible {
+  outline: 3px solid #24796e;
+  outline-offset: 3px;
+}
+.link:hover .tile,
+.link:focus-visible .tile {
+  border-color: #77aaa2;
+  background: var(--ant-color-fill-quaternary, #f6fbfa);
+}
+.appRow {
+  min-height: 60px;
+}
+.names {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.names strong {
+  display: block;
+  font-size: 16px;
+}
+.secondary {
+  display: block;
+  color: var(--ant-color-text-secondary, #596a71);
+  font-size: 13px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.arrow {
+  color: #427c76;
+}
+.empty {
+  padding-block: 28px;
+}
+.profileCard {
+  margin-bottom: 16px;
+}
+.profile {
+  flex-wrap: wrap;
+}
+.profile h2 {
+  font-size: 20px;
+}
+.roleTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .search {
+    flex: 1 1 100%;
+  }
+  .grid {
+    gap: 10px;
+  }
+  .header {
+    padding-bottom: 16px;
+  }
+}

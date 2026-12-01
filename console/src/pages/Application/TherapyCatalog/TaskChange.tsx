@@ -1,14 +1,15 @@
+import { AuditOutlined } from '@ant-design/icons';
 import {
   ModalForm,
   ProFormCheckbox,
   ProFormDateTimePicker,
   ProFormSelect,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Descriptions } from 'antd';
+import { Alert, App, Button, Descriptions, Form } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsDirectory, OpsReviewSteps, OpsSection } from '../OpsWorkspace';
 import { errorMessage } from './service';
 import { type Planning, type Task, taskPost } from './taskService';
 
@@ -41,6 +42,9 @@ export default function TaskChange({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [form] = Form.useForm();
+  const proposalVersion = useRef(0);
+  const [retry, setRetry] = useState(0);
   const [options, setOptions] = useState<ChangeOptions>();
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<string>();
@@ -48,6 +52,7 @@ export default function TaskChange({
   const { message } = App.useApp();
   useEffect(() => {
     let active = true;
+    setError(undefined);
     taskPost<ChangeOptions>('schedule_change_api', 'get_options', {
       name: task.name,
     })
@@ -60,10 +65,11 @@ export default function TaskChange({
     return () => {
       active = false;
     };
-  }, [task.name]);
+  }, [task.name, retry]);
   return (
     <ModalForm
       open
+      form={form}
       title={action === 'Cancel' ? '取消预约与影响确认' : '改约与影响确认'}
       loading={!options && !error}
       width={760}
@@ -91,15 +97,25 @@ export default function TaskChange({
           Object.keys(changes).some(
             (key) => !['acknowledged', 'targets_confirmed'].includes(key),
           )
-        )
+        ) {
+          proposalVersion.current++;
           setPreview(undefined);
+          form.setFieldsValue({
+            acknowledged: false,
+            targets_confirmed: false,
+          });
+        }
       }}
       submitter={{
+        submitButtonProps: { disabled: !options },
         searchConfig: {
           submitText: preview ? '确认影响并保存' : '预览实际影响',
         },
       }}
       onFinish={async (values) => {
+        if (!options) return false;
+        setError(undefined);
+        const version = proposalVersion.current;
         const {
           reason,
           notice_text,
@@ -122,9 +138,12 @@ export default function TaskChange({
         }
         try {
           if (!preview) {
-            setPreview(
-              await taskPost<Preview>('schedule_change_api', 'preview', data),
+            const result = await taskPost<Preview>(
+              'schedule_change_api',
+              'preview',
+              data,
             );
+            if (proposalVersion.current === version) setPreview(result);
             return false;
           }
           await taskPost('schedule_change_api', 'confirm', {
@@ -145,122 +164,151 @@ export default function TaskChange({
         }
       }}
     >
-      {error && <Alert type="error" showIcon title={error} />}
-      {initialSlot && (
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            !options ? (
+              <Button onClick={() => setRetry((v) => v + 1)}>重试</Button>
+            ) : undefined
+          }
+        />
+      )}
+      <OpsReviewSteps preview={Boolean(preview)} />
+      <OpsSection title="当前预约">
         <Descriptions
           size="small"
-          column={1}
+          column={{ xs: 1, sm: 2 }}
           items={[
+            { key: 'patient', label: '患者', children: task.patient_name },
+            { key: 'order', label: '康复医嘱', children: task.rehab_order },
             {
               key: 'prior',
               label: '原预约',
-              children: `${task.starts_at.slice(0, 16)} – ${task.ends_at.slice(11, 16)} · ${task.room}`,
+              children: `${task.starts_at.slice(0, 16)} 至 ${task.ends_at.slice(0, 16)} · ${task.room}`,
             },
-            {
-              key: 'next',
-              label: '所选新时段',
-              children: `${initialSlot.starts_at.slice(0, 16)} – ${initialSlot.ends_at.slice(11, 16)} · ${initialSlot.room}`,
-            },
+            ...(initialSlot
+              ? [
+                  {
+                    key: 'next',
+                    label: '所选新时段',
+                    children: `${initialSlot.starts_at.slice(0, 16)} 至 ${initialSlot.ends_at.slice(0, 16)} · ${initialSlot.room}`,
+                  },
+                ]
+              : []),
           ]}
         />
-      )}
-      <ProFormSelect
-        name="episode"
-        label="关联康复疗程"
-        options={options?.episodes.map((r) => ({
-          value: r.name,
-          label: r.title || r.name,
-        }))}
-        rules={[{ required: true }]}
-      />
-      {action === 'Cancel' ? (
+      </OpsSection>
+      <OpsSection
+        title={action === 'Cancel' ? '疗程与取消后安排' : '新时段与治疗资源'}
+        columns={2}
+      >
         <ProFormSelect
-          name="next_step"
-          label="取消后去向"
-          options={[
-            { value: 'Replan', label: '待重新安排' },
-            { value: 'MedicalReview', label: '医师复核' },
-            { value: 'NoFurther', label: '本次无需安排' },
-          ]}
+          name="episode"
+          label="关联康复疗程"
+          options={options?.episodes.map((r) => ({
+            value: r.name,
+            label: r.title || r.name,
+          }))}
           rules={[{ required: true }]}
         />
-      ) : (
-        <>
-          <ProFormDateTimePicker
-            name="starts_at"
-            label={`开始时间（${options?.timezone || '站点时间'}）`}
-            fieldProps={{
-              format: 'YYYY-MM-DD HH:mm',
-              showTime: { format: 'HH:mm' },
-            }}
-            rules={[{ required: true }]}
-          />
-          <ProFormDateTimePicker
-            name="ends_at"
-            label="结束时间（站点时间）"
-            fieldProps={{
-              format: 'YYYY-MM-DD HH:mm',
-              showTime: { format: 'HH:mm' },
-            }}
-            rules={[{ required: true }]}
-          />
+        {action === 'Cancel' ? (
           <ProFormSelect
-            name="collaborators"
-            label="协作治疗师"
-            mode="multiple"
-            options={options?.planning?.therapists.map((r) => ({
-              value: r.name,
-              label: r.full_name || r.name,
-            }))}
-          />
-          <ProFormSelect
-            name="room"
-            label="治疗场地"
-            options={options?.planning?.resources
-              .filter((r) => r.resource_type === 'Room')
-              .map((r) => ({ value: r.name, label: r.resource_name }))}
-            rules={[{ required: true }]}
-          />
-          <ProFormSelect
-            name="equipment_list"
-            label="全部治疗设备"
-            mode="multiple"
-            options={options?.planning?.resources
-              .filter((r) => r.resource_type === 'Equipment')
-              .map((r) => ({ value: r.name, label: r.resource_name }))}
-          />
-          <ProFormSelect
-            name="therapy_team"
-            label="治疗组"
-            options={options?.planning?.teams.map((r) => ({
-              value: r.name,
-              label: r.team_name,
-            }))}
-          />
-          <ProFormSelect
-            name="booking_mode"
-            label="安排方式"
+            name="next_step"
+            label="取消后去向"
             options={[
-              { value: 'Advance', label: '提前预约' },
-              { value: 'Onsite', label: '现场安排' },
+              { value: 'Replan', label: '待重新安排' },
+              { value: 'MedicalReview', label: '医师复核' },
+              { value: 'NoFurther', label: '本次无需安排' },
             ]}
+            rules={[{ required: true }]}
           />
-        </>
-      )}
-      <ProFormTextArea
-        name="reason"
-        label="变更原因"
-        rules={[{ required: true }]}
-        fieldProps={{ maxLength: 2000 }}
-      />
-      <ProFormTextArea
-        name="notice_text"
-        label="通知说明"
-        fieldProps={{ maxLength: 2000 }}
-      />
+        ) : (
+          <>
+            <ProFormDateTimePicker
+              name="starts_at"
+              label={`开始时间（${options?.timezone || '站点时间'}）`}
+              fieldProps={{
+                format: 'YYYY-MM-DD HH:mm',
+                showTime: { format: 'HH:mm' },
+              }}
+              rules={[{ required: true }]}
+            />
+            <ProFormDateTimePicker
+              name="ends_at"
+              label="结束时间（站点时间）"
+              fieldProps={{
+                format: 'YYYY-MM-DD HH:mm',
+                showTime: { format: 'HH:mm' },
+              }}
+              rules={[{ required: true }]}
+            />
+            <ProFormSelect
+              name="collaborators"
+              label="协作治疗师"
+              mode="multiple"
+              options={options?.planning?.therapists.map((r) => ({
+                value: r.name,
+                label: r.full_name || r.name,
+              }))}
+            />
+            <ProFormSelect
+              name="room"
+              label="治疗场地"
+              options={options?.planning?.resources
+                .filter((r) => r.resource_type === 'Room')
+                .map((r) => ({ value: r.name, label: r.resource_name }))}
+              rules={[{ required: true }]}
+            />
+            <ProFormSelect
+              name="equipment_list"
+              label="全部治疗设备"
+              mode="multiple"
+              options={options?.planning?.resources
+                .filter((r) => r.resource_type === 'Equipment')
+                .map((r) => ({ value: r.name, label: r.resource_name }))}
+            />
+            <ProFormSelect
+              name="therapy_team"
+              label="治疗组"
+              options={options?.planning?.teams.map((r) => ({
+                value: r.name,
+                label: r.team_name,
+              }))}
+            />
+            <ProFormSelect
+              name="booking_mode"
+              label="安排方式"
+              options={[
+                { value: 'Advance', label: '提前预约' },
+                { value: 'Onsite', label: '现场安排' },
+              ]}
+            />
+          </>
+        )}
+      </OpsSection>
+      <OpsSection title="变更说明">
+        <ProFormTextArea
+          name="reason"
+          label="变更原因"
+          rules={[{ required: true }]}
+          fieldProps={{ maxLength: 2000 }}
+        />
+        <ProFormTextArea
+          name="notice_text"
+          label="通知说明"
+          fieldProps={{ maxLength: 2000 }}
+        />
+      </OpsSection>
       {preview && (
         <>
-          <ProTable
+          <OpsDirectory<Preview['impacts'][number]>
+            heading="变更影响"
+            icon={<AuditOutlined />}
+            emptyMessage="没有需列出的影响项"
+            toolBarRender={false}
             rowKey="object"
             dataSource={preview.impacts}
             search={false}
@@ -268,6 +316,7 @@ export default function TaskChange({
             pagination={false}
             columns={[
               { title: '影响对象', dataIndex: 'object' },
+              { title: '当前情况', dataIndex: 'current' },
               { title: '处理方式', dataIndex: 'handling' },
             ]}
           />

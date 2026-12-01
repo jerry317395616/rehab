@@ -1,7 +1,25 @@
-import { Alert, Button, Form, Input, Select, Space, Table } from 'antd';
+import {
+  CalendarOutlined,
+  FlagOutlined,
+  FormOutlined,
+  LinkOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Button,
+  Empty,
+  Form,
+  Input,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { get, post } from '../ChargeCatalog/service';
+import { ClinicalSection } from '../PatientIntake/ClinicalSection';
+import styles from '../PatientIntake/clinical.module.css';
 
 type Activity = 'idle' | 'dirty' | 'saving';
 type Props = {
@@ -160,7 +178,7 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
       (!o.episode || (o.episode === selected && !o.plans.length)),
   );
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <div className={styles.workspace}>
       {error && <Alert showIcon type="error" title={error} />}
       {notice && <Alert showIcon type="success" title={notice} />}
       {!data &&
@@ -171,30 +189,62 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
         ))}
       {data && (
         <>
-          <Space wrap>
-            <Select
-              aria-label="康复疗程"
-              style={{ minWidth: 250 }}
-              placeholder="本次就诊暂无疗程"
-              disabled={Boolean(mode)}
-              value={selected || undefined}
-              onChange={setSelected}
-              options={data.episodes.map((e) => ({
-                value: e.name,
-                label: `${e.title} · ${e.status === 'Active' ? '进行中' : '已结束'}`,
-              }))}
-            />
-            {!mode &&
-              data.editable &&
-              !data.episodes.some((e) => e.status === 'Active') && (
-                <Button type="primary" onClick={() => open('create')}>
-                  建立疗程
-                </Button>
+          <ClinicalSection
+            icon={<CalendarOutlined />}
+            title="本次就诊疗程"
+            extra={
+              episode ? (
+                <Tag
+                  color={episode.status === 'Active' ? 'processing' : 'default'}
+                >
+                  {episode.status === 'Active' ? '进行中' : '已结束'}
+                </Tag>
+              ) : undefined
+            }
+          >
+            <div className={styles.tools}>
+              <Select
+                aria-label="康复疗程"
+                style={{ width: 'min(100%, 320px)' }}
+                placeholder="本次就诊暂无疗程"
+                disabled={Boolean(mode)}
+                value={selected || undefined}
+                onChange={setSelected}
+                options={data.episodes.map((e) => ({
+                  value: e.name,
+                  label: `${e.title} · ${e.status === 'Active' ? '进行中' : '已结束'}`,
+                }))}
+              />
+              {!mode &&
+                data.editable &&
+                !data.episodes.some((e) => e.status === 'Active') && (
+                  <Button type="primary" onClick={() => open('create')}>
+                    建立疗程
+                  </Button>
+                )}
+              {!mode && (
+                <Button onClick={() => setVersion((v) => v + 1)}>刷新</Button>
               )}
-            {!mode && (
-              <Button onClick={() => setVersion((v) => v + 1)}>刷新</Button>
+            </div>
+            {episode && (
+              <div style={{ marginTop: 12 }}>
+                {' '}
+                <div>
+                  计划日期　{episode.starts_on || '未登记'} 至{' '}
+                  {episode.ends_on || '未登记'}
+                </div>
+                {episode.indication && (
+                  <div>康复指征　{episode.indication}</div>
+                )}
+              </div>
             )}
-          </Space>
+            {!data.episodes.length && !mode && (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="本次就诊暂无康复疗程"
+              />
+            )}
+          </ClinicalSection>
           {!data.editable && (
             <Alert
               showIcon
@@ -204,53 +254,65 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
           )}
           {episode && (
             <>
-              <div>
-                计划日期　{episode.starts_on || '未登记'} 至{' '}
-                {episode.ends_on || '未登记'}
-              </div>
-              {episode.indication && <div>康复指征　{episode.indication}</div>}
-              <strong>康复目标</strong>
-              <Table<Goal>
-                size="small"
-                rowKey="name"
-                pagination={{ pageSize: 10, hideOnSinglePage: true }}
-                dataSource={data.goals.filter((g) => g.episode === selected)}
-                columns={[
-                  { title: '目标', dataIndex: 'title' },
-                  { title: '预期表现', dataIndex: 'target' },
-                  { title: '目标日期', dataIndex: 'due_on' },
-                ]}
-                locale={{ emptyText: '本疗程暂无康复目标' }}
-              />
-              <strong>关联医嘱与执行计划</strong>
-              <Table<Order>
-                rowKey="name"
-                size="small"
-                pagination={false}
-                dataSource={data.orders.filter((o) => o.episode === selected)}
-                columns={[
-                  { title: '医嘱', dataIndex: 'name' },
-                  { title: '治疗项目', dataIndex: 'therapy' },
-                  { title: '次数', dataIndex: 'sessions' },
-                  {
-                    title: '治疗计划',
-                    render: (_, o) => o.plans.join('、') || '未见可读计划',
-                  },
-                ]}
-                locale={{ emptyText: '本疗程暂无已确认的关联医嘱' }}
-              />
-              {!mode && episode.status === 'Active' && data.editable && (
-                <Space wrap>
-                  <Button onClick={() => open('save_goal')}>
-                    填写康复目标
-                  </Button>
-                  {(data.can_create_plan || availableOrders.length > 0) && (
+              <ClinicalSection
+                title="康复目标"
+                icon={<FlagOutlined />}
+                extra={
+                  !mode &&
+                  episode.status === 'Active' &&
+                  data.editable && (
+                    <Button onClick={() => open('save_goal')}>
+                      填写康复目标
+                    </Button>
+                  )
+                }
+              >
+                <Table<Goal>
+                  scroll={{ x: 440 }}
+                  size="small"
+                  rowKey="name"
+                  pagination={{ pageSize: 10, hideOnSinglePage: true }}
+                  dataSource={data.goals.filter((g) => g.episode === selected)}
+                  columns={[
+                    { title: '目标', dataIndex: 'title' },
+                    { title: '预期表现', dataIndex: 'target' },
+                    { title: '目标日期', dataIndex: 'due_on' },
+                  ]}
+                  locale={{ emptyText: '本疗程暂无康复目标' }}
+                />
+              </ClinicalSection>
+              <ClinicalSection
+                title="关联医嘱与执行计划"
+                icon={<LinkOutlined />}
+                extra={
+                  !mode &&
+                  episode.status === 'Active' &&
+                  data.editable &&
+                  (data.can_create_plan || availableOrders.length > 0) && (
                     <Button type="primary" onClick={() => open('attach_order')}>
                       关联医嘱并制定治疗计划
                     </Button>
-                  )}
-                </Space>
-              )}
+                  )
+                }
+              >
+                <Table<Order>
+                  scroll={{ x: 540 }}
+                  rowKey="name"
+                  size="small"
+                  pagination={false}
+                  dataSource={data.orders.filter((o) => o.episode === selected)}
+                  columns={[
+                    { title: '医嘱', dataIndex: 'name' },
+                    { title: '治疗项目', dataIndex: 'therapy' },
+                    { title: '次数', dataIndex: 'sessions' },
+                    {
+                      title: '治疗计划',
+                      render: (_, o) => o.plans.join('、') || '未见可读计划',
+                    },
+                  ]}
+                  locale={{ emptyText: '本疗程暂无已确认的关联医嘱' }}
+                />
+              </ClinicalSection>
               {episode.status === 'Active' &&
                 data.editable &&
                 !data.can_create_plan && (
@@ -267,153 +329,173 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
             </>
           )}
           {mode && (
-            <Form
-              key={mode}
-              layout="vertical"
-              form={form}
-              disabled={busy}
-              onValuesChange={() => setDirty(true)}
-              onFinish={save}
-              preserve={false}
+            <ClinicalSection
+              title={
+                {
+                  create: '建立疗程',
+                  save_goal: '填写康复目标',
+                  attach_order: '关联医嘱与执行计划',
+                }[mode]
+              }
+              icon={<FormOutlined />}
             >
-              {mode === 'create' && (
-                <>
-                  <Form.Item name="title" label="疗程名称" rules={required}>
-                    <Input maxLength={140} />
-                  </Form.Item>
-                  <Form.Item name="team" label="责任治疗组" rules={required}>
-                    <Select
-                      showSearch={{ optionFilterProp: 'label' }}
-                      options={data.teams}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    label="计划开始日期"
-                    name="starts_on"
-                    rules={required}
+              <Form
+                className={styles.formGrid}
+                key={mode}
+                layout="vertical"
+                form={form}
+                disabled={busy}
+                onValuesChange={() => setDirty(true)}
+                onFinish={save}
+                preserve={false}
+              >
+                {mode === 'create' && (
+                  <>
+                    <Form.Item name="title" label="疗程名称" rules={required}>
+                      <Input maxLength={140} />
+                    </Form.Item>
+                    <Form.Item name="team" label="责任治疗组" rules={required}>
+                      <Select
+                        showSearch={{ optionFilterProp: 'label' }}
+                        options={data.teams}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label="计划开始日期"
+                      name="starts_on"
+                      rules={required}
+                    >
+                      <Input type="date" />
+                    </Form.Item>
+                    <Form.Item
+                      label="计划结束日期"
+                      name="ends_on"
+                      rules={required}
+                    >
+                      <Input type="date" />
+                    </Form.Item>
+                    <Form.Item
+                      label="康复指征"
+                      name="indication"
+                      rules={required}
+                    >
+                      <Input.TextArea maxLength={2000} />
+                    </Form.Item>
+                  </>
+                )}
+                {mode === 'attach_order' && (
+                  <>
+                    {!availableOrders.length && (
+                      <Alert
+                        type="info"
+                        showIcon
+                        title="本次就诊暂无待关联的已确认康复医嘱。"
+                      />
+                    )}
+                    <Form.Item
+                      name="order"
+                      label="已确认的医嘱"
+                      rules={required}
+                    >
+                      <Select
+                        options={availableOrders.map((o) => ({
+                          value: o.name,
+                          label: `${o.therapy} · ${o.sessions} 次 · ${o.starts_on} 至 ${o.ends_on} · ${o.name}`,
+                        }))}
+                      />
+                    </Form.Item>
+                  </>
+                )}
+                {mode === 'save_goal' && (
+                  <>
+                    {reports?.length === 0 && (
+                      <Alert
+                        type="info"
+                        showIcon
+                        title="本次就诊暂无可用的已完成评估报告。请先完成基线评估，再制定目标。"
+                      />
+                    )}
+                    <Form.Item
+                      name="baseline"
+                      label="基线评估报告"
+                      rules={required}
+                    >
+                      <Select loading={!reports} options={reports || []} />
+                    </Form.Item>
+                    <Form.Item name="title" label="目标名称" rules={required}>
+                      <Input maxLength={160} />
+                    </Form.Item>
+                    <Form.Item
+                      name="goal_type"
+                      label="目标类型"
+                      rules={required}
+                    >
+                      <Select
+                        options={[
+                          { value: 'Short Term', label: '短期' },
+                          { value: 'Long Term', label: '长期' },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name="description"
+                      label="目标描述"
+                      rules={required}
+                    >
+                      <Input.TextArea maxLength={4000} />
+                    </Form.Item>
+                    <Form.Item
+                      name="baseline_observation"
+                      label="基线表现"
+                      rules={required}
+                    >
+                      <Input.TextArea maxLength={4000} />
+                    </Form.Item>
+                    <Form.Item
+                      name="target"
+                      label="预期达到的表现"
+                      rules={required}
+                    >
+                      <Input.TextArea maxLength={4000} />
+                    </Form.Item>
+                    <Form.Item name="method" label="评价方式" rules={required}>
+                      <Input maxLength={4000} />
+                    </Form.Item>
+                    <Form.Item name="due_on" label="目标日期" rules={required}>
+                      <Input
+                        type="date"
+                        min={episode?.starts_on}
+                        max={episode?.ends_on}
+                      />
+                    </Form.Item>
+                  </>
+                )}
+                <Space>
+                  <Button disabled={busy} onClick={() => open(undefined)}>
+                    取消编辑
+                  </Button>
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    loading={busy}
+                    disabled={
+                      (mode === 'save_goal' && !reports?.length) ||
+                      (mode === 'attach_order' && !availableOrders.length)
+                    }
                   >
-                    <Input type="date" />
-                  </Form.Item>
-                  <Form.Item
-                    label="计划结束日期"
-                    name="ends_on"
-                    rules={required}
-                  >
-                    <Input type="date" />
-                  </Form.Item>
-                  <Form.Item
-                    label="康复指征"
-                    name="indication"
-                    rules={required}
-                  >
-                    <Input.TextArea maxLength={2000} />
-                  </Form.Item>
-                </>
-              )}
-              {mode === 'attach_order' && (
-                <>
-                  {!availableOrders.length && (
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="本次就诊暂无待关联的已确认康复医嘱。"
-                    />
-                  )}
-                  <Form.Item name="order" label="已确认的医嘱" rules={required}>
-                    <Select
-                      options={availableOrders.map((o) => ({
-                        value: o.name,
-                        label: `${o.therapy} · ${o.sessions} 次 · ${o.starts_on} 至 ${o.ends_on} · ${o.name}`,
-                      }))}
-                    />
-                  </Form.Item>
-                </>
-              )}
-              {mode === 'save_goal' && (
-                <>
-                  {reports?.length === 0 && (
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="本次就诊暂无可用的已完成评估报告。请先完成基线评估，再制定目标。"
-                    />
-                  )}
-                  <Form.Item
-                    name="baseline"
-                    label="基线评估报告"
-                    rules={required}
-                  >
-                    <Select loading={!reports} options={reports || []} />
-                  </Form.Item>
-                  <Form.Item name="title" label="目标名称" rules={required}>
-                    <Input maxLength={160} />
-                  </Form.Item>
-                  <Form.Item name="goal_type" label="目标类型" rules={required}>
-                    <Select
-                      options={[
-                        { value: 'Short Term', label: '短期' },
-                        { value: 'Long Term', label: '长期' },
-                      ]}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    name="description"
-                    label="目标描述"
-                    rules={required}
-                  >
-                    <Input.TextArea maxLength={4000} />
-                  </Form.Item>
-                  <Form.Item
-                    name="baseline_observation"
-                    label="基线表现"
-                    rules={required}
-                  >
-                    <Input.TextArea maxLength={4000} />
-                  </Form.Item>
-                  <Form.Item
-                    name="target"
-                    label="预期达到的表现"
-                    rules={required}
-                  >
-                    <Input.TextArea maxLength={4000} />
-                  </Form.Item>
-                  <Form.Item name="method" label="评价方式" rules={required}>
-                    <Input maxLength={4000} />
-                  </Form.Item>
-                  <Form.Item name="due_on" label="目标日期" rules={required}>
-                    <Input
-                      type="date"
-                      min={episode?.starts_on}
-                      max={episode?.ends_on}
-                    />
-                  </Form.Item>
-                </>
-              )}
-              <Space>
-                <Button disabled={busy} onClick={() => open(undefined)}>
-                  取消编辑
-                </Button>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  loading={busy}
-                  disabled={
-                    (mode === 'save_goal' && !reports?.length) ||
-                    (mode === 'attach_order' && !availableOrders.length)
-                  }
-                >
-                  {mode === 'attach_order'
-                    ? '确认关联医嘱与计划'
-                    : mode === 'create'
-                      ? '保存疗程'
-                      : '保存目标'}
-                </Button>
-              </Space>
-            </Form>
+                    {mode === 'attach_order'
+                      ? '确认关联医嘱与计划'
+                      : mode === 'create'
+                        ? '保存疗程'
+                        : '保存目标'}
+                  </Button>
+                </Space>
+              </Form>
+            </ClinicalSection>
           )}
         </>
       )}
-    </Space>
+    </div>
   );
 }
 

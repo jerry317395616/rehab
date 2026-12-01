@@ -1,3 +1,4 @@
+import { WalletOutlined } from '@ant-design/icons';
 import {
   ModalForm,
   ProDescriptions,
@@ -7,9 +8,11 @@ import {
   ProFormText,
   ProFormTextArea,
   ProTable,
+  StatisticCard,
 } from '@ant-design/pro-components';
 import { Alert, Button, Space, Spin, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { DataSection, dataStyles } from '../DataWorkspace';
 import { errorMessage } from './feedback';
 import { get, post } from './service';
 
@@ -180,52 +183,106 @@ export default function SettlementPanel({
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <ProDescriptions
-        column={2}
-        dataSource={invoice}
-        columns={[
-          { title: '客户', dataIndex: 'customer' },
-          { title: '入账日期', dataIndex: 'posting_date' },
-          { title: '销售价目表', dataIndex: 'selling_price_list' },
-          {
-            title: invoice.docstatus ? '原应收金额' : '草稿金额',
-            render: () => `${invoice.total} ${invoice.currency}`,
-          },
-          ...(invoice.docstatus === 1
-            ? [
-                {
-                  title: '已收金额',
-                  render: () =>
-                    `${invoice.received} ${invoice.balance_currency}`,
-                },
-                {
-                  title: '未收金额',
-                  render: () =>
-                    `${invoice.outstanding} ${invoice.balance_currency}`,
-                },
-                {
-                  title: '已冲减金额',
-                  render: () => `${invoice.credited} ${invoice.currency}`,
-                },
-                {
-                  title: '已退款',
-                  render: () =>
-                    `${invoice.refunded} ${invoice.balance_currency}`,
-                },
-                ...(Number(invoice.refundable) > 0
-                  ? [
-                      {
-                        title: '待退款',
-                        render: () =>
-                          `${invoice.refundable} ${invoice.balance_currency}`,
-                      },
-                    ]
-                  : []),
-              ]
-            : []),
-        ]}
-      />
+      <DataSection title="款项与凭证" icon={<WalletOutlined />}>
+        <div className={dataStyles.amounts}>
+          {[
+            {
+              label: invoice.docstatus ? '原应收金额' : '草稿金额',
+              amount: invoice.total,
+              currency: invoice.currency,
+            },
+            ...(invoice.docstatus === 1
+              ? [
+                  {
+                    label: '已收金额',
+                    amount: invoice.received,
+                    currency: invoice.balance_currency,
+                  },
+                  {
+                    label: '未收金额',
+                    amount: invoice.outstanding,
+                    currency: invoice.balance_currency,
+                  },
+                ]
+              : []),
+          ].map(({ label, amount, currency }) => (
+            <StatisticCard
+              key={label}
+              size="small"
+              statistic={{
+                title: label,
+                value: amount,
+                formatter: () => amount,
+                suffix: currency,
+              }}
+            />
+          ))}
+        </div>
+        <ProDescriptions
+          column={{ xs: 1, sm: 2 }}
+          dataSource={invoice}
+          columns={[
+            { title: '客户', dataIndex: 'customer' },
+            { title: '入账日期', dataIndex: 'posting_date' },
+            { title: '销售价目表', dataIndex: 'selling_price_list' },
+            ...(invoice.docstatus === 1
+              ? [
+                  {
+                    title: '已冲减金额',
+                    render: () => `${invoice.credited} ${invoice.currency}`,
+                  },
+                  {
+                    title: '已退款',
+                    render: () =>
+                      `${invoice.refunded} ${invoice.balance_currency}`,
+                  },
+                  ...(Number(invoice.refundable) > 0
+                    ? [
+                        {
+                          title: '待退款',
+                          render: () =>
+                            `${invoice.refundable} ${invoice.balance_currency}`,
+                        },
+                      ]
+                    : []),
+                ]
+              : []),
+          ]}
+        />
+        <Space wrap>
+          {detail.actions.map((action) => (
+            <Button
+              key={action}
+              type={
+                action === 'submit' || action === 'receive'
+                  ? 'primary'
+                  : 'default'
+              }
+              onClick={() => {
+                setOperationError(undefined);
+                setCreditPreview(undefined);
+                setSelected(action);
+              }}
+            >
+              {actionText[action]}
+            </Button>
+          ))}
+          {detail.history.length > 0 && (
+            <Button onClick={() => setRevision((value) => value + 1)}>
+              刷新详情
+            </Button>
+          )}
+        </Space>
+        {needsOffset && (
+          <Alert
+            type="warning"
+            showIcon
+            title="当前有可用贷项，请先核销，再办理剩余收款或退款。"
+          />
+        )}
+      </DataSection>
       <ProTable<SettlementLine>
+        scroll={{ x: 540 }}
         rowKey="name"
         headerTitle="收费明细"
         search={false}
@@ -249,6 +306,7 @@ export default function SettlementPanel({
         <ProTable
           rowKey="name"
           headerTitle="关联凭证"
+          scroll={{ x: 540 }}
           search={false}
           options={false}
           pagination={false}
@@ -262,41 +320,11 @@ export default function SettlementPanel({
           ]}
         />
       )}
-      <Space wrap>
-        {detail.actions.map((action) => (
-          <Button
-            key={action}
-            type={
-              action === 'submit' || action === 'receive'
-                ? 'primary'
-                : 'default'
-            }
-            onClick={() => {
-              setOperationError(undefined);
-              setCreditPreview(undefined);
-              setSelected(action);
-            }}
-          >
-            {actionText[action]}
-          </Button>
-        ))}
-        {detail.history.length > 0 && (
-          <Button onClick={() => setRevision((value) => value + 1)}>
-            刷新详情
-          </Button>
-        )}
-      </Space>
-      {needsOffset && (
-        <Alert
-          type="warning"
-          showIcon
-          title="当前有可用贷项，请先核销，再办理剩余收款或退款。"
-        />
-      )}
       {detail.history.length > 0 && (
         <ProTable
           rowKey="id"
           headerTitle="操作记录"
+          scroll={{ x: 620 }}
           search={false}
           options={false}
           pagination={{ defaultPageSize: 5 }}

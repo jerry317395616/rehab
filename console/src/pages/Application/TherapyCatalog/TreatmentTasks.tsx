@@ -1,4 +1,10 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  CalendarOutlined,
+  HistoryOutlined,
+  PlusOutlined,
+  TeamOutlined,
+  ToolOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   DrawerForm,
@@ -8,12 +14,23 @@ import {
   ProFormDateTimePicker,
   ProFormSelect,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Drawer, Form, Result, Space, Tabs } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Drawer,
+  Form,
+  Result,
+  Space,
+  Spin,
+  Tabs,
+  Tag,
+} from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
+import { OpsDirectory, OpsIdentity, OpsSection } from '../OpsWorkspace';
 import { errorMessage, type Treatment } from './service';
 import TaskChange from './TaskChange';
 import {
@@ -136,18 +153,31 @@ export default function TreatmentTasks({
     return (
       <Result status="403" title={error || '当前账号没有治疗任务读取权限'} />
     );
+  if (!rights) return <Spin />;
   return (
     <>
       {!detailOnly && (
-        <ProTable<Task>
+        <OpsDirectory<Task>
+          heading="单次治疗安排"
+          icon={<CalendarOutlined />}
+          emptyMessage="当前医嘱暂无治疗安排"
           rowKey="name"
           actionRef={action}
           loading={!rights}
           search={false}
           scroll={{ x: 1080 }}
           columns={[
-            { title: '患者', dataIndex: 'patient_name' },
-            { title: '医嘱', dataIndex: 'rehab_order', ellipsis: true },
+            {
+              title: '患者与医嘱',
+              dataIndex: 'patient_name',
+              render: (_, r) => (
+                <OpsIdentity
+                  name={r.patient_name}
+                  detail={r.rehab_order}
+                  onOpen={() => readTask(r.name)}
+                />
+              ),
+            },
             {
               title: '主治疗师／责任人',
               dataIndex: 'assigned_to',
@@ -181,34 +211,32 @@ export default function TreatmentTasks({
               },
             )
           }
-          toolBarRender={() =>
-            rights?.can_plan
-              ? [
-                  <Button
-                    key="new"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => {
-                      dirty.current = false;
-                      setPlanning(undefined);
-                      form.resetFields();
-                      form.setFieldsValue({
-                        booking_mode: 'Advance',
-                        collaborators: [],
-                        equipment_list: [],
-                      });
-                      requestId.current = crypto.randomUUID();
-                      setCreating(true);
-                      if (initialOrder) {
-                        form.setFieldValue('rehab_order', initialOrder.name);
-                        void prepareOrder(initialOrder.name);
-                      }
-                    }}
-                  >
-                    新增单次安排
-                  </Button>,
-                ]
-              : []
+          primaryAction={
+            rights.can_plan && (
+              <Button
+                key="new"
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  dirty.current = false;
+                  setPlanning(undefined);
+                  form.resetFields();
+                  form.setFieldsValue({
+                    booking_mode: 'Advance',
+                    collaborators: [],
+                    equipment_list: [],
+                  });
+                  requestId.current = crypto.randomUUID();
+                  setCreating(true);
+                  if (initialOrder) {
+                    form.setFieldValue('rehab_order', initialOrder.name);
+                    void prepareOrder(initialOrder.name);
+                  }
+                }}
+              >
+                新增单次安排
+              </Button>
+            )
           }
         />
       )}
@@ -255,135 +283,141 @@ export default function TreatmentTasks({
           }
         }}
       >
-        <ProFormSelect
-          name="rehab_order"
-          label="康复医嘱"
-          showSearch
-          debounceTime={300}
-          rules={[{ required: true }]}
-          disabled={Boolean(initialOrder)}
-          request={({ keyWords }) =>
-            initialOrder
-              ? Promise.resolve([
-                  {
-                    value: initialOrder.name,
-                    label: `${initialOrder.patient_name} · ${initialOrder.name}`,
-                  },
-                ])
-              : taskGet('search_orders', {
-                  therapy_type: therapy.name,
-                  keyword: keyWords || '',
-                })
-          }
-          fieldProps={{
-            filterOption: false,
-            onChange: (value) => {
-              void prepareOrder(String(value));
-            },
-          }}
-        />
-        {planning && (
-          <Alert
-            type="info"
-            showIcon
-            title={`需 ${planning.rules.therapist_count} 名全程参与治疗师；场地准备 ${planning.rules.room_buffer} 分钟，设备准备 ${planning.rules.equipment_buffer} 分钟。`}
-            description={
-              planning.order.clinical_notes || '医嘱未另附注意事项。'
-            }
-          />
-        )}
-        <ProFormSelect
-          name="assigned_to"
-          showSearch
-          label={
-            planning?.rules.requires_therapist === false
-              ? '任务责任人'
-              : '主治疗师'
-          }
-          options={planning?.therapists.map((r) => ({
-            value: r.name,
-            label: r.full_name || r.name,
-          }))}
-          disabled={!planning || loadingPlanning}
-          rules={[{ required: true }]}
-        />
-        {Boolean(planning && planning.rules.therapist_count > 1) && (
+        <OpsSection title="医嘱与安排要求">
           <ProFormSelect
-            name="collaborators"
-            label={`协作治疗师（另选 ${(planning?.rules.therapist_count || 1) - 1} 人）`}
-            mode="multiple"
+            name="rehab_order"
+            label="康复医嘱"
+            showSearch
+            debounceTime={300}
+            rules={[{ required: true }]}
+            disabled={Boolean(initialOrder)}
+            request={({ keyWords }) =>
+              initialOrder
+                ? Promise.resolve([
+                    {
+                      value: initialOrder.name,
+                      label: `${initialOrder.patient_name} · ${initialOrder.name}`,
+                    },
+                  ])
+                : taskGet('search_orders', {
+                    therapy_type: therapy.name,
+                    keyword: keyWords || '',
+                  })
+            }
+            fieldProps={{
+              filterOption: false,
+              onChange: (value) => {
+                void prepareOrder(String(value));
+              },
+            }}
+          />
+          {planning && (
+            <Alert
+              type="info"
+              showIcon
+              title={`需 ${planning.rules.therapist_count} 名全程参与治疗师；场地准备 ${planning.rules.room_buffer} 分钟，设备准备 ${planning.rules.equipment_buffer} 分钟。`}
+              description={
+                planning.order.clinical_notes || '医嘱未另附注意事项。'
+              }
+            />
+          )}
+        </OpsSection>
+        <OpsSection title="执行人员与资源" columns={2}>
+          <ProFormSelect
+            name="assigned_to"
+            showSearch
+            label={
+              planning?.rules.requires_therapist === false
+                ? '任务责任人'
+                : '主治疗师'
+            }
             options={planning?.therapists.map((r) => ({
               value: r.name,
               label: r.full_name || r.name,
             }))}
+            disabled={!planning || loadingPlanning}
             rules={[{ required: true }]}
           />
-        )}
-        <ProFormSelect
-          name="room"
-          label="治疗场地"
-          disabled={!planning}
-          options={planning?.resources
-            .filter((r) => r.resource_type === 'Room')
-            .map((r) => ({ value: r.name, label: r.resource_name }))}
-          rules={[{ required: true }]}
-        />
-        {planning && (
+          {Boolean(planning && planning.rules.therapist_count > 1) && (
+            <ProFormSelect
+              name="collaborators"
+              label={`协作治疗师（另选 ${(planning?.rules.therapist_count || 1) - 1} 人）`}
+              mode="multiple"
+              options={planning?.therapists.map((r) => ({
+                value: r.name,
+                label: r.full_name || r.name,
+              }))}
+              rules={[{ required: true }]}
+            />
+          )}
           <ProFormSelect
-            name="equipment_list"
-            label={
-              planning.rules.requires_equipment
-                ? '本次全部治疗设备'
-                : '治疗设备（可选）'
-            }
-            showSearch
-            mode="multiple"
-            options={planning.resources
-              .filter((r) => r.resource_type === 'Equipment')
+            name="room"
+            label="治疗场地"
+            disabled={!planning}
+            options={planning?.resources
+              .filter((r) => r.resource_type === 'Room')
               .map((r) => ({ value: r.name, label: r.resource_name }))}
-            rules={[{ required: planning.rules.requires_equipment }]}
+            rules={[{ required: true }]}
           />
-        )}
-        <ProFormSelect
-          name="therapy_team"
-          label="治疗组"
-          disabled={!planning}
-          options={planning?.teams.map((r) => ({
-            value: r.name,
-            label: r.team_name,
-          }))}
-        />
-        <ProFormSelect
-          name="booking_mode"
-          label="安排方式"
-          options={[
-            { value: 'Advance', label: '提前预约' },
-            {
-              value: 'Onsite',
-              label: '现场安排',
-              disabled: planning?.rules.booking_required !== false,
-            },
-          ]}
-          rules={[{ required: true }]}
-        />
-        <ProFormDateTimePicker
-          name="starts_at"
-          label={`开始时间（站点时间${planning ? `：${planning.timezone}` : ''}）`}
-          fieldProps={{
-            format: 'YYYY-MM-DD HH:mm',
-            showTime: { format: 'HH:mm' },
-          }}
-          rules={[{ required: true }]}
-        />
-        <ProFormDateTimePicker
-          name="ends_at"
-          label="结束时间（站点时间）"
-          fieldProps={{
-            format: 'YYYY-MM-DD HH:mm',
-            showTime: { format: 'HH:mm' },
-          }}
-          rules={[{ required: true }]}
-        />
+          {planning && (
+            <ProFormSelect
+              name="equipment_list"
+              label={
+                planning.rules.requires_equipment
+                  ? '本次全部治疗设备'
+                  : '治疗设备（可选）'
+              }
+              showSearch
+              mode="multiple"
+              options={planning.resources
+                .filter((r) => r.resource_type === 'Equipment')
+                .map((r) => ({ value: r.name, label: r.resource_name }))}
+              rules={[{ required: planning.rules.requires_equipment }]}
+            />
+          )}
+          <ProFormSelect
+            name="therapy_team"
+            label="治疗组"
+            disabled={!planning}
+            options={planning?.teams.map((r) => ({
+              value: r.name,
+              label: r.team_name,
+            }))}
+          />
+        </OpsSection>
+        <OpsSection title="预约时间与方式" columns={2}>
+          <ProFormSelect
+            name="booking_mode"
+            label="安排方式"
+            options={[
+              { value: 'Advance', label: '提前预约' },
+              {
+                value: 'Onsite',
+                label: '现场安排',
+                disabled: planning?.rules.booking_required !== false,
+              },
+            ]}
+            rules={[{ required: true }]}
+          />
+          <ProFormDateTimePicker
+            name="starts_at"
+            label={`开始时间（站点时间${planning ? `：${planning.timezone}` : ''}）`}
+            fieldProps={{
+              format: 'YYYY-MM-DD HH:mm',
+              showTime: { format: 'HH:mm' },
+            }}
+            rules={[{ required: true }]}
+          />
+          <ProFormDateTimePicker
+            name="ends_at"
+            label="结束时间（站点时间）"
+            fieldProps={{
+              format: 'YYYY-MM-DD HH:mm',
+              showTime: { format: 'HH:mm' },
+            }}
+            rules={[{ required: true }]}
+          />
+        </OpsSection>
         <ProFormTextArea
           name="notes"
           label="排程备注"
@@ -409,38 +443,41 @@ export default function TreatmentTasks({
           setDetail(undefined);
           onDetailClose?.();
         }}
-        size="large"
+        size="min(900px,100vw)"
         destroyOnHidden
       >
         {detail && (
           <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-            <ProDescriptions<Task>
-              dataSource={detail.task}
-              column={1}
-              columns={[
-                { title: '任务', dataIndex: 'name' },
-                { title: '患者', dataIndex: 'patient_name' },
-                { title: '主治疗师／责任人', dataIndex: 'assigned_to' },
-                { title: '状态', dataIndex: 'status', valueEnum: taskStatus },
-                ...(detail.billing
-                  ? [
-                      {
-                        title: '收费进度',
-                        render: () =>
-                          detail.billing && chargeProgressText(detail.billing),
-                      },
-                    ]
-                  : []),
-                { title: '开始时间', dataIndex: 'starts_at' },
-                { title: '结束时间', dataIndex: 'ends_at' },
-                { title: '场地', dataIndex: 'room' },
-                {
-                  title: '安排方式',
-                  dataIndex: 'rehab_booking_mode',
-                  valueEnum: { Advance: '提前预约', Onsite: '现场安排' },
-                },
-              ]}
-            />
+            <OpsSection title="本次预约">
+              <ProDescriptions<Task>
+                dataSource={detail.task}
+                column={{ xs: 1, sm: 2 }}
+                columns={[
+                  { title: '任务', dataIndex: 'name' },
+                  { title: '患者', dataIndex: 'patient_name' },
+                  { title: '主治疗师／责任人', dataIndex: 'assigned_to' },
+                  { title: '状态', dataIndex: 'status', valueEnum: taskStatus },
+                  ...(detail.billing
+                    ? [
+                        {
+                          title: '收费进度',
+                          render: () =>
+                            detail.billing &&
+                            chargeProgressText(detail.billing),
+                        },
+                      ]
+                    : []),
+                  { title: '开始时间', dataIndex: 'starts_at' },
+                  { title: '结束时间', dataIndex: 'ends_at' },
+                  { title: '场地', dataIndex: 'room' },
+                  {
+                    title: '安排方式',
+                    dataIndex: 'rehab_booking_mode',
+                    valueEnum: { Advance: '提前预约', Onsite: '现场安排' },
+                  },
+                ]}
+              />
+            </OpsSection>
             <Space wrap>
               {detail.capabilities.can_accept && (
                 <Button type="primary" onClick={() => setOperation('accept')}>
@@ -482,7 +519,13 @@ export default function TreatmentTasks({
                   key: 'staff',
                   label: '协作参与',
                   children: (
-                    <ProTable
+                    <OpsDirectory<
+                      NonNullable<Task['rehab_collaborators']>[number]
+                    >
+                      heading="协作治疗师到场记录"
+                      icon={<TeamOutlined />}
+                      emptyMessage="本次任务没有协作治疗师"
+                      toolBarRender={false}
                       rowKey="therapist"
                       dataSource={detail.task.rehab_collaborators || []}
                       search={false}
@@ -490,6 +533,27 @@ export default function TreatmentTasks({
                       pagination={false}
                       columns={[
                         { title: '协作治疗师', dataIndex: 'therapist' },
+                        {
+                          title: '参与状态',
+                          key: 'state',
+                          render: (_, r) => (
+                            <Tag
+                              color={
+                                r.left_at
+                                  ? 'default'
+                                  : r.joined_at
+                                    ? 'success'
+                                    : 'processing'
+                              }
+                            >
+                              {r.left_at
+                                ? '已结束'
+                                : r.joined_at
+                                  ? '已到场'
+                                  : '待到场'}
+                            </Tag>
+                          ),
+                        },
                         { title: '本人到场', dataIndex: 'joined_at' },
                         { title: '本人结束参与', dataIndex: 'left_at' },
                       ]}
@@ -500,7 +564,11 @@ export default function TreatmentTasks({
                   key: 'equipment',
                   label: '全部设备',
                   children: (
-                    <ProTable
+                    <OpsDirectory<NonNullable<Task['rehab_equipments']>[number]>
+                      heading="本次使用设备"
+                      icon={<ToolOutlined />}
+                      emptyMessage="本次任务没有关联设备"
+                      toolBarRender={false}
                       rowKey="equipment"
                       dataSource={detail.task.rehab_equipments || []}
                       search={false}
@@ -514,7 +582,11 @@ export default function TreatmentTasks({
                   key: 'events',
                   label: '操作记录',
                   children: (
-                    <ProTable
+                    <OpsDirectory<TaskDetail['events'][number]>
+                      heading="任务操作明细"
+                      icon={<HistoryOutlined />}
+                      emptyMessage="暂无操作记录"
+                      toolBarRender={false}
                       rowKey={(r) => `${r.event_time}:${r.action}:${r.actor}`}
                       dataSource={detail.events}
                       search={false}
@@ -578,6 +650,17 @@ export default function TreatmentTasks({
           }
         }}
       >
+        {detail && (
+          <OpsSection title="核对本次任务">
+            <OpsIdentity
+              name={detail.task.patient_name}
+              detail={detail.task.rehab_order}
+            />
+            <span>
+              {detail.task.starts_at} · {detail.task.room}
+            </span>
+          </OpsSection>
+        )}
         {operation === 'complete' && (
           <>
             <Alert

@@ -10,6 +10,7 @@ import { Alert, App, Button, Form, Space, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { medicalOptions } from '../DepartmentList/medicalService';
+import { OpsSection } from '../OpsWorkspace';
 import DetailDrawer from '../RosterSlots/DetailDrawer';
 import { PersonEditor, SlotEditor, TeamImport } from './RuleEditors';
 import {
@@ -226,39 +227,42 @@ export default function PlanEditor({
             forceRender: true,
             children: (
               <>
-                <ProFormText
-                  name="plan_title"
-                  label="计划名称"
-                  disabled={!editable}
-                  rules={[{ required: true }, { max: 140 }]}
-                />
-                <ProFormSelect
-                  name="company"
-                  label="机构"
-                  options={options.companies}
-                  disabled={existing || !editable}
-                  fieldProps={{ showSearch: true }}
-                  rules={[{ required: true }]}
-                />
-                <ProFormSelect
-                  name="department"
-                  label="医疗科室"
-                  params={{ company, current: plan?.department }}
-                  request={({ keyWords, current }) =>
-                    company
-                      ? medicalOptions(company, keyWords || '', current || '')
-                      : Promise.resolve([])
-                  }
-                  disabled={existing || !editable}
-                  fieldProps={{ showSearch: true }}
-                  rules={[{ required: true }]}
-                />
-                <ProFormDateRangePicker
-                  name="dates"
-                  label="有效日期范围"
-                  disabled={!editable}
-                  rules={[{ required: true }]}
-                />
+                <OpsSection title="计划归属与有效期" columns={2}>
+                  <ProFormText
+                    name="plan_title"
+                    label="计划名称"
+                    fieldProps={{ 'aria-label': '计划名称' }}
+                    disabled={!editable}
+                    rules={[{ required: true }, { max: 140 }]}
+                  />
+                  <ProFormSelect
+                    name="company"
+                    label="机构"
+                    options={options.companies}
+                    disabled={existing || !editable}
+                    fieldProps={{ showSearch: true }}
+                    rules={[{ required: true }]}
+                  />
+                  <ProFormSelect
+                    name="department"
+                    label="医疗科室"
+                    params={{ company, current: plan?.department }}
+                    request={({ keyWords, current }) =>
+                      company
+                        ? medicalOptions(company, keyWords || '', current || '')
+                        : Promise.resolve([])
+                    }
+                    disabled={existing || !editable}
+                    fieldProps={{ showSearch: true }}
+                    rules={[{ required: true }]}
+                  />
+                  <ProFormDateRangePicker
+                    name="dates"
+                    label="有效日期范围"
+                    disabled={!editable}
+                    rules={[{ required: true }]}
+                  />
+                </OpsSection>
               </>
             ),
           },

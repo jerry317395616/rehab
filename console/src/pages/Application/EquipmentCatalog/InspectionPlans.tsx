@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { AuditOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -7,8 +7,9 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Drawer, Form, Space, Tabs } from 'antd';
+import { Alert, App, Button, Drawer, Form, Space } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsDirectory, OpsFilter } from '../OpsWorkspace';
 import InspectionEditor from './InspectionEditor';
 import {
   deviceOptions,
@@ -76,14 +77,8 @@ export default function InspectionPlans({
       search: device ? false : undefined,
     },
     {
-      title: '最近合格时间',
-      dataIndex: 'last_passed_at',
-      valueType: 'dateTime',
-      width: 180,
-      search: false,
-    },
-    {
       title: '关键词',
+      order: 100,
       dataIndex: 'keyword',
       hideInTable: true,
       fieldProps: { placeholder: '计划名称或记录编号', maxLength: 120 },
@@ -151,6 +146,13 @@ export default function InspectionPlans({
       },
     },
     {
+      title: '最近合格时间',
+      dataIndex: 'last_passed_at',
+      valueType: 'dateTime',
+      width: 180,
+      search: false,
+    },
+    {
       title: '计划状态',
       dataIndex: 'status',
       width: 100,
@@ -216,18 +218,26 @@ export default function InspectionPlans({
   return (
     <>
       {error && <Alert type="error" title={error} showIcon />}
-      <Tabs
-        activeKey={view}
-        onChange={setView}
-        items={[
-          ['all', '全部计划'],
-          ['mine', '我的待检'],
-          ['today', '今日应检'],
-          ['overdue', '已逾期'],
-          ['retired', '已停用'],
-        ].map(([key, label]) => ({ key, label }))}
-      />
-      <ProTable<Plan>
+
+      <OpsDirectory<Plan>
+        heading="巡检计划清单"
+        icon={<AuditOutlined />}
+        emptyMessage="当前范围和状态下暂无巡检计划"
+        failed={Boolean(error)}
+        filters={
+          <OpsFilter
+            label="巡检计划清单视图"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'all', label: '全部计划' },
+              { value: 'mine', label: '我的待检' },
+              { value: 'today', label: '今日应检' },
+              { value: 'overdue', label: '已逾期' },
+              { value: 'retired', label: '已停用' },
+            ]}
+          />
+        }
         actionRef={action}
         rowKey="name"
         columns={columns}
@@ -253,19 +263,18 @@ export default function InspectionPlans({
             return { data: [], total: 0, success: false };
           }
         }}
-        toolBarRender={() =>
-          !readOnly && options?.can_create_plans
-            ? [
-                <Button
-                  key="create"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setEditor({ mode: 'new', device })}
-                >
-                  新建巡检计划
-                </Button>,
-              ]
-            : []
+        primaryAction={
+          !readOnly &&
+          options?.can_create_plans && (
+            <Button
+              key="create"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setEditor({ mode: 'new', device })}
+            >
+              新建巡检计划
+            </Button>
+          )
         }
       />
       <PlanEditor

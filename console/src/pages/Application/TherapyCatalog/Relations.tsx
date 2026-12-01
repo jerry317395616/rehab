@@ -1,15 +1,21 @@
 import {
+  ApartmentOutlined,
+  PlusOutlined,
+  ToolOutlined,
+} from '@ant-design/icons';
+import {
   type EditableFormInstance,
   EditableProTable,
   type ProColumns,
 } from '@ant-design/pro-components';
-import { Button } from 'antd';
+import { Button, Empty, Typography } from 'antd';
 import React, {
   forwardRef,
   useImperativeHandle,
   useRef,
   useState,
 } from 'react';
+import { DataSection } from '../DataWorkspace';
 import { links, type Relation, type RelationField } from './service';
 
 export type RelationsHandle = { values: () => Promise<Relation[]> };
@@ -143,58 +149,77 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
       valueType: 'option',
       width: 80,
       hideInTable: !editable,
-      render: (_, row) => (
-        <Button
-          type="link"
-          danger
-          onClick={() => {
-            setRows((current) =>
-              current.filter((entry) => entry._key !== row._key),
-            );
-            onDirty();
-          }}
-        >
-          移除
-        </Button>
-      ),
     },
   ];
   return (
-    <EditableProTable<Relation>
-      rowKey="_key"
-      headerTitle={department ? '执行机构和医疗科室' : '设备类型与每次所需台数'}
-      columns={columns}
-      value={rows}
-      onChange={update}
-      editableFormRef={tableForm}
-      search={false}
-      options={false}
-      scroll={{ x: department ? 620 : 360 }}
-      recordCreatorProps={false}
-      editable={{
-        type: 'multiple',
-        editableKeys: editable ? rows.map((row) => row._key) : [],
-        onValuesChange: (_, values) => update(values),
-      }}
-      toolBarRender={() =>
-        editable
-          ? [
-              <Button
-                key="add"
-                disabled={rows.length >= 100}
-                onClick={() => {
-                  setRows((current) => [
-                    ...current,
-                    { _key: crypto.randomUUID(), is_default: 0 },
-                  ]);
-                  onDirty();
-                }}
-              >
-                添加{label}
-              </Button>,
-            ]
-          : []
+    <DataSection
+      title={department ? '执行机构和医疗科室' : '设备类型与每次所需台数'}
+      icon={department ? <ApartmentOutlined /> : <ToolOutlined />}
+      extra={
+        <Typography.Text type="secondary">{rows.length} 项</Typography.Text>
       }
-    />
+    >
+      <EditableProTable<Relation>
+        rowKey="_key"
+        size="small"
+        cardProps={false}
+        locale={{
+          emptyText: (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={department ? '暂无执行科室关联' : '暂未指定设备类型'}
+            />
+          ),
+        }}
+        columns={columns}
+        value={rows}
+        onChange={update}
+        editableFormRef={tableForm}
+        search={false}
+        options={false}
+        scroll={{ x: department ? 620 : 360 }}
+        recordCreatorProps={false}
+        editable={{
+          type: 'multiple',
+          actionRender: (row) => [
+            <Button
+              key="remove"
+              aria-label="移除"
+              type="link"
+              danger
+              onClick={() => {
+                setRows((current) =>
+                  current.filter((entry) => entry._key !== row._key),
+                );
+                onDirty();
+              }}
+            >
+              移除
+            </Button>,
+          ],
+          editableKeys: editable ? rows.map((row) => row._key) : [],
+          onValuesChange: (_, values) => update(values),
+        }}
+        toolBarRender={false}
+      />
+      {editable && (
+        <Button
+          icon={<PlusOutlined aria-hidden="true" />}
+          style={{ marginTop: 12 }}
+          type="dashed"
+          block
+          disabled={rows.length >= 100}
+          onClick={() => {
+            setRows((current) => [
+              ...current,
+              { _key: crypto.randomUUID(), is_default: 0 },
+            ]);
+            onDirty();
+          }}
+        >
+          添加{label}
+        </Button>
+      )}
+    </DataSection>
   );
 });

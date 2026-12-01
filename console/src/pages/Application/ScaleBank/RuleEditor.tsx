@@ -1,7 +1,7 @@
+import { ProCard } from '@ant-design/pro-components';
 import {
   Alert,
   Button,
-  Card,
   Checkbox,
   Collapse,
   Flex,
@@ -14,6 +14,7 @@ import {
   Typography,
 } from 'antd';
 import type { ReactNode } from 'react';
+import { dataStyles } from '../DataWorkspace';
 import type { Item, RuleDefinition } from './service';
 
 type Path = (number | string)[];
@@ -152,7 +153,8 @@ function FormRows({
       {(fields, { add, remove }) => (
         <Flex vertical gap={12}>
           {fields.map(({ key, name: index }) => (
-            <Card
+            <ProCard
+              variant="outlined"
               key={key}
               size="small"
               title={`${label} ${index + 1}`}
@@ -168,7 +170,7 @@ function FormRows({
               }
             >
               {render(index)}
-            </Card>
+            </ProCard>
           ))}
           <Button type="dashed" onClick={() => add(initial)}>
             新增{label}
@@ -308,13 +310,14 @@ export default function RuleEditor({
           }
         >
           <Collapse
+            defaultActiveKey={['summary']}
             items={[
               {
                 key: 'summary',
                 label: '总分与缺答策略',
                 forceRender: true,
                 children: (
-                  <>
+                  <div className={dataStyles.fields}>
                     <ChoiceField
                       path={['total_mode']}
                       label="总分汇总"
@@ -349,12 +352,17 @@ export default function RuleEditor({
                       label="分值方向"
                       options={entries(direction)}
                     />
-                  </>
+                  </div>
                 ),
               },
               {
                 key: 'scope',
                 label: '适用条件',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.applicability?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -373,6 +381,11 @@ export default function RuleEditor({
               {
                 key: 'questions',
                 label: '逐题规则与条件跳题',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.questions?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -422,6 +435,11 @@ export default function RuleEditor({
               {
                 key: 'dimensions',
                 label: '维度分',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.dimensions?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -457,6 +475,11 @@ export default function RuleEditor({
               {
                 key: 'bands',
                 label: '结果分段与解释',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.bands?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -490,6 +513,11 @@ export default function RuleEditor({
               {
                 key: 'norms',
                 label: '常模与标准分',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.norms?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -538,6 +566,11 @@ export default function RuleEditor({
               {
                 key: 'comparisons',
                 label: '跨版本总分换算',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.comparisons?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows
@@ -576,6 +609,11 @@ export default function RuleEditor({
               {
                 key: 'cases',
                 label: '试算用例',
+                extra: (
+                  <span className={dataStyles.count}>
+                    {value.cases?.length || 0} 项
+                  </span>
+                ),
                 forceRender: true,
                 children: (
                   <FormRows

@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { CalendarOutlined, PlusOutlined, TagOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -11,6 +11,12 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import React, { useRef, useState } from 'react';
+import {
+  DataSection,
+  DataTitle,
+  dataStyles,
+  RecordLabel,
+} from '../DataWorkspace';
 import { errorMessage } from './feedback';
 import {
   type Capability,
@@ -66,44 +72,68 @@ export default function PriceManager({
       <ProTable<Price>
         rowKey="name"
         actionRef={actionRef}
-        headerTitle="价格记录"
+        className={dataStyles.directory}
+        headerTitle={<DataTitle icon={<TagOutlined />}>价格记录</DataTitle>}
         search={false}
         options={false}
         params={{ item_code: itemCode }}
         request={(params) => getPrices(itemCode, params)}
         pagination={{ defaultPageSize: 10 }}
-        scroll={{ x: 900 }}
+        scroll={{ x: 600 }}
         columns={[
           {
-            title: '价目表',
-            dataIndex: 'price_list',
-            hideInTable: !readable.has('price_list'),
-          },
-          {
-            title: '计价单位',
-            dataIndex: 'uom',
-            hideInTable: !readable.has('uom'),
-          },
-          {
-            title: '币种',
-            dataIndex: 'currency',
-            hideInTable: !readable.has('currency'),
+            title: '价目表 / 单位',
+            hideInTable: !readable.has('price_list') && !readable.has('uom'),
+            render: (_, row) => (
+              <RecordLabel
+                name={
+                  readable.has('price_list') ? row.price_list : row.uom || '—'
+                }
+                detail={
+                  readable.has('uom') && readable.has('price_list')
+                    ? row.uom
+                    : undefined
+                }
+              />
+            ),
           },
           {
             title: '单价',
-            dataIndex: 'price_list_rate',
-            valueType: 'digit',
-            hideInTable: !readable.has('price_list_rate'),
+            hideInTable:
+              !readable.has('price_list_rate') && !readable.has('currency'),
+            render: (_, row) => (
+              <RecordLabel
+                name={
+                  readable.has('price_list_rate')
+                    ? (row.price_list_rate ?? '—')
+                    : row.currency
+                }
+                detail={
+                  readable.has('currency') && readable.has('price_list_rate')
+                    ? row.currency
+                    : undefined
+                }
+              />
+            ),
           },
           {
-            title: '生效日期',
-            dataIndex: 'valid_from',
-            hideInTable: !readable.has('valid_from'),
-          },
-          {
-            title: '截止日期',
-            dataIndex: 'valid_upto',
-            hideInTable: !readable.has('valid_upto'),
+            title: '价格有效期',
+            hideInTable:
+              !readable.has('valid_from') && !readable.has('valid_upto'),
+            render: (_, row) => (
+              <RecordLabel
+                name={
+                  readable.has('valid_from') ? row.valid_from || '—' : undefined
+                }
+                detail={
+                  readable.has('valid_upto')
+                    ? row.valid_upto
+                      ? `至 ${row.valid_upto}`
+                      : '未设截止日期'
+                    : undefined
+                }
+              />
+            ),
           },
           {
             title: '操作',
@@ -135,7 +165,8 @@ export default function PriceManager({
             ? [
                 <Button
                   key="create"
-                  icon={<PlusOutlined />}
+                  type="primary"
+                  icon={<PlusOutlined aria-hidden />}
                   onClick={() => open({ kind: 'create' })}
                 >
                   新增价格
@@ -232,24 +263,30 @@ export default function PriceManager({
           {error && <Alert showIcon type="error" title={error} />}
         </Form.Item>
         {change ? (
-          <>
+          <DataSection
+            title="价格调整"
+            icon={<TagOutlined />}
+            extra={<span className={dataStyles.count}>{itemCode}</span>}
+          >
             <Alert
               type="info"
               showIcon
               title="原价格将保留，并在新价格生效前一天截止。"
               style={{ marginBottom: 16 }}
             />
-            <ProFormDigit
-              name="rate"
-              label="新价格"
-              min={0}
-              rules={[{ required: true, message: '请明确填写价格' }]}
-            />
-            <ProFormDatePicker
-              name="valid_from"
-              label="新价格生效日期"
-              rules={[{ required: true, message: '请选择日期' }]}
-            />
+            <div className={dataStyles.fields}>
+              <ProFormDigit
+                name="rate"
+                label="新价格"
+                min={0}
+                rules={[{ required: true, message: '请明确填写价格' }]}
+              />
+              <ProFormDatePicker
+                name="valid_from"
+                label="新价格生效日期"
+                rules={[{ required: true, message: '请选择日期' }]}
+              />
+            </div>
             <ProFormTextArea
               name="reason"
               label="调价原因"
@@ -270,49 +307,61 @@ export default function PriceManager({
                 },
               ]}
             />
-          </>
+          </DataSection>
         ) : (
           <>
-            <ProFormSelect
-              name="price_list"
-              label="销售价目表"
-              showSearch
-              debounceTime={300}
-              request={async ({ keyWords }) =>
-                searchPriceOptions(
-                  'price_list',
-                  keyWords || form.getFieldValue('price_list') || '',
-                  itemCode,
-                )
-              }
-              fieldProps={{ filterOption: false }}
-              rules={[{ required: true, message: '请选择价目表' }]}
-              extra="币种由价目表确定。"
-            />
-            <ProFormSelect
-              name="uom"
-              label="计价单位"
-              showSearch
-              request={async () => searchPriceOptions('uom', '', itemCode)}
-              rules={[{ required: true, message: '请选择计价单位' }]}
-            />
-            <ProFormDigit
-              name="price_list_rate"
-              label="单价"
-              min={0}
-              rules={[{ required: true, message: '请明确填写价格' }]}
-            />
-            <ProFormDatePicker
-              name="valid_from"
-              label="生效日期"
-              rules={[{ required: true, message: '请选择日期' }]}
-            />
-            <ProFormDatePicker name="valid_upto" label="截止日期" />
-            <ProFormTextArea
-              name="note"
-              label="说明"
-              fieldProps={{ maxLength: 2000 }}
-            />
+            <DataSection
+              title="计价信息"
+              icon={<TagOutlined />}
+              extra={<span className={dataStyles.count}>{itemCode}</span>}
+            >
+              <div className={dataStyles.fields}>
+                <ProFormSelect
+                  name="price_list"
+                  label="销售价目表"
+                  showSearch
+                  debounceTime={300}
+                  request={async ({ keyWords }) =>
+                    searchPriceOptions(
+                      'price_list',
+                      keyWords || form.getFieldValue('price_list') || '',
+                      itemCode,
+                    )
+                  }
+                  fieldProps={{ filterOption: false }}
+                  rules={[{ required: true, message: '请选择价目表' }]}
+                  extra="币种由价目表确定。"
+                />
+                <ProFormSelect
+                  name="uom"
+                  label="计价单位"
+                  showSearch
+                  request={async () => searchPriceOptions('uom', '', itemCode)}
+                  rules={[{ required: true, message: '请选择计价单位' }]}
+                />
+                <ProFormDigit
+                  name="price_list_rate"
+                  label="单价"
+                  min={0}
+                  rules={[{ required: true, message: '请明确填写价格' }]}
+                />
+              </div>
+            </DataSection>
+            <DataSection title="价格有效期" icon={<CalendarOutlined />}>
+              <div className={dataStyles.fields}>
+                <ProFormDatePicker
+                  name="valid_from"
+                  label="生效日期"
+                  rules={[{ required: true, message: '请选择日期' }]}
+                />
+                <ProFormDatePicker name="valid_upto" label="截止日期" />
+              </div>
+              <ProFormTextArea
+                name="note"
+                label="说明"
+                fieldProps={{ maxLength: 2000 }}
+              />
+            </DataSection>
           </>
         )}
       </ModalForm>

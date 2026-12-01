@@ -1,3 +1,4 @@
+import { AccountBookOutlined, BranchesOutlined } from '@ant-design/icons';
 import {
   DrawerForm,
   type EditableFormInstance,
@@ -11,6 +12,7 @@ import {
 import { Alert, App, Button, Form } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
+import { DataSection, dataStyles } from '../DataWorkspace';
 import { errorMessage } from './feedback';
 import {
   type ChargeLine,
@@ -318,61 +320,69 @@ export default function SchemeEditor({
           style={{ marginBottom: 16 }}
         />
       )}
-      <ProFormSelect
-        name="order_item"
-        label="康复医嘱项目"
-        disabled={
-          !canEdit ||
-          published ||
-          Boolean(editor?.kind === 'create' && editor.orderItem) ||
-          Boolean(context)
-        }
-        showSearch
-        request={async ({ keyWords }) =>
-          searchSchemeOptions(
-            'order_item',
-            keyWords || form.getFieldValue('order_item') || '',
-          )
-        }
-        fieldProps={{ filterOption: false }}
-        rules={[{ required: true, message: '请选择医嘱项目' }]}
-      />
-      <ProFormSelect
-        name="company"
-        label="适用机构"
-        disabled={!canEdit || published || Boolean(context)}
-        showSearch
-        request={async ({ keyWords }) =>
-          searchSchemeOptions(
-            'company',
-            keyWords || form.getFieldValue('company') || '',
-          )
-        }
-        fieldProps={{ filterOption: false }}
-        rules={[{ required: true, message: '请选择机构' }]}
-      />
-      <ProFormDatePicker
-        name="valid_from"
-        label="生效日期"
-        disabled={!canEdit || published}
-        rules={[{ required: true, message: '请选择日期' }]}
-      />
-      <ProFormDatePicker
-        name="valid_upto"
-        label="截止日期"
-        disabled={!canEdit}
-      />
-      <ProFormSwitch name="enabled" label="启用方案" disabled={!canEdit} />
-      <ProFormTextArea
-        name="change_reason"
-        label="配置或变更说明"
-        disabled={!canEdit}
-        rules={[
-          { required: true, whitespace: true, message: '请填写本次变更说明' },
-        ]}
-        fieldProps={{ maxLength: 2000 }}
-      />
-      <Form.Item label="关联收费项目" required>
+      <DataSection title="适用范围与有效期" icon={<BranchesOutlined />}>
+        <div className={dataStyles.fields}>
+          <ProFormSelect
+            name="order_item"
+            label="康复医嘱项目"
+            disabled={
+              !canEdit ||
+              published ||
+              Boolean(editor?.kind === 'create' && editor.orderItem) ||
+              Boolean(context)
+            }
+            showSearch
+            request={async ({ keyWords }) =>
+              searchSchemeOptions(
+                'order_item',
+                keyWords || form.getFieldValue('order_item') || '',
+              )
+            }
+            fieldProps={{ filterOption: false }}
+            rules={[{ required: true, message: '请选择医嘱项目' }]}
+          />
+          <ProFormSelect
+            name="company"
+            label="适用机构"
+            disabled={!canEdit || published || Boolean(context)}
+            showSearch
+            request={async ({ keyWords }) =>
+              searchSchemeOptions(
+                'company',
+                keyWords || form.getFieldValue('company') || '',
+              )
+            }
+            fieldProps={{ filterOption: false }}
+            rules={[{ required: true, message: '请选择机构' }]}
+          />
+          <ProFormDatePicker
+            name="valid_from"
+            label="生效日期"
+            disabled={!canEdit || published}
+            rules={[{ required: true, message: '请选择日期' }]}
+          />
+          <ProFormDatePicker
+            name="valid_upto"
+            label="截止日期"
+            disabled={!canEdit}
+          />
+          <ProFormSwitch name="enabled" label="启用方案" disabled={!canEdit} />
+        </div>
+        <ProFormTextArea
+          name="change_reason"
+          label="配置或变更说明"
+          disabled={!canEdit}
+          rules={[
+            { required: true, whitespace: true, message: '请填写本次变更说明' },
+          ]}
+          fieldProps={{ maxLength: 2000 }}
+        />
+      </DataSection>
+      <DataSection
+        title="关联收费项目"
+        icon={<AccountBookOutlined />}
+        extra={<span className={dataStyles.count}>{rows.length}/100 项</span>}
+      >
         <EditableProTable<ChargeLine>
           rowKey="_key"
           value={rows}
@@ -430,7 +440,7 @@ export default function SchemeEditor({
           }
           recordCreatorProps={false}
         />
-      </Form.Item>
+      </DataSection>
     </DrawerForm>
   );
 }

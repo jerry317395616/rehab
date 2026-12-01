@@ -1,3 +1,5 @@
+import { SafetyCertificateOutlined } from '@ant-design/icons';
+import { ProCard } from '@ant-design/pro-components';
 import {
   Alert,
   App,
@@ -7,9 +9,11 @@ import {
   Form,
   Select,
   Space,
+  Tag,
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import styles from './DirectoryPane.module.css';
 import {
   getPersonnelJobs,
   type PersonnelJobs,
@@ -137,52 +141,66 @@ export default function PersonnelJobsDrawer({
       )}
       {jobs && (
         <Form layout="vertical">
-          <Form.Item label="登录账号">{user}</Form.Item>
-          {jobs.can_edit && (
-            <Form.Item label="康复岗位" htmlFor="personnel-jobs">
-              <Select
-                id="personnel-jobs"
-                mode="multiple"
-                value={selected}
-                disabled={saving}
-                placeholder="选择康复岗位"
-                options={jobs.options.map((row) => ({
-                  value: row.name,
-                  label: row.label,
-                }))}
-                onChange={(values) => {
-                  setSelected(values);
-                  setConfirmed(false);
-                }}
+          <ProCard className={styles.panel}>
+            <div className={styles.identity}>
+              <SafetyCertificateOutlined className={styles.icon} />
+              <div>
+                <span className={styles.detail}>登录账号</span>
+                <strong style={{ display: 'block' }}>{user}</strong>
+              </div>
+            </div>
+          </ProCard>
+          <ProCard className={styles.panel} title="岗位分配">
+            {jobs.can_edit && (
+              <Form.Item label="康复岗位" htmlFor="personnel-jobs">
+                <Select
+                  id="personnel-jobs"
+                  mode="multiple"
+                  value={selected}
+                  disabled={saving}
+                  placeholder="选择康复岗位"
+                  options={jobs.options.map((row) => ({
+                    value: row.name,
+                    label: row.label,
+                  }))}
+                  onChange={(values) => {
+                    setSelected(values);
+                    setConfirmed(false);
+                  }}
+                />
+              </Form.Item>
+            )}
+            {jobs.fixed_jobs.length > 0 && (
+              <Form.Item label="只读岗位">
+                {jobs.fixed_jobs.map((job) => (
+                  <Tag key={job}>{job}</Tag>
+                ))}
+              </Form.Item>
+            )}
+            {jobs.profile_managed && (
+              <Alert
+                type="info"
+                showIcon
+                title="此人的岗位由角色配置统一管理。"
               />
-            </Form.Item>
-          )}
-          {jobs.fixed_jobs.length > 0 && (
-            <Form.Item label="只读岗位">{jobs.fixed_jobs.join('、')}</Form.Item>
-          )}
-          {jobs.profile_managed && (
-            <Alert
-              type="info"
-              showIcon
-              title="此人的岗位由角色配置统一管理。"
-            />
-          )}
-          {!jobs.can_edit && !jobs.profile_managed && (
-            <Alert
-              type="info"
-              showIcon
-              title="当前账号仅可查看此人的康复岗位。"
-            />
-          )}
-          {jobs.can_edit && losesDesk && changed && (
-            <Checkbox
-              checked={confirmed}
-              disabled={saving}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            >
-              确认移除最后一个工作台岗位，此人将无法进入工作台
-            </Checkbox>
-          )}
+            )}
+            {!jobs.can_edit && !jobs.profile_managed && (
+              <Alert
+                type="info"
+                showIcon
+                title="当前账号仅可查看此人的康复岗位。"
+              />
+            )}
+            {jobs.can_edit && losesDesk && changed && (
+              <Checkbox
+                checked={confirmed}
+                disabled={saving}
+                onChange={(e) => setConfirmed(e.target.checked)}
+              >
+                确认移除最后一个工作台岗位，此人将无法进入工作台
+              </Checkbox>
+            )}
+          </ProCard>
         </Form>
       )}
     </Drawer>

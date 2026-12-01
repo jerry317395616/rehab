@@ -1,4 +1,9 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  ApartmentOutlined,
+  MedicineBoxOutlined,
+  MoreOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   DrawerForm,
@@ -7,10 +12,16 @@ import {
   ProFormText,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Tabs } from 'antd';
+import { Alert, App, Button, Dropdown, Form, Grid, Space, Tabs } from 'antd';
 import { useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { get } from '../ChargeCatalog/service';
+import {
+  DataSection,
+  DataTitle,
+  dataStyles,
+  RecordLabel,
+} from '../DataWorkspace';
 import MedicalMappings from '../DepartmentList/MedicalMappings';
 import {
   type Detail,
@@ -26,11 +37,13 @@ import {
 
 export default function MedicalDepartments() {
   const { message, modal } = App.useApp();
+  const screens = Grid.useBreakpoint();
   const action = useRef<ActionType>(undefined);
   const [rights, setRights] = useState<Rights>();
   const [entry, setEntry] = useState<Detail>();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('basic');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -131,10 +144,35 @@ export default function MedicalDepartments() {
   return (
     <>
       {error && !open && <Alert showIcon type="error" title={error} />}
+      {rights?.read_fields.includes('rehab_disabled') && (
+        <Tabs
+          aria-label="按科室状态筛选"
+          activeKey={statusFilter}
+          onChange={setStatusFilter}
+          items={[
+            { key: 'all', label: '全部科室' },
+            { key: '0', label: '已启用' },
+            { key: '1', label: '已停用' },
+          ]}
+        />
+      )}
       <ProTable<Medical>
+        params={{
+          rehab_disabled:
+            statusFilter === 'all' ||
+            !rights?.read_fields.includes('rehab_disabled')
+              ? undefined
+              : statusFilter,
+        }}
+        onReset={() => setStatusFilter('all')}
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle icon={<MedicineBoxOutlined />}>科室名录</DataTitle>
+        }
+        search={{ labelWidth: 'auto' }}
         actionRef={action}
         rowKey="name"
-        scroll={{ x: 850 }}
+        scroll={screens.md ? { x: 780 } : undefined}
         pagination={{ defaultPageSize: 20 }}
         request={async ({
           current,
@@ -160,10 +198,25 @@ export default function MedicalDepartments() {
         }}
         onRequestError={(reason) => setError(errorMessage(reason))}
         columns={[
-          { title: '科室名称', dataIndex: 'name' },
+          {
+            title: '科室名称',
+            dataIndex: 'name',
+            render: (_, row) => (
+              <RecordLabel
+                name={row.name}
+                detail={
+                  !screens.md &&
+                  rights?.read_fields.includes('patient_care_type')
+                    ? row.patient_care_type
+                    : undefined
+                }
+              />
+            ),
+          },
           {
             title: '照护类型',
             dataIndex: 'patient_care_type',
+            responsive: ['md'],
             hideInTable: Boolean(
               rights && !rights.read_fields.includes('patient_care_type'),
             ),
@@ -181,59 +234,73 @@ export default function MedicalDepartments() {
             hideInTable: Boolean(
               rights && !rights.read_fields.includes('rehab_disabled'),
             ),
-            search: !(rights && !rights.read_fields.includes('rehab_disabled')),
+            search: false,
           },
           {
             title: '更新时间',
             dataIndex: 'modified',
+            responsive: ['md'],
             valueType: 'dateTime',
             search: false,
           },
           {
             title: '操作',
             valueType: 'option',
-            width: 285,
-            render: (_, row) => [
-              <Button
-                key="edit"
-                type="link"
-                disabled={busy}
-                onClick={() => edit(row)}
-              >
-                {row.can_edit ? '编辑' : '查看'}
-              </Button>,
-              row.can_state && (
-                <Button
-                  key="state"
-                  type="link"
-                  disabled={busy}
-                  onClick={() => operate(row, 'state')}
-                >
-                  {row.rehab_disabled ? '全局启用' : '全局停用'}
+            width: screens.md ? 128 : 95,
+            render: (_, row) => (
+              <Space size={0}>
+                <Button type="link" disabled={busy} onClick={() => edit(row)}>
+                  {row.can_edit ? '编辑' : '查看'}
                 </Button>
-              ),
-              row.can_edit && (
-                <Button
-                  key="rename"
-                  type="link"
-                  disabled={busy}
-                  onClick={() => operate(row, 'rename')}
-                >
-                  改名
-                </Button>
-              ),
-              row.can_delete && (
-                <Button
-                  key="delete"
-                  type="link"
-                  danger
-                  disabled={busy}
-                  onClick={() => operate(row, 'delete')}
-                >
-                  删除
-                </Button>
-              ),
-            ],
+                {(row.can_state || row.can_edit || row.can_delete) && (
+                  <Dropdown
+                    placement="bottomRight"
+                    trigger={['click']}
+                    disabled={busy}
+                    menu={{
+                      items: [
+                        ...(row.can_state
+                          ? [
+                              {
+                                key: 'state',
+                                label: row.rehab_disabled
+                                  ? '全局启用'
+                                  : '全局停用',
+                                onClick: () => operate(row, 'state'),
+                              },
+                            ]
+                          : []),
+                        ...(row.can_edit
+                          ? [
+                              {
+                                key: 'rename',
+                                label: '改名',
+                                onClick: () => operate(row, 'rename'),
+                              },
+                            ]
+                          : []),
+                        ...(row.can_delete
+                          ? [
+                              {
+                                key: 'delete',
+                                label: '删除',
+                                danger: true,
+                                onClick: () => operate(row, 'delete'),
+                              },
+                            ]
+                          : []),
+                      ],
+                    }}
+                  >
+                    <Button
+                      aria-label={`${row.name}的更多操作`}
+                      type="text"
+                      icon={<MoreOutlined />}
+                    />
+                  </Dropdown>
+                )}
+              </Space>
+            ),
           },
         ]}
         toolBarRender={() =>
@@ -242,7 +309,7 @@ export default function MedicalDepartments() {
                 <Button
                   key="create"
                   type="primary"
-                  icon={<PlusOutlined />}
+                  icon={<PlusOutlined aria-hidden />}
                   disabled={busy}
                   onClick={() => edit()}
                 >
@@ -267,7 +334,7 @@ export default function MedicalDepartments() {
           keyboard: !busy,
           mask: { closable: !busy },
           onClose: close,
-          size: 'large',
+          size: 'min(760px, 100vw)',
         }}
         onValuesChange={() => {
           dirty.current = true;
@@ -329,54 +396,56 @@ export default function MedicalDepartments() {
               key: 'basic',
               label: '基本信息',
               children: (
-                <>
-                  <ProFormText
-                    name="department"
-                    label="科室名称"
-                    readonly={
-                      Boolean(entry) ||
-                      !writable ||
-                      !fields.includes('department')
-                    }
-                    rules={[
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入科室名称',
-                      },
-                      { max: 140 },
-                    ]}
-                    extra={
-                      entry
-                        ? '科室名称同时是记录编号。未被引用时，可从列表执行改名。'
-                        : undefined
-                    }
-                  />
-                  {readable.includes('patient_care_type') && (
-                    <ProFormSelect
-                      name="patient_care_type"
-                      label="照护类型"
-                      readonly={
-                        !writable || !fields.includes('patient_care_type')
-                      }
-                      request={({ keyWords }) =>
-                        get('medical_departments', 'care_options', {
-                          keyword: keyWords || '',
-                        })
-                      }
-                      fieldProps={{ showSearch: { filterOption: false } }}
-                    />
-                  )}
-                  {entry && readable.includes('rehab_disabled') && (
+                <DataSection title="科室资料" icon={<ApartmentOutlined />}>
+                  <div className={dataStyles.fields}>
                     <ProFormText
-                      label="全局状态"
-                      readonly
-                      fieldProps={{
-                        value: entry.doc.rehab_disabled ? '停用' : '启用',
-                      }}
+                      name="department"
+                      label="科室名称"
+                      readonly={
+                        Boolean(entry) ||
+                        !writable ||
+                        !fields.includes('department')
+                      }
+                      rules={[
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: '请输入科室名称',
+                        },
+                        { max: 140 },
+                      ]}
+                      extra={
+                        entry
+                          ? '科室名称同时是记录编号。未被引用时，可从列表执行改名。'
+                          : undefined
+                      }
                     />
-                  )}
-                </>
+                    {readable.includes('patient_care_type') && (
+                      <ProFormSelect
+                        name="patient_care_type"
+                        label="照护类型"
+                        readonly={
+                          !writable || !fields.includes('patient_care_type')
+                        }
+                        request={({ keyWords }) =>
+                          get('medical_departments', 'care_options', {
+                            keyword: keyWords || '',
+                          })
+                        }
+                        fieldProps={{ showSearch: { filterOption: false } }}
+                      />
+                    )}
+                    {entry && readable.includes('rehab_disabled') && (
+                      <ProFormText
+                        label="全局状态"
+                        readonly
+                        fieldProps={{
+                          value: entry.doc.rehab_disabled ? '停用' : '启用',
+                        }}
+                      />
+                    )}
+                  </div>
+                </DataSection>
               ),
             },
             ...(entry

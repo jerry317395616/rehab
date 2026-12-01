@@ -1,11 +1,8 @@
-import { PlusOutlined } from '@ant-design/icons';
-import {
-  type ActionType,
-  type ProColumns,
-  ProTable,
-} from '@ant-design/pro-components';
-import { Alert, Button, Result, Space, Spin, Tabs, Tag } from 'antd';
+import { PlusOutlined, SolutionOutlined } from '@ant-design/icons';
+import type { ActionType, ProColumns } from '@ant-design/pro-components';
+import { Alert, Button, Result, Space, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { OpsDirectory, OpsFilter, OpsIdentity } from '../OpsWorkspace';
 import { BatchAdd, PairChange, PersonPicker } from './Actions';
 import ProfileEditor from './ProfileEditor';
 import {
@@ -116,8 +113,19 @@ export default function StaffProjects() {
             hideInTable: true,
           },
         ]),
-    { title: '人员', dataIndex: 'person', search: false, width: 140 },
-    { title: '账号', dataIndex: 'therapist', search: false, width: 220 },
+    {
+      title: '人员',
+      dataIndex: 'person',
+      width: 210,
+      search: false,
+      render: (_, r) => (
+        <OpsIdentity
+          name={r.person}
+          detail={r.therapist}
+          onOpen={() => setEditor({ therapist: r.therapist, readOnly: true })}
+        />
+      ),
+    },
     {
       title: '科室',
       key: 'departments',
@@ -224,22 +232,33 @@ export default function StaffProjects() {
   const reload = () => table.current?.reload();
   return (
     <>
-      <Tabs
-        activeKey={view}
-        onChange={setView}
-        items={[
-          { key: 'people', label: '按人员查看' },
-          { key: 'projects', label: '按项目查看' },
-        ]}
-      />
       {error && <Alert type="error" showIcon title={error} />}
-      <ProTable<Row>
+      <OpsDirectory<Row>
+        heading="人员项目范围"
+        icon={<SolutionOutlined />}
+        emptyMessage={
+          byProject && !project
+            ? '请选择治疗项目查看对应人员'
+            : '暂无已配置的对照关系'
+        }
+        failed={Boolean(error)}
+        filters={
+          <OpsFilter
+            label="人员项目范围视图"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'people', label: '按人员查看' },
+              { value: 'projects', label: '按项目查看' },
+            ]}
+          />
+        }
         key={`${view}:${company}`}
         actionRef={table}
         rowKey="name"
         columns={columns}
         params={{ company, therapy_type: byProject ? project : undefined }}
-        scroll={{ x: 1450 }}
+        scroll={{ x: 1050 }}
         request={async (params) => {
           const result = await api<{
             data: Row[];
@@ -258,37 +277,28 @@ export default function StaffProjects() {
           return result;
         }}
         onRequestError={(reason) => setError(errorMessage(reason))}
-        locale={{
-          emptyText:
-            byProject && !project
-              ? '请选择治疗项目查看对应人员'
-              : '暂无已配置的对照关系',
-        }}
-        toolBarRender={() =>
-          options.can_create || options.can_write
-            ? [
-                byProject ? (
-                  <Button
-                    key="batch"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    disabled={!project}
-                    onClick={() => setBatch(true)}
-                  >
-                    批量建立对照
-                  </Button>
-                ) : (
-                  <Button
-                    key="new"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setPicker(true)}
-                  >
-                    配置人员项目
-                  </Button>
-                ),
-              ]
-            : []
+        primaryAction={
+          (options.can_create || options.can_write) &&
+          (byProject ? (
+            <Button
+              key="batch"
+              type="primary"
+              icon={<PlusOutlined />}
+              disabled={!project}
+              onClick={() => setBatch(true)}
+            >
+              批量建立对照
+            </Button>
+          ) : (
+            <Button
+              key="new"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setPicker(true)}
+            >
+              配置人员项目
+            </Button>
+          ))
         }
       />
       {picker && (

@@ -1,4 +1,9 @@
-import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  DownOutlined,
+  PlusOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   type ProColumns,
@@ -10,13 +15,17 @@ import {
   Badge,
   Button,
   Dropdown,
+  Grid,
+  Input,
   Segmented,
   Space,
   Typography,
 } from 'antd';
-import { useRef, useState, type ReactNode } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import type { PersonnelAccountActions } from '../UserList';
+import { DirectoryPane, StaffName, staffColumns } from './DirectoryPane';
+import styles from './DirectoryPane.module.css';
 import PersonnelDrawer from './PersonnelDrawer';
 import PersonnelJobsDrawer from './PersonnelJobsDrawer';
 import {
@@ -58,27 +67,15 @@ const muted = (label: string) => (
 );
 const columns: ProColumns<PersonnelRow>[] = [
   {
-    title: '关键词',
-    dataIndex: 'keyword',
-    hideInTable: true,
-    fieldProps: {
-      placeholder: '姓名、工号、用户名或邮箱',
-      maxLength: 120,
-      allowClear: true,
-    },
-  },
-  {
     title: '姓名',
     dataIndex: 'display_name',
     search: false,
     width: 170,
     render: (_, row) => (
-      <div>
-        <Typography.Text strong>{row.display_name}</Typography.Text>
-        {row.employee_number && (
-          <div>{muted(`工号 ${row.employee_number}`)}</div>
-        )}
-      </div>
+      <StaffName
+        name={row.display_name}
+        detail={row.employee_number ? `工号 ${row.employee_number}` : undefined}
+      />
     ),
   },
   {
@@ -122,6 +119,10 @@ export default function Personnel({
 }: Props) {
   const table = useRef<ActionType>(undefined);
   const [view, setView] = useState<PersonnelView>(initialView);
+  const [query, setQuery] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [total, setTotal] = useState<number>();
+  const wide = Grid.useBreakpoint().md;
   const [rights, setRights] = useState<PersonnelRights>();
   const [drawer, setDrawer] = useState<{ person?: PersonnelRow }>();
   const [directory, setDirectory] = useState<{
@@ -136,18 +137,14 @@ export default function Personnel({
 
   if (directory) {
     return (
-      <>
-        <Space style={{ marginBottom: 16 }}>
-          <Button
-            icon={<ArrowLeftOutlined />}
-            onClick={() => setDirectory(undefined)}
-          >
-            返回人员名册
-          </Button>
-          <Typography.Text strong>
-            {directories[directory.source]}
-          </Typography.Text>
-        </Space>
+      <div className={styles.workspace}>
+        <Button
+          className={styles.back}
+          icon={<ArrowLeftOutlined />}
+          onClick={() => setDirectory(undefined)}
+        >
+          返回人员名册
+        </Button>
         {renderDirectory(directory.source, directory.keyword, {
           onCreate: rights?.can_create_user
             ? () => {
@@ -163,7 +160,7 @@ export default function Personnel({
               }
             : undefined,
         })}
-      </>
+      </div>
     );
   }
 
@@ -244,7 +241,7 @@ export default function Personnel({
     });
 
   return (
-    <>
+    <div className={styles.workspace}>
       {lastSaved && (
         <Alert
           type="success"
@@ -278,57 +275,89 @@ export default function Personnel({
           }
         />
       )}
+      <DirectoryPane
+        title="人员名册"
+        icon={<TeamOutlined />}
+        detail={
+          total != null && !failure ? `当前范围共 ${total} 人` : undefined
+        }
+        actions={
+          <>
+            <Dropdown
+              key="directories"
+              trigger={['click']}
+              menu={{
+                items: visible.map((key) => ({
+                  key,
+                  label: directories[key],
+                  onClick: () => setDirectory({ source: key }),
+                })),
+              }}
+              disabled={!visible.length}
+            >
+              <Button>
+                专项管理 <DownOutlined aria-hidden="true" />
+              </Button>
+            </Dropdown>
+            {canCreate && (
+              <Button
+                key="add"
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setDrawer({})}
+              >
+                新增人员
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Segmented<PersonnelView>
+          aria-label="人员范围"
+          value={view}
+          options={(['all', ...visible] as PersonnelView[]).map((value) => ({
+            value,
+            label: title[value],
+          }))}
+          onChange={(next) => {
+            setView(next);
+            table.current?.setPageInfo?.({ current: 1 });
+          }}
+        />
+        <Input.Search
+          className={styles.search}
+          aria-label="搜索人员"
+          placeholder="姓名、工号、用户名或邮箱"
+          maxLength={120}
+          value={query}
+          allowClear
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!e.target.value) {
+              setKeyword('');
+              table.current?.setPageInfo?.({ current: 1 });
+            }
+          }}
+          onSearch={(value) => {
+            setKeyword(value.trim());
+            table.current?.setPageInfo?.({ current: 1 });
+          }}
+        />
+      </DirectoryPane>
       <ProTable<PersonnelRow, PersonnelSearch>
         rowKey="key"
+        className={styles.records}
         actionRef={table}
-        params={{ view }}
-        headerTitle={
-          <Segmented<PersonnelView>
-            aria-label="人员范围"
-            value={view}
-            options={(['all', ...visible] as PersonnelView[]).map((value) => ({
-              value,
-              label: title[value],
-            }))}
-            onChange={(next) => {
-              setView(next);
-              table.current?.setPageInfo?.({ current: 1 });
-            }}
-          />
-        }
-        search={{ labelWidth: 'auto', defaultCollapsed: false }}
+        params={{ view, keyword }}
+        headerTitle="人员清单"
+        search={false}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         scroll={{ x: 'max-content' }}
-        toolBarRender={() => [
-          <Dropdown
-            key="directories"
-            trigger={['click']}
-            menu={{
-              items: visible.map((key) => ({
-                key,
-                label: directories[key],
-                onClick: () => setDirectory({ source: key }),
-              })),
-            }}
-            disabled={!visible.length}
-          >
-            <Button>专项管理</Button>
-          </Dropdown>,
-          canCreate && (
-            <Button
-              key="add"
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setDrawer({})}
-            >
-              新增人员
-            </Button>
-          ),
-        ]}
         request={async (params) => {
           try {
             const response = await listPeople(params);
             setRights(response.rights);
+            setTotal(response.total);
             setFailure('');
             return response;
           } catch (reason) {
@@ -339,14 +368,14 @@ export default function Personnel({
             return { data: [], total: 0, success: true };
           }
         }}
-        columns={[
+        columns={staffColumns<PersonnelRow>([
           ...columns,
           ...statusColumns,
           {
             title: '操作',
             valueType: 'option',
             width: 168,
-            fixed: 'right',
+            fixed: wide ? 'right' : undefined,
             render: (_, row) => {
               const existing = visible.filter((source) => row[source]);
               const missing = sources.filter(
@@ -399,7 +428,7 @@ export default function Personnel({
               );
             },
           },
-        ]}
+        ])}
       />
       {rights && drawer && (
         <PersonnelDrawer
@@ -426,6 +455,6 @@ export default function Personnel({
           }}
         />
       )}
-    </>
+    </div>
   );
 }

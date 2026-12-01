@@ -8,6 +8,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Col, Form, Row, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import AssetPanel from './AssetPanel';
 import InspectionPlans from './InspectionPlans';
 import InspectionRecords from './InspectionRecords';
@@ -191,37 +192,70 @@ export default function DeviceEditor({
           />
         </Col>
       )}
-      {text('display_label', '设备编号', true)}
-      {text('resource_name', '设备名称', true)}
-      {select('equipment_category', '设备类型')}
-      {select('company', '所属机构')}
-      {select('department', '医疗科室')}
-      <ProFormDependency name={['company', 'department']}>
-        {({ company, department }) =>
-          select('area', '排程归属区域', company, department)
-        }
-      </ProFormDependency>
-      {text('equipment_vendor', '设备厂家')}
-      {text('equipment_model', '设备型号')}
-      {text('equipment_serial', '设备序列号')}
-      {text('equipment_identifier', '设备标识')}
-      {select('equipment_responsible', '设备负责人')}
-      {visible.has('portable') && (
-        <ProFormSwitch
-          name="portable"
-          label="允许跨区域使用"
-          disabled={!allowed('portable')}
-          colProps={{ xs: 24, sm: 12 }}
-        />
+      {[
+        'display_label',
+        'resource_name',
+        'equipment_category',
+        'company',
+        'department',
+        'area',
+      ].some((field) => visible.has(field)) && (
+        <Col span={24}>
+          <OpsSection title="设备归属与排程">
+            <Row gutter={16}>
+              {' '}
+              {text('display_label', '设备编号', true)}
+              {text('resource_name', '设备名称', true)}
+              {select('equipment_category', '设备类型')}
+              {select('company', '所属机构')}
+              {select('department', '医疗科室')}
+              <ProFormDependency name={['company', 'department']}>
+                {({ company, department }) =>
+                  select('area', '排程归属区域', company, department)
+                }
+              </ProFormDependency>
+            </Row>
+          </OpsSection>
+        </Col>
       )}
-      {visible.has('notes') && (
-        <ProFormTextArea
-          name="notes"
-          label="说明"
-          disabled={!allowed('notes')}
-          fieldProps={{ maxLength: 2000 }}
-          colProps={{ span: 24 }}
-        />
+      {[
+        'equipment_vendor',
+        'equipment_model',
+        'equipment_serial',
+        'equipment_identifier',
+        'equipment_responsible',
+        'portable',
+        'notes',
+      ].some((field) => visible.has(field)) && (
+        <Col span={24}>
+          <OpsSection title="设备规格与使用">
+            <Row gutter={16}>
+              {' '}
+              {text('equipment_vendor', '设备厂家')}
+              {text('equipment_model', '设备型号')}
+              {text('equipment_serial', '设备序列号')}
+              {text('equipment_identifier', '设备标识')}
+              {select('equipment_responsible', '设备负责人')}
+              {visible.has('portable') && (
+                <ProFormSwitch
+                  name="portable"
+                  label="允许跨区域使用"
+                  disabled={!allowed('portable')}
+                  colProps={{ xs: 24, sm: 12 }}
+                />
+              )}
+              {visible.has('notes') && (
+                <ProFormTextArea
+                  name="notes"
+                  label="说明"
+                  disabled={!allowed('notes')}
+                  fieldProps={{ maxLength: 2000 }}
+                  colProps={{ span: 24 }}
+                />
+              )}
+            </Row>
+          </OpsSection>
+        </Col>
       )}
     </>
   );

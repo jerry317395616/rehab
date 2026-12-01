@@ -1,3 +1,4 @@
+import { ExperimentOutlined, ProfileOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
@@ -12,6 +13,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { DataSection, DataTitle, dataStyles } from '../DataWorkspace';
 import { careOptions, outcomes, stageOptions } from './RuleEditor';
 import * as S from './service';
 
@@ -81,43 +83,56 @@ export default function Trial({
   return (
     <Flex vertical gap={12}>
       {rules && (
-        <Form layout="inline" disabled={loading}>
-          <Form.Item label="就诊场景">
-            <Select
-              aria-label="试算场景"
-              value={context.care}
-              options={careOptions}
-              onChange={(care) => setContextField({ care })}
-            />
-          </Form.Item>
-          <Form.Item label="评估阶段">
-            <Select
-              aria-label="试算阶段"
-              value={context.stage}
-              options={stageOptions}
-              onChange={(stage) => setContextField({ stage })}
-            />
-          </Form.Item>
-          <Form.Item label="年龄（整岁）">
-            <InputNumber
-              aria-label="试算年龄"
-              min={0}
-              max={150}
-              precision={0}
-              value={context.age}
-              onChange={(age) => setContextField({ age })}
-            />
-          </Form.Item>
-          <Form.Item label="登记性别">
-            <Input
-              aria-label="试算登记性别"
-              value={context.sex || ''}
-              onChange={(event) => setContextField({ sex: event.target.value })}
-            />
-          </Form.Item>
-        </Form>
+        <DataSection title="试算条件" icon={<ExperimentOutlined />}>
+          <Form
+            className={dataStyles.fields}
+            layout="vertical"
+            disabled={loading}
+          >
+            <Form.Item label="就诊场景">
+              <Select
+                aria-label="试算场景"
+                value={context.care}
+                options={careOptions}
+                onChange={(care) => setContextField({ care })}
+              />
+            </Form.Item>
+            <Form.Item label="评估阶段">
+              <Select
+                aria-label="试算阶段"
+                value={context.stage}
+                options={stageOptions}
+                onChange={(stage) => setContextField({ stage })}
+              />
+            </Form.Item>
+            <Form.Item label="年龄（整岁）">
+              <InputNumber
+                aria-label="试算年龄"
+                min={0}
+                max={150}
+                precision={0}
+                value={context.age}
+                onChange={(age) => setContextField({ age })}
+              />
+            </Form.Item>
+            <Form.Item label="登记性别">
+              <Input
+                aria-label="试算登记性别"
+                value={context.sex || ''}
+                onChange={(event) =>
+                  setContextField({ sex: event.target.value })
+                }
+              />
+            </Form.Item>
+          </Form>
+        </DataSection>
       )}
+      <DataTitle icon={<ProfileOutlined />}>
+        试算作答 · {items.filter((_, index) => answers[index] != null).length}/
+        {items.length} 题
+      </DataTitle>
       <Table
+        scroll={{ x: 540 }}
         size="small"
         pagination={false}
         dataSource={items.map((item, index) => ({ ...item, index }))}

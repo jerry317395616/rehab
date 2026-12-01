@@ -1,0 +1,127 @@
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ant-color-text, #182c34);
+}
+.symbol {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  background: var(--ant-color-primary-bg, #eaf3ff);
+  color: var(--ant-color-primary, #266bd8);
+  border-radius: 8px;
+}
+.count {
+  background: var(--ant-color-fill-tertiary, #f1f3f6);
+  color: var(--ant-color-text-secondary, #58666e);
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.record {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.record strong {
+  font-weight: 600;
+}
+.record small {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, #5d6b73);
+}
+.panel {
+  min-width: 0;
+  margin-block-end: 14px;
+  overflow: hidden;
+}
+.panel [class~="ant-pro-card-header"] {
+  padding-block: 10px;
+  border-block-end: 1px solid var(--ant-color-border-secondary, #edf0f2);
+}
+.panel [class~="ant-pro-card-body"] {
+  padding: 16px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 0 18px;
+  align-items: start;
+}
+.fields [class~="ant-picker"],
+.fields [class~="ant-input-number"] {
+  width: 100%;
+}
+.directory {
+  min-width: 0;
+}
+.directory [class~="ant-pro-table-search"] {
+  border: 1px solid var(--ant-color-border-secondary, #edf0f2);
+  border-radius: 10px;
+}
+.directory [class~="ant-pro-card"] {
+  border-radius: 10px;
+}
+.directory [class~="ant-pro-table-list-toolbar-container"] {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.directory [class~="ant-pro-table-list-toolbar-right"] {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.directory [class~="ant-table-pagination"] {
+  flex-wrap: wrap;
+}
+.tabs {
+  min-width: 0;
+}
+.actionBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel [class~="ant-pro-card-body"] {
+    padding: 12px;
+  }
+  .directory [class~="ant-table-cell-fix-right"],
+  .directory [class~="ant-table-cell-fix-end"] {
+    position: static;
+  }
+  .directory [class~="ant-pro-table-list-toolbar-container"] {
+    align-items: flex-start;
+  }
+}
+
+.amounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-block-end: 16px;
+}
+.amounts [class~="ant-pro-card"] {
+  background: var(--ant-color-fill-quaternary, #f5f8fb);
+}
+.amounts [class~="ant-statistic-content"] {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.amounts [class~="ant-statistic-content-suffix"] {
+  font-size: 12px;
+}

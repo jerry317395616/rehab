@@ -1,3 +1,4 @@
+import { CalendarOutlined, IdcardOutlined } from '@ant-design/icons';
 import { Tabs } from 'antd';
 import PatientRegistration from '../PatientRegistration';
 import PatientVisits from '../PatientVisits';
@@ -20,6 +21,7 @@ export default function PatientIntake({
       ? [
           {
             key: 'visits',
+            icon: <CalendarOutlined />,
             label: '就诊登记',
             children: (
               <PatientVisits
@@ -34,6 +36,7 @@ export default function PatientIntake({
       ? [
           {
             key: 'profiles',
+            icon: <IdcardOutlined />,
             label: '患者档案',
             children: (
               <PatientRegistration onOpenWorkstation={onOpenWorkstation} />

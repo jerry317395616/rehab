@@ -6,6 +6,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Form } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   api,
   type Context,
@@ -115,35 +116,37 @@ export default function StateModal({
           showIcon
         />
       )}
-      {activating && context?.can_read_inspections && (
-        <ProFormSelect
-          name="inspection"
-          label="合格巡检记录"
+      <OpsSection title="启停核验">
+        {activating && context?.can_read_inspections && (
+          <ProFormSelect
+            name="inspection"
+            label="合格巡检记录"
+            rules={[{ required: true }]}
+            request={() =>
+              api('search_inspections', { name: context.device.name })
+            }
+          />
+        )}
+        <ProFormTextArea
+          name="reason"
+          label="操作原因"
           rules={[{ required: true }]}
-          request={() =>
-            api('search_inspections', { name: context.device.name })
-          }
+          fieldProps={{ maxLength: 1000 }}
         />
-      )}
-      <ProFormTextArea
-        name="reason"
-        label="操作原因"
-        rules={[{ required: true }]}
-        fieldProps={{ maxLength: 1000 }}
-      />
-      <ProFormText
-        name="confirm_code"
-        label={`输入设备编号确认：${context?.device.display_label || ''}`}
-        rules={[
-          { required: true },
-          {
-            validator: (_, value) =>
-              value === context?.device.display_label
-                ? Promise.resolve()
-                : Promise.reject(new Error('设备编号不一致')),
-          },
-        ]}
-      />
+        <ProFormText
+          name="confirm_code"
+          label={`输入设备编号确认：${context?.device.display_label || ''}`}
+          rules={[
+            { required: true },
+            {
+              validator: (_, value) =>
+                value === context?.device.display_label
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('设备编号不一致')),
+            },
+          ]}
+        />
+      </OpsSection>
     </ModalForm>
   );
 }

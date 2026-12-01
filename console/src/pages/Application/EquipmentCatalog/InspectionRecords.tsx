@@ -1,3 +1,4 @@
+import { AuditOutlined, FileDoneOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -8,6 +9,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Drawer, Form, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsDirectory, OpsFilter, OpsSection } from '../OpsWorkspace';
 import {
   deviceOptions,
   errorMessage,
@@ -91,7 +93,11 @@ function Holds({
         showIcon
       />
       {error && <Alert type="error" title={error} showIcon />}
-      <ProTable<Hold>
+      <OpsDirectory<Hold>
+        heading="异常处置记录"
+        icon={<AuditOutlined />}
+        emptyMessage="暂无需要显示的巡检异常"
+        failed={Boolean(error)}
         rowKey="name"
         actionRef={action}
         columns={columns}
@@ -161,18 +167,20 @@ function Holds({
           showIcon
         />
         {error && <Alert type="error" title={error} showIcon />}
-        <ProFormTextArea
-          name="resolution"
-          label="处理复核说明"
-          rules={[{ required: true }]}
-          fieldProps={{ maxLength: 2000 }}
-        />
-        <ProFormTextArea
-          name="reference"
-          label="修复复核依据"
-          rules={[{ required: true }]}
-          fieldProps={{ maxLength: 2000 }}
-        />
+        <OpsSection title={`复核异常 · ${review?.name || ''}`}>
+          <ProFormTextArea
+            name="resolution"
+            label="处理复核说明"
+            rules={[{ required: true }]}
+            fieldProps={{ maxLength: 2000 }}
+          />
+          <ProFormTextArea
+            name="reference"
+            label="修复复核依据"
+            rules={[{ required: true }]}
+            fieldProps={{ maxLength: 2000 }}
+          />
+        </OpsSection>
       </ModalForm>
     </>
   );
@@ -188,6 +196,7 @@ export default function InspectionRecords({
   onChanged?: () => void;
 }) {
   const action = useRef<ActionType>(undefined);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [fields, setFields] = useState<string[]>([]);
   const [error, setError] = useState<string>();
   const [detail, setDetail] = useState<InspectionContext>();
@@ -249,6 +258,7 @@ export default function InspectionRecords({
     {
       title: '结果',
       dataIndex: 'result',
+      search: false,
       width: 100,
       valueType: 'select',
       hideInTable: !fields.includes('result'),
@@ -284,11 +294,35 @@ export default function InspectionRecords({
   const records = (
     <>
       {error && <Alert type="error" title={error} showIcon />}
-      <ProTable<Inspection>
+      <OpsDirectory<Inspection>
+        heading="巡检结果"
+        icon={<FileDoneOutlined />}
+        emptyMessage="当前范围暂无巡检记录"
+        failed={Boolean(error)}
+        filters={
+          fields.includes('result') && (
+            <OpsFilter
+              label="筛选巡检结果"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { label: '全部结果', value: 'all' },
+                { label: '合格', value: 'Passed' },
+                { label: '不合格', value: 'Failed' },
+              ]}
+            />
+          )
+        }
         rowKey="name"
         actionRef={action}
         columns={columns}
-        params={{ device }}
+        params={{
+          device,
+          result:
+            fields.includes('result') && statusFilter !== 'all'
+              ? statusFilter
+              : undefined,
+        }}
         search={{ labelWidth: 'auto' }}
         scroll={{ x: 'max-content' }}
         pagination={{ defaultPageSize: 20 }}

@@ -1,0 +1,30 @@
+.search {
+  padding: 8px 10px;
+}
+.matches {
+  list-style: none;
+  padding: 0 6px;
+  margin: 0;
+}
+.matches a {
+  display: grid;
+  padding: 9px 10px;
+  min-width: 0;
+  border-radius: 7px;
+  line-height: 1.4;
+  gap: 2px;
+  color: var(--ant-color-text, #25383c);
+}
+.matches a:hover,
+.matches a:focus-visible {
+  color: var(--ant-color-primary, #1b756b);
+  background: var(--ant-color-primary-bg, #e7f5f1);
+}
+.matches small,
+.none {
+  color: var(--ant-color-text-secondary, #65757b);
+  font-size: 12px;
+}
+.none {
+  padding: 8px 16px;
+}

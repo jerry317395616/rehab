@@ -2,6 +2,7 @@ import { ProDescriptions, ProTable } from '@ant-design/pro-components';
 import { history } from '@umijs/max';
 import { Alert, Button, Drawer, Result, Spin, Tabs } from 'antd';
 import { useEffect, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import TreatmentTasks from '../TherapyCatalog/TreatmentTasks';
 import {
   api,
@@ -49,20 +50,23 @@ export default function DetailDrawer({
         <Spin />
       ) : (
         <>
-          <ProDescriptions
-            column={1}
-            dataSource={row}
-            columns={[
-              { title: '患者', dataIndex: 'patient_name' },
-              { title: '具体医嘱', dataIndex: 'name' },
-              { title: '治疗项目', dataIndex: 'therapy_type' },
-              {
-                title: '分派状态',
-                dataIndex: 'dispatch_status',
-                valueEnum: states,
-              },
-            ]}
-          />
+          <OpsSection title="分派概况">
+            {' '}
+            <ProDescriptions
+              column={{ xs: 1, sm: 2 }}
+              dataSource={row}
+              columns={[
+                { title: '患者', dataIndex: 'patient_name' },
+                { title: '具体医嘱', dataIndex: 'name' },
+                { title: '治疗项目', dataIndex: 'therapy_type' },
+                {
+                  title: '分派状态',
+                  dataIndex: 'dispatch_status',
+                  valueEnum: states,
+                },
+              ]}
+            />
+          </OpsSection>
           {row.notice && <Alert type="warning" showIcon title={row.notice} />}
           <Tabs
             items={[

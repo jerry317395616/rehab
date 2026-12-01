@@ -210,6 +210,9 @@ def link_options(kind, keyword="", order_type="", current="", include_disabled=0
     label = "type_name" if dt == TYPE else "category_name"
     if not {label, "disabled"}.issubset(fields):
         A.fail("缺少字典名称或状态字段权限。", frappe.PermissionError)
+    # GET query parameters arrive as strings; keep the same strict 0/1 check.
+    if include_disabled in ("0", "1"):
+        include_disabled = int(include_disabled)
     include_disabled = A.switch(include_disabled)
     filters = {} if include_disabled else {"disabled": 0}
     if dt == CATEGORY:

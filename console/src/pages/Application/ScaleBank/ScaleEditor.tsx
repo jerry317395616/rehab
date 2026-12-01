@@ -1,3 +1,4 @@
+import { AuditOutlined, ReadOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -16,6 +17,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { DataSection, DataTitle, dataStyles } from '../DataWorkspace';
 import RuleEditor from './RuleEditor';
 import * as S from './service';
 import Trial from './Trial';
@@ -180,7 +182,9 @@ export default function ScaleEditor({
     >
       <Flex vertical gap={12}>
         <Space wrap>
-          <Typography.Text strong>{values.title || '新建量表'}</Typography.Text>
+          <DataTitle icon={<ReadOutlined />} count={items.length}>
+            {values.title || '新建量表'}
+          </DataTitle>
           <Tag>{profile ? `V${profile.version} 草稿` : '未保存'}</Tag>
         </Space>
         {error && <Alert type="error" showIcon title={error} />}
@@ -437,50 +441,56 @@ export default function ScaleEditor({
               label: '量表信息',
               children: (
                 <Form layout="vertical" disabled={busy}>
-                  <Form.Item label="量表名称" required>
-                    <Input
-                      aria-label="量表名称"
-                      maxLength={140}
-                      value={values.title}
-                      onChange={(event) =>
-                        change({ title: event.target.value })
-                      }
-                    />
-                  </Form.Item>
-                  <Form.Item label="量表说明与适用范围">
-                    <Input.TextArea
-                      aria-label="量表说明与适用范围"
-                      rows={3}
-                      maxLength={4000}
-                      value={values.description}
-                      onChange={(event) =>
-                        change({ description: event.target.value })
-                      }
-                    />
-                  </Form.Item>
-                  <Form.Item label="评分依据及权属" required>
-                    <Input.TextArea
-                      aria-label="评分依据及权属"
-                      rows={3}
-                      maxLength={4000}
-                      value={values.source_reference}
-                      onChange={(event) =>
-                        change({ source_reference: event.target.value })
-                      }
-                    />
-                  </Form.Item>
-                  <Form.Item label="指定临床审核人" required>
-                    <Select
-                      aria-label="指定临床审核人"
-                      showSearch={{ optionFilterProp: 'label' }}
-                      value={values.reviewer || undefined}
-                      options={data.reviewers.map(({ name, label }) => ({
-                        value: name,
-                        label,
-                      }))}
-                      onChange={(reviewer) => change({ reviewer })}
-                    />
-                  </Form.Item>
+                  <DataSection title="量表定义" icon={<ReadOutlined />}>
+                    <Form.Item label="量表名称" required>
+                      <Input
+                        aria-label="量表名称"
+                        maxLength={140}
+                        value={values.title}
+                        onChange={(event) =>
+                          change({ title: event.target.value })
+                        }
+                      />
+                    </Form.Item>
+                    <Form.Item label="量表说明与适用范围">
+                      <Input.TextArea
+                        aria-label="量表说明与适用范围"
+                        rows={3}
+                        maxLength={4000}
+                        value={values.description}
+                        onChange={(event) =>
+                          change({ description: event.target.value })
+                        }
+                      />
+                    </Form.Item>
+                  </DataSection>
+                  <DataSection title="编制与审核" icon={<AuditOutlined />}>
+                    <div className={dataStyles.fields}>
+                      <Form.Item label="评分依据及权属" required>
+                        <Input.TextArea
+                          aria-label="评分依据及权属"
+                          rows={3}
+                          maxLength={4000}
+                          value={values.source_reference}
+                          onChange={(event) =>
+                            change({ source_reference: event.target.value })
+                          }
+                        />
+                      </Form.Item>
+                      <Form.Item label="指定临床审核人" required>
+                        <Select
+                          aria-label="指定临床审核人"
+                          showSearch={{ optionFilterProp: 'label' }}
+                          value={values.reviewer || undefined}
+                          options={data.reviewers.map(({ name, label }) => ({
+                            value: name,
+                            label,
+                          }))}
+                          onChange={(reviewer) => change({ reviewer })}
+                        />
+                      </Form.Item>
+                    </div>
+                  </DataSection>
                 </Form>
               ),
             },

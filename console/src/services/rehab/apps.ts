@@ -66,5 +66,5 @@ export function safeApplicationPath(value?: string | null): string | undefined {
 
 export function filterApplications(apps: DesktopApp[], query: string) {
   const text = query.trim().toLocaleLowerCase();
-  return apps.filter(app => (app.title || app.name).toLocaleLowerCase().includes(text));
+  return apps.filter(app => [app.title, app.name].some(value => value?.toLocaleLowerCase().includes(text)));
 }

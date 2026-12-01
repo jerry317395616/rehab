@@ -1,4 +1,9 @@
 import {
+  CalendarOutlined,
+  PlusOutlined,
+  SolutionOutlined,
+} from '@ant-design/icons';
+import {
   type ActionType,
   DrawerForm,
   ModalForm,
@@ -28,6 +33,8 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { ClinicalTitle } from '../PatientIntake/ClinicalSection';
+import styles from '../PatientIntake/clinical.module.css';
 import * as S from './service';
 import VisitIntake from './VisitIntake';
 
@@ -278,7 +285,11 @@ export default function PatientVisits({
       title: '患者或就诊编号',
       dataIndex: 'keyword',
       hideInTable: true,
-      fieldProps: { 'aria-label': '患者或就诊编号' },
+      fieldProps: {
+        'aria-label': '患者或就诊编号',
+        placeholder: '姓名、患者编号或就诊编号',
+        allowClear: true,
+      },
     },
     {
       title: '类型',
@@ -292,7 +303,18 @@ export default function PatientVisits({
       },
       width: 80,
     },
-    { title: '患者姓名', dataIndex: 'patient_name', search: false, width: 140 },
+    {
+      title: '患者姓名',
+      dataIndex: 'patient_name',
+      search: false,
+      width: 184,
+      render: (_, r) => (
+        <span className={styles.rowIdentity}>
+          <strong>{r.patient_name}</strong>
+          <small>{r.name}</small>
+        </span>
+      ),
+    },
     { title: '性别', dataIndex: 'sex', search: false, width: 80 },
     {
       title: '年龄',
@@ -301,7 +323,6 @@ export default function PatientVisits({
       width: 80,
       render: (_, r) => (r.age == null ? '—' : `${r.age} 岁`),
     },
-    { title: '就诊编号', dataIndex: 'name', search: false, width: 205 },
     {
       title: '机构',
       dataIndex: 'company',
@@ -353,7 +374,7 @@ export default function PatientVisits({
       title: '操作',
       valueType: 'option',
       width: 210,
-      fixed: 'right',
+      fixed: screens.md ? 'right' : undefined,
       render: (_, r) => [
         <Button key="view" type="link" onClick={() => openDetail(r.key)}>
           查看
@@ -492,9 +513,16 @@ export default function PatientVisits({
         columns={columns}
         loading={!opts ? true : undefined}
         params={{ view, patient: fixedPatient }}
-        scroll={{ x: 1400 }}
+        scroll={{ x: 1220 }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        headerTitle="就诊记录"
+        headerTitle={
+          <ClinicalTitle icon={<CalendarOutlined />}>就诊记录</ClinicalTitle>
+        }
+        size="middle"
+        search={{
+          labelWidth: 'auto',
+          span: { xs: 24, sm: 12, md: 8, lg: 8, xl: 6, xxl: 6 },
+        }}
         toolbar={{
           menu: {
             type: 'tab',
@@ -511,7 +539,12 @@ export default function PatientVisits({
         toolBarRender={() =>
           opts?.can_create
             ? [
-                <Button key="create" type="primary" onClick={() => edit()}>
+                <Button
+                  key="create"
+                  icon={<PlusOutlined aria-hidden="true" />}
+                  type="primary"
+                  onClick={() => edit()}
+                >
                   登记就诊
                 </Button>,
               ]
@@ -551,7 +584,11 @@ export default function PatientVisits({
         name="patient-visit-edit"
         disabled={busy}
         key={screens.md ? 'desktop' : 'mobile'}
-        title={editing ? '修改门诊接诊' : '新建门诊接诊'}
+        title={
+          <ClinicalTitle icon={<SolutionOutlined />}>
+            {editing ? '修改门诊接诊' : '新建门诊接诊'}
+          </ClinicalTitle>
+        }
         width={screens.md ? 760 : '100%'}
         form={form}
         open={editOpen}
@@ -597,6 +634,19 @@ export default function PatientVisits({
             title="登记保存接诊草稿；完成接诊需由本次接诊医生按权限另行确认。"
           />
         </Col>
+        {(editing ||
+          [
+            'patient',
+            'company',
+            'practitioner',
+            'appointment_type',
+            'encounter_date',
+            'encounter_time',
+          ].some(enabled)) && (
+          <Col span={24}>
+            <h3 className={styles.formTitle}>接诊安排</h3>
+          </Col>
+        )}
         {enabled('patient') && (
           <ProFormSelect
             name="patient"
@@ -672,6 +722,18 @@ export default function PatientVisits({
             rules={[{ required: true }]}
             colProps={{ md: 12 }}
           />
+        )}
+        {[
+          'rehab_visit_type',
+          'rehab_visit_reason',
+          'appointment',
+          'symptoms',
+          'diagnosis',
+          'encounter_comment',
+        ].some(enabled) && (
+          <Col span={24}>
+            <h3 className={styles.formTitle}>就诊资料</h3>
+          </Col>
         )}
         {enabled('rehab_visit_type') && (
           <ProFormSelect

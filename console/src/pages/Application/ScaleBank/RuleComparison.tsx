@@ -1,4 +1,7 @@
-import { Flex, Table, Tag, Typography } from 'antd';
+import { DiffOutlined } from '@ant-design/icons';
+import { Checkbox, Table, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { DataSection } from '../DataWorkspace';
 import type { RuleDefinition } from './service';
 
 type Entry = { key: string; before: string[]; after: string[] };
@@ -119,19 +122,34 @@ export default function RuleComparison({
   before?: RuleDefinition;
   after?: RuleDefinition;
 }) {
+  const [changedOnly, setChangedOnly] = useState(false);
   const old = summary(before);
   const current = summary(after);
   const rows = [...new Set([...Object.keys(old), ...Object.keys(current)])].map(
     (key) => ({ key, before: old[key] || [], after: current[key] || [] }),
   );
+  const changed = rows.filter(
+    (row) => JSON.stringify(row.before) !== JSON.stringify(row.after),
+  );
   return (
-    <Flex vertical gap={8}>
-      <Typography.Text strong>量表规则对照</Typography.Text>
+    <DataSection
+      title="量表规则对照"
+      icon={<DiffOutlined />}
+      extra={
+        <Checkbox
+          checked={changedOnly}
+          onChange={(e) => setChangedOnly(e.target.checked)}
+        >
+          仅看变更（{changed.length}）
+        </Checkbox>
+      }
+    >
       <Table<Entry>
         size="small"
         bordered
         rowKey="key"
-        dataSource={rows}
+        dataSource={changedOnly ? changed : rows}
+        locale={{ emptyText: changedOnly ? '没有规则变更' : '暂无规则' }}
         pagination={false}
         scroll={{ x: 620 }}
         columns={[
@@ -150,6 +168,6 @@ export default function RuleComparison({
           },
         ]}
       />
-    </Flex>
+    </DataSection>
   );
 }

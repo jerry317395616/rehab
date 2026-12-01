@@ -7,6 +7,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Form, Spin } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   api,
   errorMessage,
@@ -153,41 +154,57 @@ export default function RoomEditor({
       {!creating && !detail && !error && <Spin />}
       {(creating || detail) && (
         <>
-          {visible.has('resource_name') && (
-            <ProFormText
-              name="resource_name"
-              label="场地名称"
-              disabled={!editable('resource_name')}
-              rules={[{ required: true }]}
-              fieldProps={{ maxLength: 140 }}
-            />
+          {['resource_name', 'company', 'department'].some((k) =>
+            visible.has(k as RoomField),
+          ) && (
+            <OpsSection title="场地与科室" columns={2}>
+              {visible.has('resource_name') && (
+                <ProFormText
+                  name="resource_name"
+                  label="场地名称"
+                  disabled={!editable('resource_name')}
+                  rules={[{ required: true }]}
+                  fieldProps={{ maxLength: 140 }}
+                />
+              )}
+              {link('company', '所属机构', true)}
+              {link('department', '医疗科室', true)}
+            </OpsSection>
           )}
-          {link('company', '所属机构', true)}
-          {link('department', '医疗科室', true)}
-          {link('area', '治疗区域')}
-          {link('native_service_unit', '关联医疗服务单元')}
-          {visible.has('display_label') && (
-            <ProFormText
-              name="display_label"
-              label="大屏资源代号"
-              disabled={!editable('display_label')}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('notes') && (
-            <ProFormTextArea
-              name="notes"
-              label="资源说明"
-              disabled={!editable('notes')}
-              fieldProps={{ maxLength: 2000 }}
-            />
-          )}
-          {visible.has('enabled') && (
-            <ProFormSwitch
-              name="enabled"
-              label="启用"
-              disabled={!editable('enabled')}
-            />
+          {[
+            'area',
+            'native_service_unit',
+            'display_label',
+            'notes',
+            'enabled',
+          ].some((k) => visible.has(k as RoomField)) && (
+            <OpsSection title="区域与使用设置" columns={2}>
+              {link('area', '治疗区域')}
+              {link('native_service_unit', '关联医疗服务单元')}
+              {visible.has('display_label') && (
+                <ProFormText
+                  name="display_label"
+                  label="大屏资源代号"
+                  disabled={!editable('display_label')}
+                  fieldProps={{ maxLength: 140 }}
+                />
+              )}
+              {visible.has('notes') && (
+                <ProFormTextArea
+                  name="notes"
+                  label="资源说明"
+                  disabled={!editable('notes')}
+                  fieldProps={{ maxLength: 2000 }}
+                />
+              )}
+              {visible.has('enabled') && (
+                <ProFormSwitch
+                  name="enabled"
+                  label="启用"
+                  disabled={!editable('enabled')}
+                />
+              )}
+            </OpsSection>
           )}
         </>
       )}

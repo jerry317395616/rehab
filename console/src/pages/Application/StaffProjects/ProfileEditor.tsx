@@ -7,6 +7,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Tabs } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   api,
   choices,
@@ -134,20 +135,22 @@ export default function ProfileEditor({
       {error && <Alert type="error" showIcon title={error} />}
       {profile && (
         <>
-          <ProDescriptions
-            column={1}
-            dataSource={profile}
-            columns={[
-              { title: '机构', dataIndex: 'company' },
-              { title: '人员', dataIndex: 'person' },
-              { title: '账号', dataIndex: 'therapist' },
-              {
-                title: '科室',
-                key: 'department',
-                render: () => profile.departments?.join('、') || '—',
-              },
-            ]}
-          />
+          <OpsSection title="人员档案">
+            <ProDescriptions
+              column={{ xs: 1, sm: 2 }}
+              dataSource={profile}
+              columns={[
+                { title: '机构', dataIndex: 'company' },
+                { title: '人员', dataIndex: 'person' },
+                { title: '账号', dataIndex: 'therapist' },
+                {
+                  title: '科室',
+                  key: 'department',
+                  render: () => profile.departments?.join('、') || '—',
+                },
+              ]}
+            />
+          </OpsSection>
           {profile.hidden_links && (
             <Alert
               type="warning"
@@ -177,72 +180,74 @@ export default function ProfileEditor({
                         title="新配置仅允许所选项目。保存前请完整核对人员范围；此操作不会生成排班或任务。"
                       />
                     )}
-                    <ProFormSelect
-                      name="scope_mode"
-                      label="范围方式"
-                      disabled={!canSave}
-                      options={Object.entries(modes)
-                        .filter(
-                          ([key]) =>
-                            key === 'Restricted' ||
-                            profile.scope_mode === 'Exceptions',
-                        )
-                        .map(([value, label]) => ({ value, label }))}
-                      rules={[{ required: true }]}
-                    />
-                    <ProFormSelect
-                      name="projects"
-                      label="可开展治疗项目"
-                      mode="multiple"
-                      disabled={!canSave}
-                      request={async ({ keyWords }) => {
-                        const result = await choices(
-                          company,
-                          'project',
-                          keyWords || '',
-                        );
-                        return [
-                          ...profile.projects.filter(
-                            (r) =>
-                              r.allowed &&
-                              !result.some((c) => c.value === r.value),
-                          ),
-                          ...result,
-                        ];
-                      }}
-                      fieldProps={{ showSearch: true, filterOption: false }}
-                      tooltip={
-                        mode === 'Exceptions'
-                          ? '历史开放范围中，未列出的项目仍按原规则判断；所选列表维护明确允许的项目，解除记录可按项目查询。'
-                          : '未选择任何项目表示该人员在此机构的项目范围为空。实际安排仍需满足资质、班次和资源条件。'
-                      }
-                    />
-                    {(profile.is_intern || profile.mentor) && (
+                    <OpsSection title="可开展项目与带教">
                       <ProFormSelect
-                        name="mentor"
-                        label="带教老师"
+                        name="scope_mode"
+                        label="范围方式"
+                        disabled={!canSave}
+                        options={Object.entries(modes)
+                          .filter(
+                            ([key]) =>
+                              key === 'Restricted' ||
+                              profile.scope_mode === 'Exceptions',
+                          )
+                          .map(([value, label]) => ({ value, label }))}
+                        rules={[{ required: true }]}
+                      />
+                      <ProFormSelect
+                        name="projects"
+                        label="可开展治疗项目"
+                        mode="multiple"
                         disabled={!canSave}
                         request={async ({ keyWords }) => {
                           const result = await choices(
                             company,
-                            'mentor',
+                            'project',
                             keyWords || '',
                           );
-                          return profile.mentor &&
-                            !result.some((r) => r.value === profile.mentor)
-                            ? [
-                                {
-                                  value: profile.mentor,
-                                  label: profile.mentor,
-                                },
-                                ...result,
-                              ]
-                            : result;
+                          return [
+                            ...profile.projects.filter(
+                              (r) =>
+                                r.allowed &&
+                                !result.some((c) => c.value === r.value),
+                            ),
+                            ...result,
+                          ];
                         }}
                         fieldProps={{ showSearch: true, filterOption: false }}
-                        rules={profile.is_intern ? [{ required: true }] : []}
+                        tooltip={
+                          mode === 'Exceptions'
+                            ? '历史开放范围中，未列出的项目仍按原规则判断；所选列表维护明确允许的项目，解除记录可按项目查询。'
+                            : '未选择任何项目表示该人员在此机构的项目范围为空。实际安排仍需满足资质、班次和资源条件。'
+                        }
                       />
-                    )}
+                      {(profile.is_intern || profile.mentor) && (
+                        <ProFormSelect
+                          name="mentor"
+                          label="带教老师"
+                          disabled={!canSave}
+                          request={async ({ keyWords }) => {
+                            const result = await choices(
+                              company,
+                              'mentor',
+                              keyWords || '',
+                            );
+                            return profile.mentor &&
+                              !result.some((r) => r.value === profile.mentor)
+                              ? [
+                                  {
+                                    value: profile.mentor,
+                                    label: profile.mentor,
+                                  },
+                                  ...result,
+                                ]
+                              : result;
+                          }}
+                          fieldProps={{ showSearch: true, filterOption: false }}
+                          rules={profile.is_intern ? [{ required: true }] : []}
+                        />
+                      )}
+                    </OpsSection>
                     {canSave && (
                       <ProFormTextArea
                         name="reason"

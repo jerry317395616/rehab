@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -6,10 +6,10 @@ import {
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import React, { useRef, useState } from 'react';
+import { OpsDirectory, OpsSection } from '../OpsWorkspace';
 import {
   api,
   type EquipmentType,
@@ -74,7 +74,11 @@ export default function TypeList() {
   return (
     <>
       {error && !editor && <Alert type="error" title={error} showIcon />}
-      <ProTable<EquipmentType>
+      <OpsDirectory<EquipmentType>
+        heading="设备类型目录"
+        icon={<AppstoreOutlined />}
+        emptyMessage="暂无符合条件的设备类型"
+        failed={Boolean(error)}
         rowKey="name"
         actionRef={action}
         columns={columns}
@@ -95,19 +99,17 @@ export default function TypeList() {
             return { data: [], total: 0, success: false };
           }
         }}
-        toolBarRender={() =>
-          permissions?.can_create
-            ? [
-                <Button
-                  key="create"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => open()}
-                >
-                  新增设备类型
-                </Button>,
-              ]
-            : []
+        primaryAction={
+          permissions?.can_create && (
+            <Button
+              key="create"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => open()}
+            >
+              新增设备类型
+            </Button>
+          )
         }
       />
       <ModalForm
@@ -148,27 +150,31 @@ export default function TypeList() {
         }}
       >
         {error && <Alert type="error" title={error} showIcon />}
-        {fields.includes('equipment_type_name') && (
-          <ProFormText
-            name="equipment_type_name"
-            label="设备类型名称"
-            rules={[{ required: true }]}
-            fieldProps={{ maxLength: 140 }}
-          />
-        )}
-        {fields.includes('description') && (
-          <ProFormTextArea
-            name="description"
-            label="说明"
-            fieldProps={{ maxLength: 2000 }}
-          />
-        )}
-        {fields.includes('disabled') && (
-          <ProFormSwitch
-            name="disabled"
-            label="停用"
-            tooltip="停用后不能用于新设备归类；已有设备和治疗历史保留。"
-          />
+        {fields.length > 0 && (
+          <OpsSection title="类型资料">
+            {fields.includes('equipment_type_name') && (
+              <ProFormText
+                name="equipment_type_name"
+                label="设备类型名称"
+                rules={[{ required: true }]}
+                fieldProps={{ maxLength: 140 }}
+              />
+            )}
+            {fields.includes('description') && (
+              <ProFormTextArea
+                name="description"
+                label="说明"
+                fieldProps={{ maxLength: 2000 }}
+              />
+            )}
+            {fields.includes('disabled') && (
+              <ProFormSwitch
+                name="disabled"
+                label="停用"
+                tooltip="停用后不能用于新设备归类；已有设备和治疗历史保留。"
+              />
+            )}
+          </OpsSection>
         )}
       </ModalForm>
     </>

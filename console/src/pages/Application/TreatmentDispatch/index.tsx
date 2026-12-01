@@ -1,10 +1,8 @@
-import {
-  type ActionType,
-  type ProColumns,
-  ProTable,
-} from '@ant-design/pro-components';
+import { BranchesOutlined } from '@ant-design/icons';
+import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Alert, Button, Dropdown, Result, Space, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { OpsDirectory, OpsFilter, OpsIdentity } from '../OpsWorkspace';
 import ChangeModal from './ChangeModal';
 import DetailDrawer from './DetailDrawer';
 import {
@@ -54,6 +52,27 @@ export default function TreatmentDispatch({
   });
   const columns: ProColumns<Row>[] = [
     {
+      title: '患者与医嘱',
+      dataIndex: 'patient_name',
+      width: 215,
+      search: false,
+      render: (_, r) => (
+        <OpsIdentity
+          name={r.patient_name}
+          detail={r.name}
+          onOpen={() => setDetail(r.name)}
+        />
+      ),
+    },
+    {
+      title: '治疗项目',
+      dataIndex: 'therapy_type',
+      valueType: 'select',
+      ...reference('therapy'),
+      width: 160,
+    },
+    {
+      order: 100,
       title: '患者或医嘱',
       dataIndex: 'keyword',
       hideInTable: true,
@@ -79,21 +98,6 @@ export default function TreatmentDispatch({
       valueType: 'select',
       valueEnum: settings,
       width: 85,
-    },
-    { title: '患者', dataIndex: 'patient_name', search: false, width: 140 },
-    {
-      title: '具体医嘱',
-      dataIndex: 'name',
-      search: false,
-      ellipsis: true,
-      width: 135,
-    },
-    {
-      title: '治疗项目',
-      dataIndex: 'therapy_type',
-      valueType: 'select',
-      ...reference('therapy'),
-      width: 160,
     },
     {
       title: '医嘱状态',
@@ -231,25 +235,29 @@ export default function TreatmentDispatch({
         title="按具体医嘱分派治疗责任；分派不占用次数、不生成预约或治疗任务。已有预约按原安排继续执行，改派须单独办理。"
       />
       {queryError && <Alert type="warning" showIcon title={queryError} />}
-      <ProTable<Row>
+      <OpsDirectory<Row>
+        heading="分派队列"
+        icon={<BranchesOutlined />}
+        emptyMessage="当前队列暂无符合条件的医嘱"
+        failed={Boolean(queryError)}
         rowKey="name"
         actionRef={table}
         columns={columns}
-        scroll={{ x: 2300 }}
+        scroll={{ x: 2070 }}
         params={{ view }}
-        toolbar={{
-          menu: {
-            type: 'tab',
-            activeKey: view,
-            items: [
-              { key: 'pending', label: '待分派' },
-              { key: 'assigned', label: '已分派' },
-              { key: 'returned', label: '退回待处理' },
-              { key: 'all', label: '全部' },
-            ],
-            onChange: (key) => setView(String(key)),
-          },
-        }}
+        filters={
+          <OpsFilter
+            label="分派队列"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'pending', label: '待分派' },
+              { value: 'assigned', label: '已分派' },
+              { value: 'returned', label: '退回待处理' },
+              { value: 'all', label: '全部' },
+            ]}
+          />
+        }
         request={async (params) => {
           setQueryError(undefined);
           try {

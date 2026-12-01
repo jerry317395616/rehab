@@ -7,6 +7,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App } from 'antd';
 import { useRef } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   api,
   choices,
@@ -69,34 +70,36 @@ export function SlotEditor({
         return true;
       }}
     >
-      <ProFormSelect
-        name="weekdays"
-        label="星期"
-        options={Object.entries(weekdays).map(([value, label]) => ({
-          value: Number(value),
-          label,
-        }))}
-        fieldProps={{ mode: 'multiple' }}
-        rules={[{ required: true }]}
-      />
-      <ProFormTimePicker
-        name="start"
-        label="开始时间"
-        fieldProps={{ format: 'HH:mm' }}
-        rules={[{ required: true }]}
-      />
-      <ProFormTimePicker
-        name="end"
-        label="结束时间"
-        fieldProps={{ format: 'HH:mm' }}
-        rules={[{ required: true }]}
-      />
-      <ProFormSelect
-        name="kind"
-        label="工作类型"
-        valueEnum={kinds}
-        rules={[{ required: true }]}
-      />
+      <OpsSection title="每周工作时段" columns={2}>
+        <ProFormSelect
+          name="weekdays"
+          label="星期"
+          options={Object.entries(weekdays).map(([value, label]) => ({
+            value: Number(value),
+            label,
+          }))}
+          fieldProps={{ mode: 'multiple' }}
+          rules={[{ required: true }]}
+        />
+        <ProFormTimePicker
+          name="start"
+          label="开始时间"
+          fieldProps={{ format: 'HH:mm' }}
+          rules={[{ required: true }]}
+        />
+        <ProFormTimePicker
+          name="end"
+          label="结束时间"
+          fieldProps={{ format: 'HH:mm' }}
+          rules={[{ required: true }]}
+        />
+        <ProFormSelect
+          name="kind"
+          label="工作类型"
+          valueEnum={kinds}
+          rules={[{ required: true }]}
+        />
+      </OpsSection>
       <ProFormDependency name={['kind']}>
         {({ kind }) =>
           ['Work', 'Duty'].includes(kind) ? (

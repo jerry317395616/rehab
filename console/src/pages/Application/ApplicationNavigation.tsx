@@ -1,6 +1,6 @@
-import { AppstoreOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, SearchOutlined } from '@ant-design/icons';
 import { Link } from '@umijs/max';
-import { Menu, type MenuProps } from 'antd';
+import { Input, Menu, type MenuProps } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   type ApplicationModule,
@@ -8,10 +8,12 @@ import {
   type NavigationNode,
   navigationRoute,
 } from '@/services/rehab/apps';
+import styles from './ApplicationNavigation.module.css';
 import {
   canCollapse,
   defaultSections,
   moduleNavigation,
+  navigationEntries,
   selectedEntry,
 } from './navigation';
 
@@ -74,6 +76,7 @@ export default function ApplicationNavigation({
   onNavigate,
 }: Props) {
   const storageKey = `rehab:console:menu:${appName}:${userId}`;
+  const [query, setQuery] = useState('');
   const [popupKeys, setPopupKeys] = useState<string[]>([]);
   const [openKeys, setOpenKeys] = useState<string[]>(() => {
     try {
@@ -121,7 +124,7 @@ export default function ApplicationNavigation({
                 key: node.key,
                 style: collapsed
                   ? undefined
-                  : { paddingInlineStart: depth * 24 },
+                  : { paddingInlineStart: depth * 16 },
                 icon: indentedParent ? undefined : (
                   <NativeIcon name={node.icon} />
                 ),
@@ -175,30 +178,95 @@ export default function ApplicationNavigation({
           ),
         };
       }),
-    [modules, appName, onNavigate],
+    [modules, appName, collapsed, onNavigate],
   );
 
+  const term = collapsed ? '' : query.trim().toLocaleLowerCase();
+  const matches = term
+    ? modules.flatMap((module) =>
+        navigationEntries(module)
+          .filter(({ item, parents }) =>
+            [
+              item.title,
+              module.title,
+              ...parents.map((parent) => parent.title),
+            ].some((title) => title.toLocaleLowerCase().includes(term)),
+          )
+          .map(({ item, parents }) => ({
+            item,
+            module,
+            scope: [
+              module.title,
+              ...parents.map((parent) => parent.title),
+            ].join(' / '),
+          })),
+      )
+    : [];
+
   return (
-    <Menu
-      aria-label="应用模块"
-      mode="inline"
-      inlineIndent={24}
-      inlineCollapsed={collapsed}
-      items={items}
-      selectedKeys={selectedKey ? [selectedKey] : []}
-      openKeys={collapsed ? popupKeys : openKeys}
-      onOpenChange={(keys) => {
-        if (collapsed) {
-          setPopupKeys(keys);
-          return;
-        }
-        setOpenKeys(keys);
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(keys));
-        } catch {
-          /* Keep the current interaction usable without storage. */
-        }
-      }}
-    />
+    <nav aria-label="业务导航">
+      {!collapsed && (
+        <div className={styles.search}>
+          <Input
+            size="small"
+            aria-label="搜索菜单"
+            placeholder="搜索菜单"
+            allowClear
+            prefix={<SearchOutlined />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('');
+            }}
+          />
+        </div>
+      )}
+      {term ? (
+        matches.length ? (
+          <ul className={styles.matches} aria-label="匹配的菜单">
+            {matches.map(({ item, module, scope }) => (
+              <li key={`${module.name}:${item.key}`}>
+                <Link
+                  to={navigationRoute(appName, module.name, item)}
+                  onClick={() => {
+                    setQuery('');
+                    onNavigate();
+                  }}
+                >
+                  <strong>{item.title}</strong>
+                  <small>{scope}</small>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.none} role="status">
+            没有匹配的菜单
+          </p>
+        )
+      ) : (
+        <Menu
+          aria-label="应用模块"
+          mode="inline"
+          inlineIndent={16}
+          inlineCollapsed={collapsed}
+          items={items}
+          selectedKeys={selectedKey ? [selectedKey] : []}
+          openKeys={collapsed ? popupKeys : openKeys}
+          onOpenChange={(keys) => {
+            if (collapsed) {
+              setPopupKeys(keys);
+              return;
+            }
+            setOpenKeys(keys);
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(keys));
+            } catch {
+              /* Keep the current interaction usable without storage. */
+            }
+          }}
+        />
+      )}
+    </nav>
   );
 }

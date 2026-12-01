@@ -1,6 +1,8 @@
-import { type ProColumns, ProTable } from '@ant-design/pro-components';
+import { HistoryOutlined } from '@ant-design/icons';
+import type { ProColumns } from '@ant-design/pro-components';
 import { Alert } from 'antd';
 import React, { useState } from 'react';
+import { OpsDirectory } from '../OpsWorkspace';
 import { api, errorMessage, type List } from './service';
 
 export default function Records({
@@ -39,7 +41,17 @@ export default function Records({
   return (
     <>
       {error && <Alert type="error" title={error} showIcon />}
-      <ProTable<Record<string, string>>
+      <OpsDirectory<Record<string, string>>
+        heading={
+          kind === 'repair'
+            ? '维修履历'
+            : kind === 'maintenance'
+              ? '保养履历'
+              : '设备变更记录'
+        }
+        icon={<HistoryOutlined />}
+        emptyMessage="该设备暂无可见记录"
+        failed={Boolean(error)}
         key={`${name}:${kind}`}
         rowKey="name"
         search={false}

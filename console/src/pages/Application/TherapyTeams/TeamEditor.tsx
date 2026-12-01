@@ -10,6 +10,7 @@ import { Alert, App, Button, Form, Modal, Space, Spin, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { medicalOptions } from '../DepartmentList/medicalService';
+import { OpsSection } from '../OpsWorkspace';
 import MemberEditor from './MemberEditor';
 import {
   api,
@@ -193,56 +194,59 @@ export default function TeamEditor({
             forceRender: true,
             children: (
               <>
-                <ProFormText
-                  name="team_name"
-                  disabled={locked}
-                  label="治疗组名称"
-                  rules={[{ required: true }, { max: 140 }]}
-                />
-                <ProFormSelect
-                  name="company"
-                  label="机构"
-                  options={options.companies}
-                  disabled={Boolean(name) || locked}
-                  fieldProps={{ showSearch: true }}
-                  rules={[{ required: true }]}
-                />
-                <ProFormSelect
-                  name="department"
-                  label="医疗科室"
-                  params={{ company, current: team?.department }}
-                  request={({ keyWords, current }) =>
-                    company
-                      ? medicalOptions(company, keyWords || '', current || '')
-                      : Promise.resolve([])
-                  }
-                  disabled={Boolean(name) || locked}
-                  fieldProps={{ showSearch: true }}
-                  rules={[{ required: true }]}
-                />
-                <ProFormSelect
-                  name="team_lead"
-                  disabled={locked}
-                  label="组长"
-                  tooltip="先在成员管理中添加当前在组的正式治疗师，再选择组长。"
-                  options={members
-                    .filter((r) => active(r) && formal.includes(r.therapist))
-                    .map((r) => ({
-                      value: r.therapist,
-                      label: r.person || r.therapist,
-                    }))}
-                />
-                <ProFormSwitch
-                  name="enabled"
-                  label="启用状态"
-                  disabled={locked}
-                />
-                <ProFormTextArea
-                  name="notes"
-                  disabled={locked}
-                  label="备注"
-                  fieldProps={{ maxLength: 1000, showCount: true }}
-                />
+                <OpsSection title="治疗组归属与负责人" columns={2}>
+                  <ProFormText
+                    name="team_name"
+                    disabled={locked}
+                    label="治疗组名称"
+                    fieldProps={{ 'aria-label': '治疗组名称' }}
+                    rules={[{ required: true }, { max: 140 }]}
+                  />
+                  <ProFormSelect
+                    name="company"
+                    label="机构"
+                    options={options.companies}
+                    disabled={Boolean(name) || locked}
+                    fieldProps={{ showSearch: true }}
+                    rules={[{ required: true }]}
+                  />
+                  <ProFormSelect
+                    name="department"
+                    label="医疗科室"
+                    params={{ company, current: team?.department }}
+                    request={({ keyWords, current }) =>
+                      company
+                        ? medicalOptions(company, keyWords || '', current || '')
+                        : Promise.resolve([])
+                    }
+                    disabled={Boolean(name) || locked}
+                    fieldProps={{ showSearch: true }}
+                    rules={[{ required: true }]}
+                  />
+                  <ProFormSelect
+                    name="team_lead"
+                    disabled={locked}
+                    label="组长"
+                    tooltip="先在成员管理中添加当前在组的正式治疗师，再选择组长。"
+                    options={members
+                      .filter((r) => active(r) && formal.includes(r.therapist))
+                      .map((r) => ({
+                        value: r.therapist,
+                        label: r.person || r.therapist,
+                      }))}
+                  />
+                  <ProFormSwitch
+                    name="enabled"
+                    label="启用状态"
+                    disabled={locked}
+                  />
+                  <ProFormTextArea
+                    name="notes"
+                    disabled={locked}
+                    label="备注"
+                    fieldProps={{ maxLength: 1000, showCount: true }}
+                  />
+                </OpsSection>
               </>
             ),
           },

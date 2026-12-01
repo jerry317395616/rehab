@@ -1,18 +1,24 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
   type ProColumns,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Dropdown, Result, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import {
+  activeFilters,
+  OpsDirectory,
+  OpsFilter,
+  OpsIdentity,
+} from '../OpsWorkspace';
 import Generation from './Generation';
 import PlanEditor from './PlanEditor';
 import { api, errorMessage, mutate, type Options, type Plan } from './service';
 
 export default function RosterPlans() {
+  const [statusFilter, setStatusFilter] = useState('all');
   const [options, setOptions] = useState<Options>(),
     [error, setError] = useState<string>(),
     [attempt, setAttempt] = useState(0);
@@ -41,6 +47,19 @@ export default function RosterPlans() {
   }, [attempt]);
   const columns: ProColumns<Plan>[] = [
     {
+      title: '计划名称',
+      dataIndex: 'plan_title',
+      search: false,
+      width: 210,
+      render: (_, r) => (
+        <OpsIdentity
+          name={r.plan_title}
+          detail={`版本 ${r.revision}`}
+          onOpen={() => setEditor({ name: r.name, readOnly: true })}
+        />
+      ),
+    },
+    {
       title: '机构',
       dataIndex: 'company',
       valueType: 'select',
@@ -51,9 +70,9 @@ export default function RosterPlans() {
       },
       width: 180,
     },
-    { title: '计划名称', dataIndex: 'plan_title', search: false, width: 200 },
     {
       title: '计划名称查询',
+      order: 100,
       dataIndex: 'keyword',
       hideInTable: true,
       fieldProps: { 'aria-label': '计划名称查询' },
@@ -96,10 +115,10 @@ export default function RosterPlans() {
       search: false,
       width: 110,
     },
-    { title: '版本', dataIndex: 'revision', search: false, width: 70 },
     {
       title: '状态',
       dataIndex: 'enabled',
+      search: false,
       valueType: 'select',
       valueEnum: { 0: '停用', 1: '启用' },
       fieldProps: { 'aria-label': '状态' },
@@ -188,12 +207,24 @@ export default function RosterPlans() {
   return (
     <>
       {error && <Alert type="error" showIcon title={error} />}
-      <ProTable<Plan>
+      <OpsDirectory<Plan>
+        heading="排班规则目录"
+        icon={<CalendarOutlined />}
+        emptyMessage="没有符合条件的排班计划"
+        failed={Boolean(error)}
+        filters={
+          <OpsFilter
+            label="筛选启停状态"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={activeFilters}
+          />
+        }
+        params={{ enabled: statusFilter !== 'all' ? statusFilter : undefined }}
         rowKey="name"
-        headerTitle="排班计划管理"
         columns={columns}
         actionRef={table}
-        scroll={{ x: 1500 }}
+        scroll={{ x: 1240 }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         request={async (params) => {
           try {
@@ -209,19 +240,17 @@ export default function RosterPlans() {
             return { data: [], total: 0, success: false };
           }
         }}
-        toolBarRender={() =>
-          options.can_create
-            ? [
-                <Button
-                  key="add"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setEditor({})}
-                >
-                  新增排班计划
-                </Button>,
-              ]
-            : []
+        primaryAction={
+          options.can_create && (
+            <Button
+              key="add"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setEditor({})}
+            >
+              新增排班计划
+            </Button>
+          )
         }
       />
       {editor && (

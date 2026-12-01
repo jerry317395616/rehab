@@ -1,3 +1,4 @@
+import { UserOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   type ProColumns,
@@ -6,6 +7,8 @@ import {
 import { Button, Result } from 'antd';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import { DirectoryPane, StaffName } from '../Personnel/DirectoryPane';
+import styles from '../Personnel/DirectoryPane.module.css';
 import CreateUserDrawer from './CreateUserDrawer';
 import {
   getRoleAccess,
@@ -30,6 +33,7 @@ const columns: ProColumns<UserRow>[] = [
   {
     title: '姓名',
     dataIndex: 'full_name',
+    render: (_, row) => <StaffName name={row.full_name || row.name} />,
     search: false,
     sorter: true,
     ellipsis: true,
@@ -121,11 +125,12 @@ export default function UserList({
     );
   }
   return (
-    <>
-      <ProTable<UserRow, UserSearch>
-        actionRef={actionRef}
-        form={{ initialValues: { keyword: initialKeyword } }}
-        toolBarRender={() =>
+    <div className={styles.workspace}>
+      <DirectoryPane
+        title="登录账号"
+        icon={<UserOutlined />}
+        detail="账号状态、用户类型与角色"
+        actions={
           personnelActions
             ? [
                 personnelActions.onCreate && (
@@ -147,6 +152,10 @@ export default function UserList({
                 />,
               ]
         }
+      />
+      <ProTable<UserRow, UserSearch>
+        actionRef={actionRef}
+        form={{ initialValues: { keyword: initialKeyword } }}
         rowKey="name"
         columns={
           personnelActions
@@ -197,7 +206,7 @@ export default function UserList({
         }
         request={getUsers}
         headerTitle="用户列表"
-        search={{ labelWidth: 'auto', defaultCollapsed: false }}
+        search={{ labelWidth: 'auto', defaultCollapsed: true }}
         pagination={{
           defaultPageSize: 20,
           pageSizeOptions: [10, 20, 50, 100],
@@ -222,6 +231,6 @@ export default function UserList({
           }}
         />
       )}
-    </>
+    </div>
   );
 }

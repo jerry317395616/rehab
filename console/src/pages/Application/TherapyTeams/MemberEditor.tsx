@@ -6,6 +6,7 @@ import {
 import { Alert, Form, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import { api, type Choice, type Member, roles } from './service';
 
 export default function MemberEditor({
@@ -68,71 +69,77 @@ export default function MemberEditor({
         showIcon
         title="结束日期包含当天；已保存的成员记录保留历史。带教关系只适用于实习成员。"
       />
-      <ProFormSelect
-        name="therapist"
-        label="人员"
-        disabled={Boolean(member?.name)}
-        rules={[{ required: true }]}
-        initialValue={member?.therapist}
-        params={{ company, department }}
-        request={async ({ keyWords }) => {
-          const values = await api<Choice[]>('people', {
-            company,
-            department,
-            keyword: keyWords || '',
-          });
-          setPeople(values);
-          return values;
-        }}
-        fieldProps={{
-          showSearch: true,
-          filterOption: false,
-          options: member
-            ? [
-                {
-                  value: member.therapist,
-                  label: member.person || member.therapist,
-                },
-                ...people,
-              ]
-            : people,
-          onChange: (value) => setPerson(people.find((r) => r.value === value)),
-        }}
-      />
-      <ProFormSelect
-        name="member_role"
-        label="组内角色"
-        valueEnum={roles}
-        rules={[{ required: true }]}
-      />
-      <ProFormDatePicker
-        name="valid_from"
-        label="开始日期"
-        disabled={Boolean(member?.name)}
-        rules={[{ required: true }]}
-      />
-      <ProFormDatePicker
-        name="valid_to"
-        label="结束日期（含当天）"
-        dependencies={['valid_from']}
-        rules={[
-          ({ getFieldValue }: FormInstance) => ({
-            validator: async (_: unknown, value: string) => {
-              if (
-                value &&
-                dayjs(value).isBefore(dayjs(getFieldValue('valid_from')), 'day')
-              )
-                throw new Error('结束日期不能早于开始日期');
-            },
-          }),
-        ]}
-      />
-      <ProFormSelect
-        name="mentor"
-        label="组内带教老师"
-        options={mentors}
-        fieldProps={{ allowClear: true }}
-      />
+      <OpsSection title="组内职责与有效期" columns={2}>
+        <ProFormSelect
+          name="therapist"
+          label="人员"
+          disabled={Boolean(member?.name)}
+          rules={[{ required: true }]}
+          initialValue={member?.therapist}
+          params={{ company, department }}
+          request={async ({ keyWords }) => {
+            const values = await api<Choice[]>('people', {
+              company,
+              department,
+              keyword: keyWords || '',
+            });
+            setPeople(values);
+            return values;
+          }}
+          fieldProps={{
+            showSearch: true,
+            filterOption: false,
+            options: member
+              ? [
+                  {
+                    value: member.therapist,
+                    label: member.person || member.therapist,
+                  },
+                  ...people,
+                ]
+              : people,
+            onChange: (value) =>
+              setPerson(people.find((r) => r.value === value)),
+          }}
+        />
+        <ProFormSelect
+          name="member_role"
+          label="组内角色"
+          valueEnum={roles}
+          rules={[{ required: true }]}
+        />
+        <ProFormDatePicker
+          name="valid_from"
+          label="开始日期"
+          disabled={Boolean(member?.name)}
+          rules={[{ required: true }]}
+        />
+        <ProFormDatePicker
+          name="valid_to"
+          label="结束日期（含当天）"
+          dependencies={['valid_from']}
+          rules={[
+            ({ getFieldValue }: FormInstance) => ({
+              validator: async (_: unknown, value: string) => {
+                if (
+                  value &&
+                  dayjs(value).isBefore(
+                    dayjs(getFieldValue('valid_from')),
+                    'day',
+                  )
+                )
+                  throw new Error('结束日期不能早于开始日期');
+              },
+            }),
+          ]}
+        />
+        <ProFormSelect
+          name="mentor"
+          label="组内带教老师"
+          options={mentors}
+          fieldProps={{ allowClear: true }}
+        />
+      </OpsSection>
     </ModalForm>
   );
 }

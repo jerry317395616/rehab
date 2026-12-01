@@ -1,3 +1,4 @@
+import { IdcardOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -19,6 +20,8 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { ClinicalTitle } from '../PatientIntake/ClinicalSection';
+import styles from '../PatientIntake/clinical.module.css';
 import PatientVisits from '../PatientVisits';
 import { columns, labels } from './fields';
 import PatientEditor, { type RegistrationEditContext } from './PatientEditor';
@@ -114,13 +117,25 @@ export default function PatientRegistration({
         actionRef={table}
         rowKey="name"
         loading={!opts ? true : undefined}
-        headerTitle="患者档案"
-        scroll={{ x: 1050 }}
+        headerTitle={
+          <ClinicalTitle icon={<IdcardOutlined />}>患者档案</ClinicalTitle>
+        }
+        size="middle"
+        search={{
+          labelWidth: 'auto',
+          span: { xs: 24, sm: 12, md: 8, lg: 8, xl: 8, xxl: 8 },
+        }}
+        scroll={{ x: 840 }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         toolBarRender={() =>
           opts?.can_create
             ? [
-                <Button key="new" type="primary" onClick={() => edit()}>
+                <Button
+                  key="new"
+                  icon={<PlusOutlined aria-hidden="true" />}
+                  type="primary"
+                  onClick={() => edit()}
+                >
                   新增患者
                 </Button>,
               ]
@@ -141,16 +156,25 @@ export default function PatientRegistration({
         }}
         columns={[
           {
-            title: '姓名、编号、证件或完整电话',
+            title: '查找患者',
+            fieldProps: {
+              placeholder: '姓名、编号、证件或完整电话',
+              allowClear: true,
+            },
             dataIndex: 'keyword',
             hideInTable: true,
           },
-          { title: '患者编号', dataIndex: 'name', search: false, width: 200 },
           {
             title: '患者姓名',
             dataIndex: 'patient_name',
             search: false,
-            width: 140,
+            width: 195,
+            render: (_, row) => (
+              <span className={styles.rowIdentity}>
+                <strong>{row.patient_name}</strong>
+                <small>{row.name}</small>
+              </span>
+            ),
           },
           {
             title: '性别',
@@ -196,7 +220,8 @@ export default function PatientRegistration({
           {
             title: '操作',
             valueType: 'option',
-            width: 145,
+            width: 130,
+            fixed: screens.md ? 'right' : undefined,
             render: (_, r) => [
               <Button key="view" type="link" onClick={() => view(r.name)}>
                 查看
@@ -224,7 +249,9 @@ export default function PatientRegistration({
         />
       )}
       <Drawer
-        title="患者档案详情"
+        title={
+          <ClinicalTitle icon={<IdcardOutlined />}>患者档案详情</ClinicalTitle>
+        }
         open={!!selected}
         size={screens.md ? 860 : '100%'}
         onClose={closeDetail}

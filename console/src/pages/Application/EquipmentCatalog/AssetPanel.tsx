@@ -6,6 +6,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import Records from './Records';
 import { api, type Context, errorMessage, mutate } from './service';
 
@@ -168,32 +169,34 @@ export default function AssetPanel({
           description="资产须属于同一机构、已提交且未被其他设备占用。关联后不能直接替换，有治疗历史的设备不能补改资产关联。"
         />
         {error && <Alert type="error" title={error} showIcon />}
-        <ProFormSelect
-          name="asset"
-          label="原生资产"
-          showSearch
-          debounceTime={300}
-          rules={[{ required: true }]}
-          request={({ keyWords }) =>
-            api('search_assets', {
-              name: context.device.name,
-              keyword: keyWords || '',
-            })
-          }
-        />
-        <ProFormText
-          name="confirm_code"
-          label={`输入设备编号确认：${context.device.display_label || ''}`}
-          rules={[
-            { required: true },
-            {
-              validator: (_, value) =>
-                value === context.device.display_label
-                  ? Promise.resolve()
-                  : Promise.reject(new Error('设备编号不一致')),
-            },
-          ]}
-        />
+        <OpsSection title="核对资产与设备">
+          <ProFormSelect
+            name="asset"
+            label="原生资产"
+            showSearch
+            debounceTime={300}
+            rules={[{ required: true }]}
+            request={({ keyWords }) =>
+              api('search_assets', {
+                name: context.device.name,
+                keyword: keyWords || '',
+              })
+            }
+          />
+          <ProFormText
+            name="confirm_code"
+            label={`输入设备编号确认：${context.device.display_label || ''}`}
+            rules={[
+              { required: true },
+              {
+                validator: (_, value) =>
+                  value === context.device.display_label
+                    ? Promise.resolve()
+                    : Promise.reject(new Error('设备编号不一致')),
+              },
+            ]}
+          />
+        </OpsSection>
       </ModalForm>
     </>
   );

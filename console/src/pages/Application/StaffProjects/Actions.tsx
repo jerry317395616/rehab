@@ -5,6 +5,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App } from 'antd';
 import { useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   type Choice,
   choices,
@@ -114,26 +115,28 @@ export function BatchAdd({
         title="新人员范围仅包含本次所选项目；已有范围和带教设置会保留。有任务受到影响时整批不保存。"
       />
       {error && <Alert type="error" showIcon title={error} />}
-      <ProFormSelect
-        name="people"
-        label="人员"
-        mode="multiple"
-        rules={[{ required: true }]}
-        request={async ({ keyWords }) => {
-          const result = await choices(company, 'person', keyWords || '');
-          for (const row of result) candidates.current.set(row.value, row);
-          return result;
-        }}
-        disabled={saving}
-        fieldProps={{ showSearch: true, filterOption: false, maxCount: 100 }}
-      />
-      <ProFormTextArea
-        name="reason"
-        label="变更原因"
-        disabled={saving}
-        rules={[{ required: true, whitespace: true }]}
-        fieldProps={{ maxLength: 1000 }}
-      />
+      <OpsSection title={`治疗项目 · ${project}`}>
+        <ProFormSelect
+          name="people"
+          label="人员"
+          mode="multiple"
+          rules={[{ required: true }]}
+          request={async ({ keyWords }) => {
+            const result = await choices(company, 'person', keyWords || '');
+            for (const row of result) candidates.current.set(row.value, row);
+            return result;
+          }}
+          disabled={saving}
+          fieldProps={{ showSearch: true, filterOption: false, maxCount: 100 }}
+        />
+        <ProFormTextArea
+          name="reason"
+          label="变更原因"
+          disabled={saving}
+          rules={[{ required: true, whitespace: true }]}
+          fieldProps={{ maxLength: 1000 }}
+        />
+      </OpsSection>
     </ModalForm>
   );
 }

@@ -1,5 +1,9 @@
-import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
-import { type ProColumns, ProTable } from '@ant-design/pro-components';
+import {
+  ArrowLeftOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons';
+import { ProCard, type ProColumns, ProTable } from '@ant-design/pro-components';
 import { history } from '@umijs/max';
 import {
   Alert,
@@ -7,10 +11,12 @@ import {
   Button,
   Card,
   Checkbox,
-  Col,
+  Grid,
+  Input,
   Modal,
   Result,
-  Row,
+  Segmented,
+  Select,
   Space,
   Spin,
   Tag,
@@ -20,6 +26,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import { creationError } from '../UserList/creationErrors';
+import styles from './Permissions.module.css';
 import RuleEditor from './RuleEditor';
 import {
   equalRules,
@@ -57,6 +64,10 @@ export default function RolePermissions({
   const [denied, setDenied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [keyword, setKeyword] = useState('');
+  const [view, setView] = useState<'all' | 'changed'>('all');
+  const [pageNumber, setPageNumber] = useState(1);
+  const wide = Grid.useBreakpoint().md;
   const [selection, setSelection] = useState('all');
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [editor, setEditor] = useState<Draft>();
@@ -138,13 +149,29 @@ export default function RolePermissions({
         key: `app:${app}`,
         title: appLabels.get(app) ?? app,
         children: [...modules].map(([module, label]) => ({
-          key: `module:${module}`,
+          key: `module:${app}:${module}`,
           title: label,
         })),
       })),
     ];
   }, [catalog]);
 
+  const normalKeyword = keyword.trim().toLocaleLowerCase();
+  const visibleObjects = (catalog?.objects || []).filter(
+    (row) =>
+      (selection === 'all' ||
+        selection === `app:${row.app}` ||
+        selection === `module:${row.app}:${row.module}`) &&
+      (view === 'all' || Boolean(drafts[row.doctype])) &&
+      (!normalKeyword ||
+        [row.label, row.doctype].some((value) =>
+          value.toLocaleLowerCase().includes(normalKeyword),
+        )),
+  );
+  const selectScope = (next: string) => {
+    setSelection(next);
+    setPageNumber(1);
+  };
   function report(error: unknown) {
     if (!alive.current) return;
     setFailure(creationError(error, '操作未完成，请稍后重试。').message);
@@ -165,6 +192,8 @@ export default function RolePermissions({
     setDrafts({});
     setEditor(undefined);
     setPreview(undefined);
+    setView('all');
+    setPageNumber(1);
     setAttempt((value) => value + 1);
   }
   async function loadContext(doctype: string) {
@@ -287,12 +316,6 @@ export default function RolePermissions({
 
   const columns: ProColumns<PermissionObject>[] = [
     {
-      title: '搜索业务对象',
-      dataIndex: 'keyword',
-      hideInTable: true,
-      fieldProps: { placeholder: '中文名称或 DocType 标识', maxLength: 120 },
-    },
-    {
       title: '业务对象',
       dataIndex: 'doctype',
       search: false,
@@ -311,6 +334,10 @@ export default function RolePermissions({
       (right): ProColumns<PermissionObject> => ({
         title: permissionLabels[right],
         key: right,
+        onCell: () => ({
+          className: styles.rightCell,
+          'data-label': permissionLabels[right],
+        }),
         search: false,
         width: 70,
         render: (_, row) => (
@@ -337,6 +364,7 @@ export default function RolePermissions({
     {
       title: '权限来源',
       dataIndex: 'source',
+      onCell: () => ({ className: styles.sourceCell }),
       search: false,
       width: 110,
       render: (_, row) => (row.source === 'custom' ? '自定义规则' : '默认规则'),
@@ -345,7 +373,7 @@ export default function RolePermissions({
       title: '操作',
       valueType: 'option',
       width: 150,
-      fixed: 'right',
+      fixed: wide ? 'right' : undefined,
       render: (_, row) => [
         <Button
           key="rules"
@@ -383,37 +411,51 @@ export default function RolePermissions({
     );
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Space wrap>
-        <Button icon={<ArrowLeftOutlined />} disabled={busy} onClick={onClose}>
-          返回角色列表
-        </Button>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {catalog.label} · 业务权限
-        </Typography.Title>
-        <Button
-          icon={<ReloadOutlined />}
-          disabled={busy || Boolean(opening)}
-          onClick={() => confirmDiscard(reload)}
-        >
-          重新加载
-        </Button>
-        <Button
-          type="primary"
-          disabled={!changed || Boolean(opening) || changed > 100}
-          loading={busy}
-          onClick={() => {
-            void review();
-          }}
-        >
-          预览并保存{changed ? `（${changed}）` : ''}
-        </Button>
-      </Space>
+    <section className={styles.permissions}>
+      <ProCard className={styles.summary}>
+        <div className={styles.head}>
+          <div className={styles.title}>
+            <SafetyCertificateOutlined className={styles.titleIcon} />
+            <div>
+              <h2>{catalog.label} · 业务权限</h2>
+              <span className={styles.context}>
+                {catalog.objects.length} 个可管理对象 · {changed} 项待保存
+              </span>
+            </div>
+          </div>
+          <div className={styles.controls}>
+            <Button
+              icon={<ArrowLeftOutlined />}
+              disabled={busy}
+              onClick={onClose}
+            >
+              返回角色列表
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              disabled={busy || Boolean(opening)}
+              onClick={() => confirmDiscard(reload)}
+            >
+              重新加载
+            </Button>
+            <Button
+              type="primary"
+              disabled={!changed || Boolean(opening) || changed > 100}
+              loading={busy}
+              onClick={() => {
+                void review();
+              }}
+            >
+              预览并保存{changed ? `（${changed}）` : ''}
+            </Button>
+          </div>
+        </div>
+      </ProCard>
       <Alert
         type="info"
         showIcon
-        title="配置的是当前角色的授权，用户实际权限还会合并其全部角色，并受用户权限和业务规则限制。"
-        description="表格勾选项对应级别 0 且不按创建者限制的规则。其他字段级别、仅本人创建和高级操作在高级设置中配置；菜单按实际可读权限显示。"
+        title="表格设置基础操作，字段级别及创建者限制在「高级设置」中配置。"
+        description="用户的实际权限由其全部角色、用户权限和业务规则共同决定。"
       />
       {!catalog.editable_role && (
         <Alert
@@ -436,61 +478,79 @@ export default function RolePermissions({
           description="待保存内容已保留。若提示权限已变化，请重新加载后配置。"
         />
       )}
-      <Row gutter={[16, 16]} style={{ width: '100%', marginInline: 0 }}>
-        <Col xs={24} lg={6} style={{ paddingInlineStart: 0 }}>
-          <Card title="应用与模块" size="small">
-            <Tree
-              blockNode
-              defaultExpandAll
-              treeData={treeData}
-              selectedKeys={[selection]}
-              onSelect={(keys) => setSelection(String(keys[0] || 'all'))}
+      <div className={styles.frame}>
+        <ProCard className={styles.scope} title="应用与模块">
+          <Tree
+            blockNode
+            defaultExpandAll
+            treeData={treeData}
+            selectedKeys={[selection]}
+            onSelect={(keys) => selectScope(String(keys[0] || 'all'))}
+          />
+        </ProCard>
+        <ProCard className={styles.rules}>
+          <div className={styles.tools}>
+            <Select
+              aria-label="应用与模块"
+              className={styles.mobileScope}
+              value={selection}
+              onChange={selectScope}
+              options={treeData.flatMap((node) => [
+                { value: node.key, label: node.title },
+                ...('children' in node
+                  ? (node.children || []).map((child) => ({
+                      value: child.key,
+                      label: `${node.title} / ${child.title}`,
+                    }))
+                  : []),
+              ])}
             />
-          </Card>
-        </Col>
-        <Col xs={24} lg={18} style={{ paddingInlineEnd: 0 }}>
-          <ProTable<
-            PermissionObject,
-            { keyword?: string; selection?: string; attempt?: number }
-          >
+            <Input
+              className={styles.keyword}
+              value={keyword}
+              allowClear
+              aria-label="搜索业务对象"
+              placeholder="搜索中文名称或 DocType"
+              maxLength={120}
+              onChange={(e) => {
+                setKeyword(e.target.value);
+                setPageNumber(1);
+              }}
+            />
+            <Segmented<'all' | 'changed'>
+              aria-label="变更筛选"
+              value={view}
+              options={[
+                { value: 'all', label: '全部对象' },
+                { value: 'changed', label: `待保存（${changed}）` },
+              ]}
+              onChange={(value) => {
+                setView(value);
+                setPageNumber(1);
+              }}
+            />
+          </div>
+          <ProTable<PermissionObject>
+            className={styles.matrix}
+            ghost
             rowKey="doctype"
             columns={columns}
             loading={loading}
-            headerTitle={`业务权限 · 已修改 ${changed} 项`}
+            dataSource={visibleObjects}
+            headerTitle={`业务对象（${visibleObjects.length}）`}
             options={{ reload: false, density: true, setting: true }}
-            toolBarRender={false}
-            params={{ selection, attempt }}
-            search={{ labelWidth: 'auto', defaultCollapsed: false }}
-            form={{ name: 'role-business-permissions-search' }}
-            scroll={{ x: 900 }}
+            search={false}
+            scroll={{ x: 860 }}
             pagination={{
+              current: pageNumber,
               defaultPageSize: 20,
-              showSizeChanger: true,
+              showSizeChanger: Boolean(wide),
               pageSizeOptions: [10, 20, 50, 100],
-            }}
-            request={async (params) => {
-              const keyword = params.keyword?.trim().toLocaleLowerCase() || '';
-              const rows = catalog.objects.filter(
-                (row) =>
-                  (selection === 'all' ||
-                    selection === `app:${row.app}` ||
-                    selection === `module:${row.module}`) &&
-                  (!keyword ||
-                    `${row.label} ${row.doctype}`
-                      .toLocaleLowerCase()
-                      .includes(keyword)),
-              );
-              const start =
-                ((params.current || 1) - 1) * (params.pageSize || 20);
-              return {
-                data: rows.slice(start, start + (params.pageSize || 20)),
-                total: rows.length,
-                success: true,
-              };
+              onChange: (next) => setPageNumber(next),
             }}
           />
-        </Col>
-      </Row>
+        </ProCard>
+      </div>
       {editor && (
         <RuleEditor
           key={editor.context.doctype}
@@ -548,6 +608,6 @@ export default function RolePermissions({
           </Space>
         )}
       </Modal>
-    </Space>
+    </section>
   );
 }

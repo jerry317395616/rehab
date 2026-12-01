@@ -1,6 +1,7 @@
 import { ProDescriptions, ProTable } from '@ant-design/pro-components';
 import { Alert, Button, Drawer, Result, Space, Spin, Tabs } from 'antd';
 import { useEffect, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import { api, type Detail, errorMessage, kinds, progress } from './service';
 
 export default function DetailDrawer({
@@ -39,15 +40,22 @@ export default function DetailDrawer({
         <Spin />
       ) : (
         <>
-          <ProDescriptions
-            column={1}
-            dataSource={row}
-            columns={[
-              { title: '实际排班人员', dataIndex: 'person' },
-              { title: '班次日期', dataIndex: 'work_date' },
-              { title: '时间状态', dataIndex: 'progress', valueEnum: progress },
-            ]}
-          />
+          <OpsSection title="班次概况">
+            {' '}
+            <ProDescriptions
+              column={{ xs: 1, sm: 2 }}
+              dataSource={row}
+              columns={[
+                { title: '实际排班人员', dataIndex: 'person' },
+                { title: '班次日期', dataIndex: 'work_date' },
+                {
+                  title: '时间状态',
+                  dataIndex: 'progress',
+                  valueEnum: progress,
+                },
+              ]}
+            />
+          </OpsSection>
           <Tabs
             items={[
               {

@@ -1,4 +1,9 @@
 import {
+  ClusterOutlined,
+  FolderOpenOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
+import {
   ModalForm,
   type ProColumns,
   ProFormSelect,
@@ -8,6 +13,7 @@ import {
 import { Alert, App, Button, Form, Space, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { DataSection, DataTitle, dataStyles } from '../DataWorkspace';
 import * as S from './service';
 
 type Filters = { company?: string; keyword?: string; enabled?: '1' | '0' };
@@ -184,6 +190,12 @@ export default function CategoryDirectory({
     },
   ];
 
+  const expandableRows = rows
+    .filter((item) => item.children?.length)
+    .map((item) => item.name);
+  const fullyCollapsed =
+    expandableRows.length > 0 &&
+    expandableRows.every((key) => collapsed.includes(key));
   const row = editor?.row;
   const parent = editor?.parent;
   const parentName = row?.parent_category ?? parent?.name;
@@ -195,6 +207,11 @@ export default function CategoryDirectory({
     <>
       {error && <Alert showIcon type="error" title={error} />}
       <ProTable<S.Category, Filters>
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle icon={<FolderOpenOutlined />}>分类目录</DataTitle>
+        }
+        scroll={{ x: 690 }}
         rowKey="name"
         columns={columns}
         loading={loading}
@@ -222,19 +239,32 @@ export default function CategoryDirectory({
                 : [...keys, item.name],
             ),
         }}
-        toolBarRender={() =>
-          data?.can_manage_categories
+        toolBarRender={() => [
+          ...(expandableRows.length
+            ? [
+                <Button
+                  key="expand"
+                  onClick={() =>
+                    setCollapsed(fullyCollapsed ? [] : expandableRows)
+                  }
+                >
+                  {fullyCollapsed ? '展开全部' : '收起全部'}
+                </Button>,
+              ]
+            : []),
+          ...(data?.can_manage_categories
             ? [
                 <Button
                   key="create"
+                  icon={<PlusOutlined aria-hidden />}
                   type="primary"
                   onClick={() => setEditor({})}
                 >
                   新增一级分类
                 </Button>,
               ]
-            : []
-        }
+            : []),
+        ]}
       />
       {editor && (
         <ModalForm<Fields>
@@ -260,22 +290,31 @@ export default function CategoryDirectory({
             )
           }
         >
-          <ProFormSelect
-            name="company"
-            label="所属机构"
-            options={data?.companies}
-            rules={required}
-            disabled={!!row || !!parent}
-          />
-          {parentName && (
-            <Form.Item label="上级分类">{parentTitle ?? parentName}</Form.Item>
-          )}
-          <ProFormText
-            name="category_title"
-            label="分类名称"
-            rules={required}
-            fieldProps={{ maxLength: 140 }}
-          />
+          <DataSection
+            title={parentName ? '子分类归属' : '分类归属'}
+            icon={<ClusterOutlined />}
+          >
+            <div className={dataStyles.fields}>
+              <ProFormSelect
+                name="company"
+                label="所属机构"
+                options={data?.companies}
+                rules={required}
+                disabled={!!row || !!parent}
+              />
+              {parentName && (
+                <Form.Item label="上级分类">
+                  {parentTitle ?? parentName}
+                </Form.Item>
+              )}
+            </div>
+            <ProFormText
+              name="category_title"
+              label="分类名称"
+              rules={required}
+              fieldProps={{ maxLength: 140 }}
+            />
+          </DataSection>
         </ModalForm>
       )}
     </>

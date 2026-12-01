@@ -1,4 +1,10 @@
 import {
+  AccountBookOutlined,
+  FileSearchOutlined,
+  ProfileOutlined,
+  WalletOutlined,
+} from '@ant-design/icons';
+import {
   type ActionType,
   ProDescriptions,
   ProForm,
@@ -18,6 +24,12 @@ import {
   Tabs,
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import {
+  DataSection,
+  DataTitle,
+  dataStyles,
+  RecordLabel,
+} from '../DataWorkspace';
 import {
   chargeProgressText,
   chargeStates,
@@ -70,11 +82,28 @@ export default function ChargeInvoice() {
           { key: 'Pending', label: '待收费' },
           { key: 'Billed', label: '收费记录' },
         ]}
-        tabBarExtraContent={
-          <Button onClick={() => setTarget('manual')}>按治疗记录收费</Button>
-        }
       />
       <ProTable<ExecutionChargeRow>
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle
+            icon={
+              view === 'Billed' ? <WalletOutlined /> : <FileSearchOutlined />
+            }
+          >
+            {view === 'Billed' ? '结算记录' : '收费核对清单'}
+          </DataTitle>
+        }
+        search={{ labelWidth: 'auto' }}
+        toolBarRender={() => [
+          <Button
+            key="manual"
+            icon={<AccountBookOutlined />}
+            onClick={() => setTarget('manual')}
+          >
+            按治疗记录收费
+          </Button>,
+        ]}
         actionRef={action}
         rowKey="name"
         params={{ view }}
@@ -127,13 +156,20 @@ export default function ChargeInvoice() {
               }),
             },
           },
-          { title: '患者', dataIndex: 'patient_name', search: false },
+          {
+            title: '患者 / 治疗记录',
+            dataIndex: 'patient_name',
+            search: false,
+            render: (_, row) => (
+              <RecordLabel name={row.patient_name} detail={row.name} />
+            ),
+          },
           { title: '治疗项目', dataIndex: 'therapy_type', search: false },
           {
             title: '实际治疗时间',
             search: false,
             render: (_, value) =>
-              `${value.start_date} ${value.start_time || ''}`,
+              `${value.start_date} ${value.start_time?.replace(/\.\d+$/, '') || ''}`,
           },
           { title: '执行人', dataIndex: 'practitioner_name', search: false },
           {
@@ -187,40 +223,42 @@ export default function ChargeInvoice() {
             size="middle"
             style={{ width: '100%', marginBottom: 20 }}
           >
-            <ProDescriptions
-              dataSource={row}
-              column={2}
-              columns={[
-                { title: '患者', dataIndex: 'patient_name' },
-                { title: '机构', dataIndex: 'company' },
-                { title: '治疗项目', dataIndex: 'therapy_type' },
-                { title: '执行人', dataIndex: 'practitioner_name' },
-                {
-                  title: '实际治疗时间',
-                  render: () => `${row.start_date} ${row.start_time || ''}`,
-                },
-                {
-                  title: '实际时长',
-                  render: () => (row.duration ? `${row.duration} 分钟` : '—'),
-                },
-                { title: '治疗记录', dataIndex: 'name' },
-                { title: '康复医嘱', dataIndex: 'rehab_order' },
-                { title: '收费状态', render: () => chargeProgressText(row) },
-                ...(row.invoice
-                  ? [{ title: '费用单据', dataIndex: 'invoice' }]
-                  : []),
-                ...(!row.settlement
-                  ? []
-                  : [
-                      {
-                        title: '结算状态',
-                        render: () =>
-                          row.settlement &&
-                          settlementStates[row.settlement].text,
-                      },
-                    ]),
-              ]}
-            />
+            <DataSection title="治疗记录" icon={<ProfileOutlined />}>
+              <ProDescriptions
+                dataSource={row}
+                column={{ xs: 1, sm: 2 }}
+                columns={[
+                  { title: '患者', dataIndex: 'patient_name' },
+                  { title: '机构', dataIndex: 'company' },
+                  { title: '治疗项目', dataIndex: 'therapy_type' },
+                  { title: '执行人', dataIndex: 'practitioner_name' },
+                  {
+                    title: '实际治疗时间',
+                    render: () => `${row.start_date} ${row.start_time || ''}`,
+                  },
+                  {
+                    title: '实际时长',
+                    render: () => (row.duration ? `${row.duration} 分钟` : '—'),
+                  },
+                  { title: '治疗记录', dataIndex: 'name' },
+                  { title: '康复医嘱', dataIndex: 'rehab_order' },
+                  { title: '收费状态', render: () => chargeProgressText(row) },
+                  ...(row.invoice
+                    ? [{ title: '费用单据', dataIndex: 'invoice' }]
+                    : []),
+                  ...(!row.settlement
+                    ? []
+                    : [
+                        {
+                          title: '结算状态',
+                          render: () =>
+                            row.settlement &&
+                            settlementStates[row.settlement].text,
+                        },
+                      ]),
+                ]}
+              />
+            </DataSection>
             {row.reason && <Alert type="warning" showIcon title={row.reason} />}
           </Space>
         )}
@@ -302,58 +340,63 @@ function ChargeInvoiceEditor({
   return (
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
       {error && <Alert type="error" showIcon title={error} />}
-      <ProForm<Selection>
-        form={form}
-        onFinish={async (value) => {
-          setError(undefined);
-          setSource(undefined);
-          try {
-            const result = await get<{ lines: BillingLine[] }>(
-              'charge_billing',
-              'get_session_lines',
-              { session: value.session.trim() },
-            );
-            setSource({ ...value, session: value.session.trim() });
-            setLines(result.lines);
-            setChosen({});
-            return true;
-          } catch (reason) {
-            setError(errorMessage(reason));
-            return false;
+      <DataSection title="计价依据" icon={<AccountBookOutlined />}>
+        <ProForm<Selection>
+          form={form}
+          onFinish={async (value) => {
+            setError(undefined);
+            setSource(undefined);
+            try {
+              const result = await get<{ lines: BillingLine[] }>(
+                'charge_billing',
+                'get_session_lines',
+                { session: value.session.trim() },
+              );
+              setSource({ ...value, session: value.session.trim() });
+              setLines(result.lines);
+              setChosen({});
+              return true;
+            } catch (reason) {
+              setError(errorMessage(reason));
+              return false;
+            }
+          }}
+          submitter={
+            session
+              ? false
+              : {
+                  searchConfig: { submitText: '读取收费明细' },
+                  render: (_, buttons) => [buttons[1]],
+                }
           }
-        }}
-        submitter={
-          session
-            ? false
-            : {
-                searchConfig: { submitText: '读取收费明细' },
-                render: (_, buttons) => [buttons[1]],
+        >
+          <div className={dataStyles.fields}>
+            {!session && (
+              <ProFormText
+                name="session"
+                label="已提交的治疗记录编号"
+                rules={[{ required: true, whitespace: true }]}
+                fieldProps={{ maxLength: 140 }}
+              />
+            )}
+            <ProFormSelect
+              name="price_list"
+              label="销售价目表"
+              showSearch
+              request={({ keyWords }) =>
+                searchPriceOptions('price_list', keyWords || '')
               }
-        }
-      >
-        {!session && (
-          <ProFormText
-            name="session"
-            label="已提交的治疗记录编号"
-            rules={[{ required: true, whitespace: true }]}
-            fieldProps={{ maxLength: 140 }}
-          />
-        )}
-        <ProFormSelect
-          name="price_list"
-          label="销售价目表"
-          showSearch
-          request={({ keyWords }) =>
-            searchPriceOptions('price_list', keyWords || '')
-          }
-          fieldProps={{ filterOption: false }}
-          rules={[{ required: true }]}
-        />
-      </ProForm>
+              fieldProps={{ filterOption: false }}
+              rules={[{ required: true }]}
+            />
+          </div>
+        </ProForm>
+      </DataSection>
       {loadingLines && <Spin />}
       {(source || loadedLines) && (
         <ProTable<BillingLine>
           rowKey="key"
+          scroll={{ x: 510 }}
           search={false}
           options={false}
           pagination={false}

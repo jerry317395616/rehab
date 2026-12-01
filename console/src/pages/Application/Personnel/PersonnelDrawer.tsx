@@ -793,7 +793,8 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
             {existing.user && (
               <Typography.Text className={styles.wide}>
                 已关联账号　{existing.user}
-                {accountRecord?.username && `　用户名　${accountRecord.username}`}
+                {accountRecord?.username &&
+                  `　用户名　${accountRecord.username}`}
               </Typography.Text>
             )}
             {mode !== 'account' &&

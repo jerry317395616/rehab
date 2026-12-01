@@ -5,7 +5,6 @@ import { Button, Result } from 'antd';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import React, { useEffect } from 'react';
-import DesktopSearch from '@/components/DesktopSearch';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import { getSession, type RehabUser, statusOf } from '@/services/rehab/auth';
 import {
@@ -66,7 +65,6 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => ({
   layout: 'top',
   menuRender: false,
   onMenuHeaderClick: () => history.push('/apps'),
-  headerContentRender: () => <DesktopSearch />,
   avatarProps: {
     src: initialState?.currentUser?.avatar,
     title: initialState?.currentUser?.name,

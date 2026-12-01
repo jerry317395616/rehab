@@ -1,0 +1,149 @@
+.permissions {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.summary,
+.scope,
+.rules {
+  border-radius: 14px;
+  border: 1px solid var(--ant-color-border-secondary, #dfe7e7);
+}
+.head,
+.title,
+.controls,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.head {
+  justify-content: space-between;
+}
+.title h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.4;
+}
+.titleIcon {
+  background: #23756d;
+  color: #fff;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 19px;
+}
+.context {
+  display: block;
+  font-size: 13px;
+  color: var(--ant-color-text-secondary, #607077);
+}
+.frame {
+  display: grid;
+  grid-template-columns: minmax(190px, 230px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.scope > [class~="ant-pro-card-body"] {
+  padding: 12px 10px;
+}
+.rules[class~="ant-pro-card"] > [class~="ant-pro-card-body"] {
+  padding: 0;
+  min-width: 0;
+}
+.tools {
+  padding: 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e0e8e6);
+}
+.keyword {
+  flex: 1 1 170px;
+  max-width: 340px;
+}
+.mobileScope {
+  display: none;
+}
+.matrix {
+  min-width: 0;
+}
+.optionGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.optionGrid [class~="ant-checkbox-wrapper"] {
+  min-height: 34px;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid var(--ant-color-border-secondary, #dfe7e7);
+  border-radius: 6px;
+}
+.optionGrid [class~="ant-checkbox-wrapper-checked"] {
+  background: var(--ant-color-primary-bg, #ebf5f1);
+}
+@container (max-width: 820px) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scope {
+    display: none;
+  }
+  .mobileScope {
+    display: block;
+    width: 100%;
+  }
+}
+
+@container (max-width: 640px) {
+  .matrix [class~="ant-table-content"] {
+    overflow: visible;
+  }
+  .matrix table {
+    display: contents;
+  }
+  .matrix colgroup,
+  .matrix thead,
+  .matrix tr[class~="ant-table-measure-row"] {
+    display: none;
+  }
+  .matrix tbody {
+    display: grid;
+    gap: 10px;
+    padding: 4px 12px 12px;
+  }
+  .matrix tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--ant-color-border-secondary, #dfe7e7);
+    border-radius: 10px;
+    padding: 6px;
+  }
+  .matrix tbody > tr > td {
+    display: block;
+    position: static;
+    border: 0;
+    padding: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .matrix tbody > tr > td:first-child {
+    grid-column: 1 / -1;
+  }
+  .matrix tbody > tr > .rightCell {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .rightCell::before {
+    content: attr(data-label);
+    color: var(--ant-color-text-secondary, #607077);
+  }
+  .matrix tbody > tr > .sourceCell {
+    grid-column: 1 / span 2;
+    color: var(--ant-color-text-secondary, #607077);
+    align-self: center;
+  }
+  .matrix tbody > tr > td:last-child {
+    text-align: end;
+  }
+}

@@ -1,10 +1,13 @@
-import {
-  type ActionType,
-  type ProColumns,
-  ProTable,
-} from '@ant-design/pro-components';
+import { ScheduleOutlined } from '@ant-design/icons';
+import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Alert, Button, Dropdown, Result, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import {
+  activeFilters,
+  OpsDirectory,
+  OpsFilter,
+  OpsIdentity,
+} from '../OpsWorkspace';
 import PlanEditor from '../RosterPlans/PlanEditor';
 import ChangeModal from './ChangeModal';
 import DetailDrawer from './DetailDrawer';
@@ -20,6 +23,7 @@ import {
 } from './service';
 
 export default function RosterSlots() {
+  const [statusFilter, setStatusFilter] = useState('all');
   const [options, setOptions] = useState<Options>(),
     [error, setError] = useState<string>(),
     [attempt, setAttempt] = useState(0);
@@ -42,6 +46,27 @@ export default function RosterSlots() {
     };
   }, [attempt]);
   const columns: ProColumns<Row>[] = [
+    {
+      title: '实际排班人员',
+      dataIndex: 'person',
+      width: 170,
+      search: false,
+      render: (_, r) => (
+        <OpsIdentity name={r.person} onOpen={() => setDetail(r.name)} />
+      ),
+    },
+    {
+      title: '日期与时段',
+      key: 'time',
+      width: 150,
+      search: false,
+      render: (_, r) => (
+        <OpsIdentity
+          name={r.work_date}
+          detail={`${r.starts_at.slice(11, 16)}–${r.ends_at.slice(11, 16)}`}
+        />
+      ),
+    },
     {
       title: '日期范围',
       dataIndex: 'dates',
@@ -78,16 +103,6 @@ export default function RosterSlots() {
       },
       width: 160,
     },
-    { title: '班次日期', dataIndex: 'work_date', search: false, width: 110 },
-    { title: '实际排班人员', dataIndex: 'person', search: false, width: 150 },
-    {
-      title: '时段',
-      key: 'time',
-      search: false,
-      width: 130,
-      render: (_, r) =>
-        `${r.starts_at.slice(11, 16)}–${r.ends_at.slice(11, 16)}`,
-    },
     {
       title: '工作类型',
       dataIndex: 'work_kind',
@@ -119,6 +134,7 @@ export default function RosterSlots() {
     {
       title: '启用状态',
       dataIndex: 'enabled',
+      search: false,
       valueType: 'select',
       valueEnum: { 0: '停用', 1: '启用' },
       fieldProps: { 'aria-label': '启用状态' },
@@ -221,11 +237,24 @@ export default function RosterSlots() {
   return (
     <>
       {error && <Alert type="error" showIcon title={error} />}
-      <ProTable<Row>
+      <OpsDirectory<Row>
+        heading="人员班次"
+        icon={<ScheduleOutlined />}
+        emptyMessage="所选日期与条件下暂无班次"
+        failed={Boolean(error)}
+        filters={
+          <OpsFilter
+            label="筛选启停状态"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={activeFilters}
+          />
+        }
+        params={{ enabled: statusFilter !== 'all' ? statusFilter : undefined }}
         rowKey="name"
         actionRef={table}
         columns={columns}
-        scroll={{ x: 1750 }}
+        scroll={{ x: 1510 }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         request={async (params) => {
           try {

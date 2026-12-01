@@ -1,7 +1,7 @@
+import { ProCard } from '@ant-design/pro-components';
 import {
   App,
   Button,
-  Card,
   Checkbox,
   Drawer,
   Grid,
@@ -10,6 +10,7 @@ import {
   Typography,
 } from 'antd';
 import React, { useState } from 'react';
+import styles from './Permissions.module.css';
 import {
   equalRules,
   type PermissionContext,
@@ -58,11 +59,14 @@ export default function RuleEditor({
       title={`${context.label} · 权限规则`}
       size={screens.md ? 760 : '100%'}
       onClose={close}
-      extra={
+      footer={
         context.can_edit ? (
-          <Button type="primary" onClick={() => onApply(rules)}>
-            应用到待保存变更
-          </Button>
+          <Space>
+            <Button onClick={close}>返回</Button>
+            <Button type="primary" onClick={() => onApply(rules)}>
+              应用到待保存变更
+            </Button>
+          </Space>
         ) : undefined
       }
     >
@@ -82,7 +86,8 @@ export default function RuleEditor({
           );
           const supported = rule.if_owner ? level?.owner_rights : level?.rights;
           return (
-            <Card
+            <ProCard
+              variant="outlined"
               key={ruleKey(rule)}
               size="small"
               title={`级别 ${rule.permlevel} · ${rule.if_owner ? '仅本人创建' : '不按创建者限制'}`}
@@ -102,7 +107,7 @@ export default function RuleEditor({
                 ) : undefined
               }
             >
-              <Space wrap>
+              <div className={styles.optionGrid}>
                 {context.rights
                   .filter(
                     (right) => supported?.includes(right) || rule.rights[right],
@@ -134,7 +139,7 @@ export default function RuleEditor({
                       {permissionLabels[right] || right}
                     </Checkbox>
                   ))}
-              </Space>
+              </div>
               {rule.permlevel > 0 && (
                 <Typography.Paragraph
                   type="secondary"
@@ -150,7 +155,7 @@ export default function RuleEditor({
                     .join('、') || '当前没有对应字段'}
                 </Typography.Paragraph>
               )}
-            </Card>
+            </ProCard>
           );
         })}
         {context.can_edit && options.length > 0 && (

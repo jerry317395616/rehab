@@ -1,10 +1,17 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { BranchesOutlined, PlusOutlined } from '@ant-design/icons';
 import { type ActionType, ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Input, Tag } from 'antd';
 import React, { useRef, useState } from 'react';
+import { DataTitle, dataStyles, RecordLabel } from '../DataWorkspace';
 import { errorMessage } from './feedback';
 import SchemeEditor, { type SchemeEditorState } from './SchemeEditor';
-import { getScheme, getSchemes, post, type Scheme } from './service';
+import {
+  getScheme,
+  getSchemes,
+  post,
+  type Scheme,
+  searchSchemeOptions,
+} from './service';
 
 export default function SchemeList({
   orderItem,
@@ -31,29 +38,63 @@ export default function SchemeList({
       <ProTable<Scheme>
         actionRef={actionRef}
         rowKey="name"
-        headerTitle="收费关联方案"
-        search={false}
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle icon={<BranchesOutlined />}>方案版本</DataTitle>
+        }
+        search={orderItem || itemCode ? false : { labelWidth: 'auto' }}
         params={{ order_item: orderItem, item_code: itemCode }}
         request={async (params) => {
-          const result = await getSchemes(params);
+          const result = await getSchemes({
+            current: params.current,
+            pageSize: params.pageSize,
+            order_item: orderItem || params.orderFilter,
+            item_code: itemCode,
+          });
           setCanCreate(Boolean(result.can_create));
           return result;
         }}
         pagination={{ defaultPageSize: 10 }}
-        scroll={{ x: 1100 }}
+        scroll={{ x: 870 }}
         columns={[
-          { title: '方案编号', dataIndex: 'name', width: 200 },
+          {
+            title: '医嘱项目',
+            dataIndex: 'orderFilter',
+            hideInTable: true,
+            valueType: 'select',
+            fieldProps: {
+              showSearch: { filterOption: false },
+              placeholder: '搜索医嘱项目编码',
+            },
+            request: ({ keyWords }) =>
+              searchSchemeOptions('order_item', keyWords || ''),
+          },
+          {
+            title: '方案编号',
+            dataIndex: 'name',
+            width: 200,
+            search: false,
+            render: (_, row) => (
+              <RecordLabel
+                name={row.name}
+                detail={
+                  row.version == null ? undefined : `版本 V${row.version}`
+                }
+              />
+            ),
+          },
           {
             title: '医嘱项目',
             dataIndex: 'order_item',
             width: 150,
             hideInTable: Boolean(orderItem),
+            search: false,
           },
-          { title: '机构', dataIndex: 'company', width: 180 },
-          { title: '版本', dataIndex: 'version', width: 70 },
+          { title: '机构', dataIndex: 'company', width: 180, search: false },
           {
             title: '状态',
             dataIndex: 'docstatus',
+            search: false,
             width: 100,
             render: (_, row) => (
               <Tag
@@ -73,8 +114,18 @@ export default function SchemeList({
               </Tag>
             ),
           },
-          { title: '生效日期', dataIndex: 'valid_from', width: 120 },
-          { title: '截止日期', dataIndex: 'valid_upto', width: 120 },
+          {
+            title: '有效期',
+            dataIndex: 'valid_from',
+            width: 165,
+            search: false,
+            render: (_, row) => (
+              <RecordLabel
+                name={row.valid_from || '—'}
+                detail={row.valid_upto ? `至 ${row.valid_upto}` : undefined}
+              />
+            ),
+          },
           {
             title: '操作',
             valueType: 'option',
@@ -172,7 +223,7 @@ export default function SchemeList({
                 <Button
                   key="create"
                   type="primary"
-                  icon={<PlusOutlined />}
+                  icon={<PlusOutlined aria-hidden />}
                   onClick={() => setEditor({ kind: 'create', orderItem })}
                 >
                   新增方案

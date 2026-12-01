@@ -1,7 +1,7 @@
 import { AppstoreOutlined, UserOutlined } from '@ant-design/icons';
-import { PageContainer, ProLayout } from '@ant-design/pro-components';
+import { PageContainer, ProCard, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Avatar, Button, Card, Empty, Grid, Result, Spin } from 'antd';
+import { Avatar, Button, Empty, Grid, Result, Spin } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
@@ -187,6 +187,7 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
       logo={safeApplicationPath(data?.app.logo) || defaultSettings.logo}
       layout="mix"
       splitMenus={false}
+      siderWidth={232}
       menu={{ locale: false, defaultOpenAll: false }}
       menuRender={data?.modules.length ? undefined : false}
       location={{ pathname: localRoute(location.pathname) }}
@@ -484,8 +485,12 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem.target.name === 'Department' ? (
             <DepartmentList key={`${appName}:${selectedItem.id}`} />
           ) : (
-            <Card>
+            <ProCard
+              variant="outlined"
+              style={{ maxWidth: 760, marginInline: 'auto' }}
+            >
               <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   !data?.supported
                     ? '该应用的新前端暂未开发'
@@ -495,8 +500,15 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                         ? '菜单内容暂未开发'
                         : '当前模块暂无可用菜单'
                 }
-              />
-            </Card>
+              >
+                <Button
+                  onClick={() => history.push('/apps')}
+                  icon={<AppstoreOutlined />}
+                >
+                  返回应用桌面
+                </Button>
+              </Empty>
+            </ProCard>
           ))}
       </PageContainer>
     </ProLayout>

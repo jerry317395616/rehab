@@ -1,14 +1,24 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  ApartmentOutlined,
+  NodeIndexOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
   ProFormSelect,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form } from 'antd';
+import { Alert, App, Button, Form, Grid, Tabs } from 'antd';
 import { useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { get, post } from '../ChargeCatalog/service';
+import {
+  DataSection,
+  DataTitle,
+  dataStyles,
+  RecordLabel,
+} from '../DataWorkspace';
 import type { MedicalChoice } from './medicalService';
 
 type Mapping = {
@@ -37,6 +47,8 @@ export default function MedicalMappings({
   department?: string;
   medicalDepartment?: string;
 }) {
+  const screens = Grid.useBreakpoint();
+  const [status, setStatus] = useState('all');
   const action = useRef<ActionType>(undefined);
   const [form] = Form.useForm();
   const [context, setContext] = useState<MappingResult>();
@@ -78,14 +90,31 @@ export default function MedicalMappings({
           }
         />
       )}
+      <Tabs
+        aria-label="对应关系状态"
+        activeKey={status}
+        onChange={setStatus}
+        items={[
+          { key: 'all', label: '全部关系' },
+          { key: '0', label: '启用中' },
+          { key: '1', label: '已停用' },
+        ]}
+      />
       <ProTable<Mapping>
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle icon={<NodeIndexOutlined />} count={context?.total}>
+            {medicalDepartment ? '对应组织部门' : '对应医疗科室'}
+          </DataTitle>
+        }
+        params={{ disabled: status === 'all' ? undefined : status }}
         actionRef={action}
         rowKey="name"
         search={false}
-        options={false}
-        scroll={{ x: 550 }}
+        options={{ reload: true, density: false, setting: false }}
+        scroll={screens.md ? { x: 550 } : undefined}
         pagination={{ defaultPageSize: 10 }}
-        request={async ({ current, pageSize }) => {
+        request={async ({ current, pageSize, disabled }) => {
           const result = await get<MappingResult>(
             'department_mapping',
             'get_mappings',
@@ -93,6 +122,7 @@ export default function MedicalMappings({
               department,
               medical_department: medicalDepartment,
               current,
+              disabled,
               page_size: pageSize,
             },
           );
@@ -102,23 +132,32 @@ export default function MedicalMappings({
         }}
         onRequestError={(reason) => setError(errorMessage(reason))}
         columns={[
-          ...(medicalDepartment
-            ? [
-                { title: '所属机构', dataIndex: 'company' },
-                { title: '组织部门', dataIndex: 'department' },
-              ]
-            : [{ title: '医疗科室', dataIndex: 'medical_department' }]),
+          {
+            title: medicalDepartment ? '组织部门 / 机构' : '医疗科室',
+            render: (_, row) => (
+              <RecordLabel
+                name={
+                  medicalDepartment ? row.department : row.medical_department
+                }
+                detail={medicalDepartment ? row.company : undefined}
+              />
+            ),
+          },
           {
             title: '状态',
             dataIndex: 'disabled',
             width: 85,
-            valueEnum: { 0: '启用', 1: '停用' },
+            valueEnum: {
+              0: { text: '启用', status: 'Success' },
+              1: { text: '停用', status: 'Default' },
+            },
           },
           {
             title: '更新时间',
             dataIndex: 'modified',
             valueType: 'dateTime',
             width: 160,
+            responsive: ['md'],
           },
           {
             title: '操作',
@@ -132,7 +171,12 @@ export default function MedicalMappings({
                   onClick={() =>
                     modal.confirm({
                       title: `${row.disabled ? '启用' : '停用'}医疗科室对应关系？`,
-                      content: row.medical_department,
+                      content: (
+                        <RecordLabel
+                          name={row.medical_department}
+                          detail={`${row.company} · ${row.department}`}
+                        />
+                      ),
                       okText: '确认',
                       cancelText: '取消',
                       onOk: async () => {
@@ -170,7 +214,7 @@ export default function MedicalMappings({
                 <Button
                   key="add"
                   type="primary"
-                  icon={<PlusOutlined />}
+                  icon={<PlusOutlined aria-hidden />}
                   onClick={() => {
                     form.resetFields();
                     dirty.current = false;
@@ -238,6 +282,15 @@ export default function MedicalMappings({
         }}
       >
         {error && <Alert showIcon type="error" title={error} />}
+        <DataSection
+          title={medicalDepartment ? '医疗科室' : '组织部门'}
+          icon={<ApartmentOutlined />}
+        >
+          <RecordLabel
+            name={medicalDepartment || department}
+            detail={department ? context?.company : undefined}
+          />
+        </DataSection>
         <ProFormSelect
           name={medicalDepartment ? 'department' : 'medical_department'}
           label={medicalDepartment ? '组织部门' : '医疗科室'}
@@ -255,7 +308,10 @@ export default function MedicalMappings({
               },
             )
           }
-          fieldProps={{ showSearch: { filterOption: false } }}
+          fieldProps={{
+            showSearch: { filterOption: false },
+            placeholder: medicalDepartment ? '搜索组织部门' : '搜索医疗科室',
+          }}
           rules={[{ required: true, message: '请选择关联资料' }]}
           extra={
             medicalDepartment

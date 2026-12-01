@@ -1,0 +1,160 @@
+.workspace {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  container-type: inline-size;
+}
+.workspace > * {
+  min-width: 0;
+}
+.section {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  border-radius: 12px;
+}
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ant-color-text);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  color: var(--ant-color-primary, #1677ff);
+  font-size: 16px;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tools > [class~="ant-input-search"] {
+  width: min(300px, 100%);
+}
+.tools > [class~="ant-select"] {
+  min-width: 122px;
+}
+.end {
+  margin-inline-start: auto;
+}
+.rowIdentity {
+  display: grid;
+  gap: 2px;
+  word-break: break-word;
+}
+.rowIdentity small {
+  color: var(--ant-color-text-secondary, #596777);
+  font-size: 12px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--ant-color-text-secondary, #596777);
+}
+.section [class~="ant-tabs-nav"] {
+  margin-bottom: 12px;
+}
+.section [class~="ant-tabs-content-holder"]:empty {
+  display: none;
+}
+.formTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.formTitle::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--ant-color-primary, #1677ff);
+}
+.formGrid {
+  display: grid;
+  gap: 0 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.formGrid > [class~="ant-alert"],
+.formGrid > [class~="ant-space"],
+.formGrid > [class~="ant-btn"],
+.formGrid > [class~="ant-form-item"]:has(textarea) {
+  grid-column: 1 / -1;
+}
+.footer {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--ant-color-bg-container, white);
+  border-top: 1px solid var(--ant-color-border-secondary, #eee);
+}
+@container (max-width: 640px) {
+  .tools > [class~="ant-input-search"] {
+    width: 100%;
+  }
+  .end {
+    margin-inline-start: 0;
+  }
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pager {
+    justify-content: space-between;
+  }
+}
+
+@container (max-width: 520px) {
+  .section [class~="ant-pro-card-header"] {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+.patientLink {
+  height: auto;
+  padding: 0;
+  justify-self: start;
+  font-weight: 600;
+  white-space: normal;
+  text-align: start;
+}
+.mobileTask {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  position: relative;
+}
+.taskLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.taskTime,
+.mobileTask small {
+  color: var(--ant-color-text-secondary, #596777);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.taskAction {
+  justify-self: end;
+}

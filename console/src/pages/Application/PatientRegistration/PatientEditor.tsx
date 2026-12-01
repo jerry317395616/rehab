@@ -1,3 +1,4 @@
+import { EditOutlined, UserAddOutlined } from '@ant-design/icons';
 import {
   DrawerForm,
   ProFormDatePicker,
@@ -18,6 +19,8 @@ import {
 } from 'antd';
 import { useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { ClinicalTitle } from '../PatientIntake/ClinicalSection';
+import styles from '../PatientIntake/clinical.module.css';
 import { columns, labels } from './fields';
 import * as S from './service';
 
@@ -134,7 +137,11 @@ export default function PatientEditor({
   return (
     <DrawerForm
       key={screens.md ? 'desktop' : 'mobile'}
-      title={editing ? '修改患者资料' : '新增患者'}
+      title={
+        <ClinicalTitle icon={editing ? <EditOutlined /> : <UserAddOutlined />}>
+          {editing ? '修改患者资料' : '新增患者'}
+        </ClinicalTitle>
+      }
       form={form}
       open
       disabled={busy}
@@ -177,6 +184,11 @@ export default function PatientEditor({
           }
         />
       </Col>
+      {['first_name', 'middle_name', 'last_name', 'sex', 'dob'].some(input) && (
+        <Col span={24}>
+          <h3 className={styles.formTitle}>身份资料</h3>
+        </Col>
+      )}
       {['first_name', 'middle_name', 'last_name'].filter(input).map((k) => (
         <ProFormText
           key={k}
@@ -198,6 +210,22 @@ export default function PatientEditor({
       )}
       {input('dob') && (
         <ProFormDatePicker name="dob" label="出生日期" colProps={{ md: 12 }} />
+      )}
+      {[
+        'uid',
+        'rehab_id_type',
+        'rehab_id_country',
+        'mobile',
+        'phone',
+        'email',
+        'rehab_contact_name',
+        'rehab_contact_relation',
+        'rehab_contact_phone',
+        'rehab_registration_address',
+      ].some(input) && (
+        <Col span={24}>
+          <h3 className={styles.formTitle}>证件与联系信息</h3>
+        </Col>
       )}
       {input('rehab_id_type') && (
         <ProFormSelect
@@ -248,6 +276,9 @@ export default function PatientEditor({
           fieldProps={{ maxLength: 1000, rows: 2 }}
         />
       )}
+      <Col span={24}>
+        <h3 className={styles.formTitle}>登记记录</h3>
+      </Col>
       {input('rehab_registration_source') && (
         <ProFormSelect
           name="rehab_registration_source"

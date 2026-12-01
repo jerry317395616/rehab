@@ -1,4 +1,10 @@
 import {
+  ApartmentOutlined,
+  FileTextOutlined,
+  FormOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
+import {
   type ActionType,
   DrawerForm,
   ModalForm,
@@ -22,6 +28,12 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import {
+  DataSection,
+  DataTitle,
+  dataStyles,
+  RecordLabel,
+} from '../DataWorkspace';
 import CategoryDirectory from './CategoryDirectory';
 import * as S from './service';
 import WriterEditor from './WriterEditor';
@@ -40,6 +52,7 @@ type Action = keyof typeof actions;
 
 export default function MedicalTemplates() {
   const { message, modal } = App.useApp();
+  const [statusFilter, setStatusFilter] = useState('');
   const table = useRef<ActionType>(null);
   const [form] = Form.useForm<S.Values>();
   const [options, setOptions] = useState<S.Options>();
@@ -163,6 +176,7 @@ export default function MedicalTemplates() {
     dataIndex: 'status',
     valueType: 'select',
     valueEnum: S.states,
+    search: false,
     render: (_, item) => (
       <Tag
         color={
@@ -179,7 +193,14 @@ export default function MedicalTemplates() {
   };
   const columns: ProColumns<S.Header>[] = [
     { title: '模板名称', dataIndex: 'search', hideInTable: true },
-    { title: '模板名称', dataIndex: 'template_title', search: false },
+    {
+      title: '模板名称',
+      dataIndex: 'template_title',
+      search: false,
+      render: (_, item) => (
+        <RecordLabel name={item.template_title} detail={`V${item.revision}`} />
+      ),
+    },
     {
       title: '机构',
       dataIndex: 'company',
@@ -216,12 +237,6 @@ export default function MedicalTemplates() {
       valueEnum: S.scopes,
     },
     { title: '科室', dataIndex: 'department', search: false },
-    {
-      title: '版本',
-      dataIndex: 'revision',
-      search: false,
-      render: (_, item) => `V${item.revision}`,
-    },
     status,
     {
       title: '操作',
@@ -258,7 +273,24 @@ export default function MedicalTemplates() {
           title="本站尚未安装 Frappe Suite，可维护文本模板。"
         />
       )}
+      <Tabs
+        aria-label="按模板状态筛选"
+        className={dataStyles.tabs}
+        activeKey={statusFilter || 'all'}
+        onChange={(key) => setStatusFilter(key === 'all' ? '' : key)}
+        items={[
+          { key: 'all', label: '全部模板' },
+          ...Object.entries(S.states).map(([key, label]) => ({ key, label })),
+        ]}
+      />
       <ProTable<S.Header>
+        className={dataStyles.directory}
+        headerTitle={
+          <DataTitle icon={<FileTextOutlined />}>模板目录</DataTitle>
+        }
+        search={{ labelWidth: 'auto' }}
+        params={{ status: statusFilter || undefined }}
+        onReset={() => setStatusFilter('')}
         rowKey="name"
         columns={columns}
         actionRef={table}
@@ -287,6 +319,7 @@ export default function MedicalTemplates() {
           </Button>,
           <Button
             key="new"
+            icon={<PlusOutlined aria-hidden />}
             type="primary"
             disabled={!options}
             onClick={() => open({})}
@@ -299,7 +332,7 @@ export default function MedicalTemplates() {
         <DrawerForm<S.Values>
           key={row?.name ?? draft.copy?.name ?? 'new'}
           open
-          width={800}
+          width="min(880px, 100vw)"
           form={form}
           drawerProps={{ destroyOnHidden: true, mask: { closable: false } }}
           title={
@@ -355,124 +388,130 @@ export default function MedicalTemplates() {
               description={row.reviewed_by_name}
             />
           )}
-          <ProFormText
-            name="template_title"
-            label="模板名称"
-            disabled={!editable}
-            rules={required}
-            fieldProps={{ maxLength: 140 }}
-          />
-          <ProFormSelect
-            name="company"
-            label="所属机构"
-            options={options?.companies}
-            disabled={!!row}
-            rules={required}
-          />
-          <ProFormSelect
-            name="scope"
-            label="适用范围"
-            valueEnum={S.scopes}
-            disabled={!!row}
-            rules={required}
-          />
-          <ProFormSelect
-            name="document_kind"
-            label="文书用途"
-            valueEnum={S.kinds}
-            disabled={!!row}
-            rules={required}
-          />
-          <ProFormDependency name={['company', 'scope']}>
-            {({ company, scope }) => (
-              <>
-                {scope === 'Department' && (
-                  <ProFormSelect
-                    name="department"
-                    label="适用科室"
-                    options={options?.departments}
-                    disabled={!!row}
-                    rules={required}
-                  />
-                )}
-                <ProFormSelect
-                  name="category"
-                  label="文档分类"
-                  rules={required}
-                  disabled={!editable}
-                  extra={
-                    editable &&
-                    options && (
-                      <Button
-                        type="link"
-                        onClick={() => setCategoryDirectory({ company })}
-                      >
-                        管理分类
-                      </Button>
-                    )
-                  }
-                  options={categories
-                    .filter(
-                      (item) =>
-                        item.company === company &&
-                        (item.enabled || item.name === row?.category),
-                    )
-                    .map((item) => ({
-                      value: item.name,
-                      label: categoryLabel(item),
-                    }))}
-                />
-              </>
-            )}
-          </ProFormDependency>
-          {textMode && editable ? (
-            <ProFormTextArea
-              name="body"
-              label="模板正文"
+          <DataSection title="模板归属" icon={<ApartmentOutlined />}>
+            <ProFormText
+              name="template_title"
+              label="模板名称"
+              disabled={!editable}
               rules={required}
-              fieldProps={{ rows: 7, maxLength: 8000 }}
-              extra={Object.entries(options?.placeholders ?? {})
-                .map(([key, label]) => `${label} {{${key}}}`)
-                .join('　')}
+              fieldProps={{ maxLength: 140 }}
             />
-          ) : (
-            (row?.body || draft.copy?.body) && (
-              <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>
-                {row?.body ?? draft.copy?.body}
-              </Typography.Paragraph>
-            )
-          )}
-          <Space wrap>
-            {editable && options?.writer_ready && (
-              <Button
-                disabled={!row || dirty}
-                loading={busy}
-                onClick={openWriter}
-              >
-                用 Writer 编辑正文
-              </Button>
+            <div className={dataStyles.fields}>
+              <ProFormSelect
+                name="company"
+                label="所属机构"
+                options={options?.companies}
+                disabled={!!row}
+                rules={required}
+              />
+              <ProFormSelect
+                name="scope"
+                label="适用范围"
+                valueEnum={S.scopes}
+                disabled={!!row}
+                rules={required}
+              />
+              <ProFormSelect
+                name="document_kind"
+                label="文书用途"
+                valueEnum={S.kinds}
+                disabled={!!row}
+                rules={required}
+              />
+              <ProFormDependency name={['company', 'scope']}>
+                {({ company, scope }) => (
+                  <>
+                    {scope === 'Department' && (
+                      <ProFormSelect
+                        name="department"
+                        label="适用科室"
+                        options={options?.departments}
+                        disabled={!!row}
+                        rules={required}
+                      />
+                    )}
+                    <ProFormSelect
+                      name="category"
+                      label="文档分类"
+                      rules={required}
+                      disabled={!editable}
+                      extra={
+                        editable &&
+                        options && (
+                          <Button
+                            type="link"
+                            onClick={() => setCategoryDirectory({ company })}
+                          >
+                            管理分类
+                          </Button>
+                        )
+                      }
+                      options={categories
+                        .filter(
+                          (item) =>
+                            item.company === company &&
+                            (item.enabled || item.name === row?.category),
+                        )
+                        .map((item) => ({
+                          value: item.name,
+                          label: categoryLabel(item),
+                        }))}
+                    />
+                  </>
+                )}
+              </ProFormDependency>
+            </div>
+          </DataSection>
+          <DataSection title="正文与预览" icon={<FormOutlined />}>
+            {textMode && editable ? (
+              <ProFormTextArea
+                name="body"
+                label="模板正文"
+                rules={required}
+                fieldProps={{ rows: 7, maxLength: 8000 }}
+                extra={Object.entries(options?.placeholders ?? {})
+                  .map(([key, label]) => `${label} {{${key}}}`)
+                  .join('　')}
+              />
+            ) : (
+              (row?.body || draft.copy?.body) && (
+                <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>
+                  {row?.body ?? draft.copy?.body}
+                </Typography.Paragraph>
+              )
             )}
-            {row && (
-              <>
+            <Space wrap>
+              {editable && options?.writer_ready && (
                 <Button
-                  disabled={dirty || !row.body}
-                  onClick={() =>
-                    S.preview(row.name)
-                      .then(setSample)
-                      .catch((reason) => message.error(errorMessage(reason)))
-                  }
+                  disabled={!row || dirty}
+                  loading={busy}
+                  onClick={openWriter}
                 >
-                  示例预览
+                  用 Writer 编辑正文
                 </Button>
-                <Button
-                  disabled={dirty || !row.body}
-                  onClick={() => open({ copy: row })}
-                >
-                  复制模板
-                </Button>
-              </>
-            )}
-          </Space>
+              )}
+              {row && (
+                <>
+                  <Button
+                    disabled={dirty || !row.body}
+                    onClick={() =>
+                      S.preview(row.name)
+                        .then(setSample)
+                        .catch((reason) => message.error(errorMessage(reason)))
+                    }
+                  >
+                    示例预览
+                  </Button>
+                  <Button
+                    disabled={dirty || !row.body}
+                    onClick={() => open({ copy: row })}
+                  >
+                    复制模板
+                  </Button>
+                </>
+              )}
+            </Space>
+          </DataSection>
           {previous && row?.status === 'In Review' && (
             <Tabs
               items={[
@@ -533,7 +572,7 @@ export default function MedicalTemplates() {
           title={`示例预览 V${sample.revision}`}
           open
           onClose={() => setSample(undefined)}
-          size={740}
+          size="min(740px, 100vw)"
         >
           {sample.html ? (
             <iframe

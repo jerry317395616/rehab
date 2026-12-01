@@ -1,17 +1,15 @@
-import { PlusOutlined } from '@ant-design/icons';
-import {
-  type ActionType,
-  type ProColumns,
-  ProTable,
-} from '@ant-design/pro-components';
+import { EnvironmentOutlined, PlusOutlined } from '@ant-design/icons';
+import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Alert, Button, Space, Tabs } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import EquipmentCatalog from '../EquipmentCatalog';
+import { activeFilters, OpsDirectory, OpsFilter } from '../OpsWorkspace';
 import RoomEditor, { type Editor } from './RoomEditor';
 import { api, errorMessage, links, type Options, type Room } from './service';
 
 export default function TreatmentResources() {
   const table = useRef<ActionType>(undefined);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [options, setOptions] = useState<Options>();
   const [editor, setEditor] = useState<Editor>();
   const [error, setError] = useState<string>();
@@ -61,7 +59,7 @@ export default function TreatmentResources() {
         0: { text: '停用', status: 'Default' },
         1: { text: '启用', status: 'Success' },
       },
-      search: fields.has('enabled') ? undefined : false,
+      search: false,
       hideInTable: !fields.has('enabled'),
     },
     {
@@ -96,7 +94,27 @@ export default function TreatmentResources() {
           children: (
             <>
               {error && <Alert type="error" showIcon title={error} />}
-              <ProTable<Room>
+              <OpsDirectory<Room>
+                heading="场地目录"
+                icon={<EnvironmentOutlined />}
+                emptyMessage="当前范围暂无治疗场地"
+                failed={Boolean(error)}
+                filters={
+                  fields.has('enabled') && (
+                    <OpsFilter
+                      label="筛选启停状态"
+                      value={statusFilter}
+                      onChange={setStatusFilter}
+                      options={activeFilters}
+                    />
+                  )
+                }
+                params={{
+                  enabled:
+                    fields.has('enabled') && statusFilter !== 'all'
+                      ? statusFilter
+                      : undefined,
+                }}
                 rowKey="name"
                 actionRef={table}
                 columns={columns}
@@ -130,19 +148,17 @@ export default function TreatmentResources() {
                     return { success: false, data: [], total: 0 };
                   }
                 }}
-                toolBarRender={() =>
-                  options?.can_create
-                    ? [
-                        <Button
-                          key="create"
-                          type="primary"
-                          icon={<PlusOutlined />}
-                          onClick={() => setEditor({ mode: 'create' })}
-                        >
-                          新增治疗场地
-                        </Button>,
-                      ]
-                    : []
+                primaryAction={
+                  options?.can_create && (
+                    <Button
+                      key="create"
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={() => setEditor({ mode: 'create' })}
+                    >
+                      新增治疗场地
+                    </Button>
+                  )
                 }
               />
               {editor && options && (

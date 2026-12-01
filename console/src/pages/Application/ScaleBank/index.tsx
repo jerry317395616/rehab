@@ -1,12 +1,24 @@
+import { PlusOutlined, ReadOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   type ProColumns,
   ProTable,
 } from '@ant-design/pro-components';
 import { history, useLocation } from '@umijs/max';
-import { App, Button, Drawer, Result, Space, Spin, Table, Tag } from 'antd';
+import {
+  App,
+  Button,
+  Drawer,
+  Result,
+  Space,
+  Spin,
+  Table,
+  Tabs,
+  Tag,
+} from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { DataTitle, dataStyles, RecordLabel } from '../DataWorkspace';
 import ScaleEditor from './ScaleEditor';
 import ScaleReview from './ScaleReview';
 import * as S from './service';
@@ -14,6 +26,7 @@ import * as S from './service';
 export default function ScaleBank() {
   const { message } = App.useApp();
   const location = useLocation();
+  const [statusFilter, setStatusFilter] = useState('');
   const table = useRef<ActionType>(null);
   const target = new URLSearchParams(location.search).get('scaleVersion') || '';
   const [rights, setRights] = useState({ can_author: false, can_new: false });
@@ -74,7 +87,12 @@ export default function ScaleBank() {
   };
   const columns: ProColumns<S.CatalogRow>[] = [
     { title: '量表名称', dataIndex: 'keyword', hideInTable: true },
-    { title: '量表名称', dataIndex: 'title', search: false },
+    {
+      title: '量表名称',
+      dataIndex: 'title',
+      search: false,
+      render: (_, row) => <RecordLabel name={row.title} />,
+    },
     { title: '题目数', dataIndex: 'count', search: false, width: 84 },
     {
       title: '总分范围',
@@ -94,6 +112,7 @@ export default function ScaleBank() {
       dataIndex: 'status',
       valueType: 'select',
       valueEnum: S.labels,
+      search: false,
       render: (_, row) => (
         <Tag color={S.colors[row.status]}>
           {row.revision ? `V${row.revision.version} ` : ''}
@@ -209,7 +228,20 @@ export default function ScaleBank() {
           subTitle={catalogFailure}
         />
       )}
+      <Tabs
+        aria-label="按量表状态筛选"
+        activeKey={statusFilter || 'all'}
+        onChange={(key) => setStatusFilter(key === 'all' ? '' : key)}
+        items={[
+          { key: 'all', label: '全部量表' },
+          ...Object.entries(S.labels).map(([key, label]) => ({ key, label })),
+        ]}
+      />
       <ProTable<S.CatalogRow>
+        className={dataStyles.directory}
+        headerTitle={<DataTitle icon={<ReadOutlined />}>量表目录</DataTitle>}
+        params={{ status: statusFilter || undefined }}
+        onReset={() => setStatusFilter('')}
         actionRef={table}
         rowKey="key"
         columns={columns}
@@ -240,6 +272,7 @@ export default function ScaleBank() {
             ? [
                 <Button
                   key="new"
+                  icon={<PlusOutlined aria-hidden />}
                   type="primary"
                   loading={editorLoading}
                   onClick={() => openEditor({})}

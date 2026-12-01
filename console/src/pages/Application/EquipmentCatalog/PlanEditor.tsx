@@ -11,6 +11,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   deviceOptions,
   errorMessage,
@@ -232,95 +233,99 @@ export default function PlanEditor({
           }
         />
       )}
-      <ProFormSelect
-        name="device"
-        label="设备"
-        showSearch
-        debounceTime={300}
-        disabled={Boolean(editor?.device || editor?.mode === 'replace')}
-        rules={[{ required: true }]}
-        request={({ keyWords }) => deviceOptions(keyWords || '')}
-        fieldProps={{
-          onChange: () => form.setFieldValue('assigned_to', undefined),
-        }}
-      />
-      <ProFormText
-        name="plan_title"
-        label="计划名称"
-        rules={[{ required: true }]}
-        fieldProps={{ maxLength: 120 }}
-      />
-      <ProFormDatePicker
-        name="first_due"
-        label="首次应检日期"
-        rules={[{ required: true }]}
-      />
-      <ProFormDigit
-        name="interval_days"
-        label="巡检间隔（天）"
-        rules={[{ required: true }]}
-        min={1}
-        max={366}
-        fieldProps={{ precision: 0 }}
-      />
-      <ProFormDependency name={['device']}>
-        {({ device }) => (
-          <ProFormSelect
-            key={device || 'none'}
-            name="assigned_to"
-            label="巡检责任人"
-            fieldProps={{ showSearch: { filterOption: false } }}
-            disabled={!device}
-            showSearch
-            debounceTime={300}
-            rules={[{ required: true }]}
-            request={({ keyWords }) =>
-              device
-                ? inspectionApi('search_assignees', {
-                    device,
-                    keyword: keyWords || '',
-                  })
-                : Promise.resolve([])
-            }
-          />
-        )}
-      </ProFormDependency>
-      <ProFormTextArea
-        name="reference"
-        label="院内巡检规范依据"
-        rules={[{ required: true }]}
-        fieldProps={{ maxLength: 2000 }}
-      />
-      <Form.Item label="检查项目" required>
-        <EditableProTable<Row>
-          rowKey="key"
-          columns={columns}
-          value={rows}
-          onChange={(value) => {
-            setRows([...value]);
-            dirty.current = true;
-          }}
-          search={false}
-          options={false}
-          pagination={false}
-          maxLength={50}
-          recordCreatorProps={{
-            position: 'bottom',
-            creatorButtonText: '添加检查项目',
-            record: () => ({ key: crypto.randomUUID(), label: '' }),
-          }}
-          editable={{
-            type: 'multiple',
-            editableKeys: keys,
-            onChange: setKeys,
-            onValuesChange: (_, values) => {
-              setRows(values);
-              dirty.current = true;
-            },
-            actionRender: (_, __, dom) => [dom.delete],
+      <OpsSection title="巡检对象与周期" columns={2}>
+        <ProFormSelect
+          name="device"
+          label="设备"
+          showSearch
+          debounceTime={300}
+          disabled={Boolean(editor?.device || editor?.mode === 'replace')}
+          rules={[{ required: true }]}
+          request={({ keyWords }) => deviceOptions(keyWords || '')}
+          fieldProps={{
+            onChange: () => form.setFieldValue('assigned_to', undefined),
           }}
         />
-      </Form.Item>
+        <ProFormText
+          name="plan_title"
+          label="计划名称"
+          rules={[{ required: true }]}
+          fieldProps={{ maxLength: 120 }}
+        />
+        <ProFormDatePicker
+          name="first_due"
+          label="首次应检日期"
+          rules={[{ required: true }]}
+        />
+        <ProFormDigit
+          name="interval_days"
+          label="巡检间隔（天）"
+          rules={[{ required: true }]}
+          min={1}
+          max={366}
+          fieldProps={{ precision: 0 }}
+        />
+        <ProFormDependency name={['device']}>
+          {({ device }) => (
+            <ProFormSelect
+              key={device || 'none'}
+              name="assigned_to"
+              label="巡检责任人"
+              fieldProps={{ showSearch: { filterOption: false } }}
+              disabled={!device}
+              showSearch
+              debounceTime={300}
+              rules={[{ required: true }]}
+              request={({ keyWords }) =>
+                device
+                  ? inspectionApi('search_assignees', {
+                      device,
+                      keyword: keyWords || '',
+                    })
+                  : Promise.resolve([])
+              }
+            />
+          )}
+        </ProFormDependency>
+      </OpsSection>
+      <OpsSection title="检查清单与依据">
+        <ProFormTextArea
+          name="reference"
+          label="院内巡检规范依据"
+          rules={[{ required: true }]}
+          fieldProps={{ maxLength: 2000 }}
+        />
+        <Form.Item label="检查项目" required>
+          <EditableProTable<Row>
+            rowKey="key"
+            columns={columns}
+            value={rows}
+            onChange={(value) => {
+              setRows([...value]);
+              dirty.current = true;
+            }}
+            search={false}
+            options={false}
+            pagination={false}
+            maxLength={50}
+            recordCreatorProps={{
+              position: 'bottom',
+              creatorButtonText: '添加检查项目',
+              record: () => ({ key: crypto.randomUUID(), label: '' }),
+            }}
+            editable={{
+              type: 'multiple',
+              editableKeys: keys,
+              onChange: setKeys,
+              onValuesChange: (_, values) => {
+                setRows(values);
+                dirty.current = true;
+              },
+              actionRender: (_, __, dom) => [dom.delete],
+            }}
+          />
+        </Form.Item>
+      </OpsSection>
       {editor?.mode === 'replace' && (
         <ProFormTextArea
           name="reason"
