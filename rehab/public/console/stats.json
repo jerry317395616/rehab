@@ -3,15 +3,15 @@
     "umi": {
       "name": "umi",
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js",
+        "_17xgvb5vvd6tb.e4676129.async.js",
         "_0kkf_nsh9d96-.2c57829f.async.js",
         "_02_w_l1b1uvt0.2bf8e3fd.async.js",
         "_0dl27-qp8vovu.5dcff133.css",
-        "umi.7036520a.js"
+        "umi.a39bc7c8.js"
       ],
       "assets": [
         {
-          "name": "_200r9ai3q1tsx.7bb95e9f.async.js"
+          "name": "_17xgvb5vvd6tb.e4676129.async.js"
         },
         {
           "name": "_0kkf_nsh9d96-.2c57829f.async.js"
@@ -23,7 +23,7 @@
           "name": "_0dl27-qp8vovu.5dcff133.css"
         },
         {
-          "name": "umi.7036520a.js"
+          "name": "umi.a39bc7c8.js"
         }
       ]
     }
@@ -466,11 +466,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js",
-      "size": 533525,
+      "id": "src_pages_Application_1drjp9yfmwls_.ab319044.async.js",
+      "size": 539148,
       "hash": "",
       "files": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ]
     },
     {
@@ -514,11 +514,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_20eq5vm2020vo.a5a53ba3.css",
-      "size": 24854,
+      "id": "src_pages_Application_0oqw81dmmjti5.46ff6f37.css",
+      "size": 26727,
       "hash": "",
       "files": [
-        "src_pages_Application_20eq5vm2020vo.a5a53ba3.css"
+        "src_pages_Application_0oqw81dmmjti5.46ff6f37.css"
       ]
     },
     {
@@ -526,11 +526,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_200r9ai3q1tsx.7bb95e9f.async.js",
+      "id": "_17xgvb5vvd6tb.e4676129.async.js",
       "size": 10615,
       "hash": "",
       "files": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ]
     },
     {
@@ -574,11 +574,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "umi.7036520a.js",
+      "id": "umi.a39bc7c8.js",
       "size": 11946,
       "hash": "",
       "files": [
-        "umi.7036520a.js"
+        "umi.a39bc7c8.js"
       ]
     }
   ],
@@ -957,14 +957,14 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js",
+      "name": "src_pages_Application_1drjp9yfmwls_.ab319044.async.js",
       "info": {},
-      "size": 533525,
+      "size": 539148,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ]
     },
     {
@@ -981,26 +981,26 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_20eq5vm2020vo.a5a53ba3.css",
+      "name": "src_pages_Application_0oqw81dmmjti5.46ff6f37.css",
       "info": {},
-      "size": 24854,
+      "size": 26727,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_20eq5vm2020vo.a5a53ba3.css"
+        "src_pages_Application_0oqw81dmmjti5.46ff6f37.css"
       ]
     },
     {
       "type": "asset",
-      "name": "_200r9ai3q1tsx.7bb95e9f.async.js",
+      "name": "_17xgvb5vvd6tb.e4676129.async.js",
       "info": {},
       "size": 10615,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ]
     },
     {
@@ -1041,14 +1041,14 @@
     },
     {
       "type": "asset",
-      "name": "umi.7036520a.js",
+      "name": "umi.a39bc7c8.js",
       "info": {},
       "size": 11946,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "umi.7036520a.js"
+        "umi.a39bc7c8.js"
       ]
     },
     {
@@ -2877,15 +2877,23 @@
       "name": "src/pages/Application/ChargeCatalog/ChargeCatalog.module.css",
       "id": 28897,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 1107
+    },
+    {
+      "name": "src/pages/Application/ChargeCatalog/OrderDirectory.module.css",
+      "id": 90275,
+      "chunks": [
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
+      ],
+      "size": 402
     },
     {
       "name": "src/pages/Application/CompanyList/Organization.module.css",
       "id": 72821,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 671
     },
@@ -2893,7 +2901,7 @@
       "name": "src/pages/Application/DepartmentList/DepartmentCreateForm.module.css",
       "id": 50456,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 432
     },
@@ -2901,7 +2909,7 @@
       "name": "src/pages/Application/DepartmentList/DepartmentDirectory.module.css",
       "id": 93444,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 892
     },
@@ -2909,7 +2917,7 @@
       "name": "src/pages/Application/RoleList/RoleDirectory.module.css",
       "id": 77785,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 725
     },
@@ -2917,7 +2925,7 @@
       "name": "src/pages/Application/TreatmentBooking/BookingPanel.module.css",
       "id": 4742,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 323
     },
@@ -2925,7 +2933,7 @@
       "name": "src/pages/Application/TreatmentBooking/TherapistDay.module.css",
       "id": 18989,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
       "size": 744
     },
@@ -2933,9 +2941,9 @@
       "name": "src/pages/Application/index.tsx",
       "id": 94669,
       "chunks": [
-        "src_pages_Application_0q7wtochie2-e.f2afa9e7.async.js"
+        "src_pages_Application_1drjp9yfmwls_.ab319044.async.js"
       ],
-      "size": 1181143
+      "size": 1196561
     },
     {
       "name": "src/pages/Application/TherapyCatalog/taskService.ts",
@@ -2949,7 +2957,7 @@
       "name": "node_modules/antd/es/skeleton/index.js",
       "id": 81867,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 204
     },
@@ -2957,7 +2965,7 @@
       "name": "node_modules/dayjs/plugin/advancedFormat.js",
       "id": 42022,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 1219
     },
@@ -2965,7 +2973,7 @@
       "name": "node_modules/dayjs/plugin/customParseFormat.js",
       "id": 24263,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 4808
     },
@@ -2973,7 +2981,7 @@
       "name": "node_modules/dayjs/plugin/localeData.js",
       "id": 55166,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 2386
     },
@@ -2981,7 +2989,7 @@
       "name": "node_modules/dayjs/plugin/weekOfYear.js",
       "id": 71713,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 864
     },
@@ -2989,7 +2997,7 @@
       "name": "node_modules/dayjs/plugin/weekYear.js",
       "id": 18404,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 437
     },
@@ -2997,7 +3005,7 @@
       "name": "node_modules/dayjs/plugin/weekday.js",
       "id": 50562,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 464
     },
@@ -3005,7 +3013,7 @@
       "name": "src/.umi-production/core/EmptyRoute.tsx",
       "id": 54141,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 289
     },
@@ -3013,7 +3021,7 @@
       "name": "src/.umi-production/plugin-layout/Layout.tsx",
       "id": 20079,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 473
     },
@@ -3021,7 +3029,7 @@
       "name": "src/pages/Application/index.tsx",
       "id": 84649,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 1180
     },
@@ -3029,7 +3037,7 @@
       "name": "src/pages/Apps/index.tsx",
       "id": 29427,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 518
     },
@@ -3037,7 +3045,7 @@
       "name": "src/pages/Session/index.tsx",
       "id": 60158,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 870
     },
@@ -3045,7 +3053,7 @@
       "name": "src/pages/exception/404/index.tsx",
       "id": 55334,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 319
     },
@@ -3053,7 +3061,7 @@
       "name": "src/pages/user/login/index.tsx",
       "id": 50521,
       "chunks": [
-        "_200r9ai3q1tsx.7bb95e9f.async.js"
+        "_17xgvb5vvd6tb.e4676129.async.js"
       ],
       "size": 622
     },

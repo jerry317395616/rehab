@@ -1,55 +1,46 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { FileTextOutlined, SlidersOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   DrawerForm,
+  ProCard,
   ProFormDigit,
-  type ProFormInstance,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Grid, Input, Result, Tabs } from 'antd';
+import { Alert, App, Button, Form, Input, Result, Skeleton, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { statusOf } from '@/services/rehab/auth';
 import TreatmentLookup from '../TherapyCatalog/TreatmentLookup';
+import shared from './ChargeCatalog.module.css';
 import { errorMessage } from './feedback';
 import OrderDictionaries, {
   type ClassificationOptions,
   dictionaryOptions,
 } from './OrderDictionaries';
+import OrderDirectory, {
+  type OrderEditorState,
+  type OrderOptions,
+} from './OrderDirectory';
 import OrderItemCharges, { type ChargesHandle } from './OrderItemCharges';
 import SchemeList from './SchemeList';
-import {
-  get,
-  getOrderItem,
-  getOrderItems,
-  type OrderItem,
-  post,
-  projectValues,
-} from './service';
+import { get, getOrderItem, post, projectValues } from './service';
 
-type OrderOptions = {
-  can_create: boolean;
-  read_fields: string[];
-  write_fields: string[];
-  charge_read_fields: string[];
-  charge_write_fields: string[];
-  can_select_items: boolean;
-  can_read_prices: boolean;
-};
-type Editor =
-  | { kind: 'create' }
-  | { kind: 'view' | 'edit' | 'schemes'; name: string };
 export default function OrderManagement() {
   const [classification, setClassification] = useState<ClassificationOptions>();
   const [revision, setRevision] = useState(0);
+  const [dictionaryAttempt, setDictionaryAttempt] = useState(0);
   const [error, setError] = useState<string>();
   useEffect(() => {
     let active = true;
     get<ClassificationOptions>('order_classification', 'get_options')
       .then((value) => {
-        if (active) setClassification(value);
+        if (active) {
+          setClassification(value);
+          setError(undefined);
+        }
       })
       .catch((reason) => {
         if (active) setError(errorMessage(reason));
@@ -57,10 +48,24 @@ export default function OrderManagement() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [dictionaryAttempt]);
   return (
     <>
-      {error && <Alert type="error" title={error} showIcon />}
+      {error && (
+        <Alert
+          type="error"
+          title={error}
+          showIcon
+          action={
+            <Button
+              size="small"
+              onClick={() => setDictionaryAttempt((v) => v + 1)}
+            >
+              重新加载字典
+            </Button>
+          }
+        />
+      )}
       <Tabs
         items={[
           {
@@ -100,12 +105,11 @@ function OrderCatalog({
   revision: number;
 }) {
   const actionRef = useRef<ActionType>(undefined);
-  const searchForm = useRef<ProFormInstance>(undefined);
-  const screens = Grid.useBreakpoint();
   const [options, setOptions] = useState<OrderOptions>();
-  const [editor, setEditor] = useState<Editor>();
+  const [editor, setEditor] = useState<OrderEditorState>();
   const [error, setError] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
+  const [failed, setFailed] = useState<'403' | '500'>();
   const [tab, setTab] = useState('basic');
   const [context, setContext] =
     useState<Awaited<ReturnType<typeof getOrderItem>>>();
@@ -129,31 +133,37 @@ function OrderCatalog({
       .catch((reason) => {
         if (active) {
           setError(errorMessage(reason));
-          setFailed(true);
+          setFailed(statusOf(reason) === 403 ? '403' : '500');
         }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [optionsAttempt]);
   useEffect(() => {
     let active = true;
+    if (!editor) return;
+    setLoading(editor.kind !== 'create');
     form.resetFields();
     setContext(undefined);
     setError(undefined);
     dirty.current = false;
     chargesDirty.current = false;
-    setTab(editor?.kind === 'schemes' ? 'schemes' : 'basic');
-    if (!editor) return;
+    setTab(
+      editor.kind === 'schemes' || editor.kind === 'legacy'
+        ? editor.kind
+        : 'basic',
+    );
     if (editor.kind === 'create') {
       form.setFieldsValue({ default_sessions: 1, disabled: false });
       return;
     }
-    setLoading(true);
     getOrderItem(editor.name)
       .then((value) => {
         if (active) {
           setContext(value);
+          if (editor.kind === 'legacy' && value.use_direct_charges)
+            setTab('schemes');
           form.setFieldsValue({
             ...value.item,
             disabled: Boolean(value.item.disabled),
@@ -175,12 +185,12 @@ function OrderCatalog({
     creating
       ? options?.can_create
       : (editor?.kind === 'edit' || editor?.kind === 'schemes') &&
-          context?.can_edit,
+          context?.item.name === editor.name &&
+          context.can_edit,
   );
   const fields = creating
     ? options?.write_fields || []
     : context?.write_fields || [];
-  const readable = new Set(options?.read_fields || []);
   const visible = new Set(creating ? fields : context?.read_fields || []);
   const allowed = (field: string) => canSave && fields.includes(field);
   const chargeContext = creating ? options : context;
@@ -209,14 +219,14 @@ function OrderCatalog({
   if (failed)
     return (
       <Result
-        status="403"
+        status={failed}
         title={error || '当前账号没有康复医嘱项目查看权限'}
         extra={
           <Button
             onClick={() => {
-              setFailed(false);
+              setFailed(undefined);
               setError(undefined);
-              void actionRef.current?.reload();
+              setOptionsAttempt((v) => v + 1);
             }}
           >
             重新加载
@@ -227,170 +237,36 @@ function OrderCatalog({
   return (
     <>
       {!editor && error && <Alert showIcon type="error" title={error} />}
-      <ProTable<OrderItem>
-        rowKey="name"
-        actionRef={actionRef}
-        formRef={searchForm}
-        form={{
-          name: 'order-item-search',
-          onValuesChange: (changed) => {
-            if (Object.hasOwn(changed, 'order_type'))
-              searchForm.current?.setFieldsValue({ order_category: undefined });
-          },
-        }}
-        headerTitle="康复医嘱项目"
-        request={getOrderItems}
-        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        scroll={{ x: 1100 }}
-        columns={[
-          {
-            title: '编码或名称',
-            dataIndex: 'keyword',
-            hideInTable: true,
-            fieldProps: { placeholder: '医嘱项目编码或名称', maxLength: 120 },
-          },
-          { title: '编码', dataIndex: 'name', search: false, width: 170 },
-          {
-            title: '医嘱项目名称',
-            dataIndex: 'item_name',
-            search: false,
-            hideInTable: !readable.has('item_name'),
-            width: 220,
-          },
-          ...(['order_type', 'order_category'] as const).map((field) => ({
-            title: field === 'order_type' ? '医嘱类型' : '医嘱分类',
-            dataIndex: field,
-            valueType: 'select' as const,
-            hideInTable: !readable.has(field),
-            search:
-              readable.has(field) &&
-              classification?.[field === 'order_type' ? 'type' : 'category']
-                .can_read
-                ? undefined
-                : false,
-            dependencies:
-              field === 'order_category' ? ['order_type'] : undefined,
-            params: { revision },
-            fieldProps: { showSearch: { filterOption: false } },
-            request: async (params: Record<string, unknown>) => [
-              { value: '__unset__', label: '未设置' },
-              ...(field === 'order_category' &&
-              (!params.order_type || params.order_type === '__unset__')
-                ? []
-                : await dictionaryOptions(
-                    field === 'order_type' ? 'type' : 'category',
-                    {
-                      order_type: params.order_type,
-                      keyWords: params.keyWords,
-                      include_disabled: 1,
-                    },
-                  )),
-            ],
-            render: (_: unknown, row: OrderItem) =>
-              row[`${field}_label`] || row[field] || '未设置',
-          })),
-          {
-            title: '默认期限',
-            dataIndex: 'order_term',
-            search: false,
-            hideInTable: !readable.has('order_term'),
-            valueEnum: { 'Long Term': '长期', Temporary: '临时' },
-          },
-          {
-            title: '默认次数',
-            dataIndex: 'default_sessions',
-            search: false,
-            hideInTable: !readable.has('default_sessions'),
-          },
-          {
-            title: '启用收费项',
-            dataIndex: 'charge_count',
-            search: false,
-            width: 120,
-            hideInTable:
-              !readable.has('charge_items') ||
-              !options?.charge_read_fields.includes('enabled'),
-            render: (_, row) =>
-              row.charge_count === null
-                ? '旧方案'
-                : row.charge_count === 0
-                  ? '未配置'
-                  : row.charge_count,
-          },
-          {
-            title: '更新时间',
-            dataIndex: 'modified',
-            valueType: 'dateTime',
-            search: false,
-            width: 170,
-          },
-          {
-            title: '状态',
-            dataIndex: 'disabled',
-            valueType: 'select',
-            search: readable.has('disabled') ? undefined : false,
-            hideInTable: !readable.has('disabled'),
-            valueEnum: {
-              0: { text: '启用', status: 'Success' },
-              1: { text: '停用', status: 'Default' },
-            },
-          },
-          {
-            title: '操作',
-            valueType: 'option',
-            fixed: screens.md ? 'right' : undefined,
-            width: 230,
-            render: (_, row) => [
-              <Button
-                key="view"
-                type="link"
-                onClick={() => setEditor({ kind: 'view', name: row.name })}
-              >
-                查看
-              </Button>,
-              row.can_edit && (
-                <Button
-                  key="edit"
-                  type="link"
-                  onClick={() => setEditor({ kind: 'edit', name: row.name })}
-                >
-                  编辑
-                </Button>
-              ),
-              readable.has('charge_items') && (
-                <Button
-                  key="schemes"
-                  type="link"
-                  onClick={() => setEditor({ kind: 'schemes', name: row.name })}
-                >
-                  收费关联
-                </Button>
-              ),
-            ],
-          },
-        ]}
-        toolBarRender={() =>
-          options?.can_create
-            ? [
-                <Button
-                  key="create"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setEditor({ kind: 'create' })}
-                >
-                  新增医嘱项目
-                </Button>,
-              ]
-            : []
-        }
-        onRequestError={(reason) => {
-          setError(errorMessage(reason));
-          setFailed(true);
-        }}
-      />
+      {options ? (
+        <OrderDirectory
+          options={options}
+          classification={classification}
+          revision={revision}
+          actionRef={actionRef}
+          onOpen={setEditor}
+        />
+      ) : (
+        <ProCard>
+          <Skeleton active />
+        </ProCard>
+      )}
       <DrawerForm
         name="charge-order-item"
-        title={creating ? '新增康复医嘱项目' : '康复医嘱项目详情'}
+        title={
+          <div className={shared.drawerTitle}>
+            {creating
+              ? '新增医嘱项目'
+              : editor?.kind === 'edit'
+                ? '编辑医嘱项目'
+                : '医嘱项目详情'}
+            {editor && editor.kind !== 'create' && (
+              <small>
+                {context?.item.item_name && `${context.item.item_name} · `}
+                {editor.name}
+              </small>
+            )}
+          </div>
+        }
         form={form}
         open={Boolean(editor)}
         width="min(1000px, 100vw)"
@@ -409,7 +285,7 @@ function OrderCatalog({
           setError(undefined);
         }}
         submitter={
-          canSave && tab !== 'history' && tab !== 'legacy'
+          canSave && (tab === 'basic' || tab === 'schemes')
             ? {
                 searchConfig: { submitText: '保存医嘱项目', resetText: '取消' },
                 render: (_, buttons) => [
@@ -421,6 +297,7 @@ function OrderCatalog({
               }
             : { render: () => <Button onClick={close}>关闭</Button> }
         }
+        onFinishFailed={() => setTab('basic')}
         onFinish={async (values) => {
           if (!canSave || working.current) return false;
           working.current = true;
@@ -432,7 +309,11 @@ function OrderCatalog({
               if (fields.includes(field) && Object.hasOwn(values, field))
                 data[field] = values[field] || '';
             }
-            if (context && data.disabled !== context.item.disabled) {
+            if (
+              context &&
+              Object.hasOwn(data, 'disabled') &&
+              data.disabled !== context.item.disabled
+            ) {
               const accepted = await new Promise<boolean>((resolve) => {
                 const dialog = modal.confirm({
                   title: '确认医嘱项目状态变更',
@@ -466,10 +347,15 @@ function OrderCatalog({
               if (!accepted) return false;
             }
             if (chargesDirty.current && canEditCharges) {
-              const rows = await chargesRef.current?.values();
-              data.charge_items = (rows || []).map(
-                ({ _key, uom, ...row }) => row,
-              );
+              const rows = await chargesRef.current
+                ?.values()
+                .catch(() => undefined);
+              if (!rows) {
+                setTab('schemes');
+                setError('请核对收费明细中标出的必填项后再保存。');
+                return false;
+              }
+              data.charge_items = rows.map(({ _key, uom, ...row }) => row);
             }
             await post('charge_order_item', 'save_order_item', {
               name: context?.item.name,
@@ -522,159 +408,190 @@ function OrderCatalog({
           activeKey={tab}
           onChange={setTab}
           items={[
-            ...(!creating && context?.can_read_treatments
-              ? [
-                  {
-                    key: 'treatments',
-                    label: '可用治疗项目',
-                    children: <TreatmentLookup orderItem={context.item.name} />,
-                  },
-                ]
-              : []),
             {
               key: 'basic',
-              label: '医嘱项目资料',
+              label: '基本资料',
               forceRender: true,
               children: (
-                <>
-                  {visible.has('code') && (
-                    <ProFormText
-                      name="code"
-                      label="医嘱项目编码"
-                      disabled={!creating || !allowed('code')}
-                      rules={[
-                        {
-                          required: true,
-                          whitespace: true,
-                          message: '请输入编码',
-                        },
-                      ]}
-                      fieldProps={{ maxLength: 40 }}
-                    />
-                  )}
-                  {visible.has('item_name') && (
-                    <ProFormText
-                      name="item_name"
-                      label="医嘱项目名称"
-                      disabled={!allowed('item_name')}
-                      rules={[
-                        {
-                          required: true,
-                          whitespace: true,
-                          message: '请输入名称',
-                        },
-                      ]}
-                      fieldProps={{ maxLength: 140 }}
-                    />
-                  )}
-                  {(['order_type', 'order_category'] as const).map(
-                    (field) =>
-                      visible.has(field) && (
-                        <ProFormSelect
-                          key={field}
-                          name={field}
-                          label={
-                            field === 'order_type' ? '医嘱类型' : '医嘱分类'
-                          }
-                          disabled={
-                            !allowed(field) ||
-                            !classification?.[
-                              field === 'order_type' ? 'type' : 'category'
-                            ].can_read ||
-                            (field === 'order_category' && !selectedType)
-                          }
-                          params={{
-                            revision,
-                            order_type: selectedType,
-                            current:
-                              field === 'order_type'
-                                ? selectedType
-                                : selectedCategory,
-                          }}
-                          request={(params) =>
-                            classification?.[
-                              field === 'order_type' ? 'type' : 'category'
-                            ].can_read
-                              ? dictionaryOptions(
-                                  field === 'order_type' ? 'type' : 'category',
-                                  params,
-                                )
-                              : Promise.resolve(
-                                  context?.item[field]
-                                    ? [
-                                        {
-                                          value: context.item[field],
-                                          label: context.item[field],
-                                        },
-                                      ]
-                                    : [],
-                                )
-                          }
-                          fieldProps={{
-                            showSearch: { filterOption: false },
-                            onChange: () => {
-                              if (field === 'order_type')
-                                form.setFieldsValue({ order_category: '' });
-                            },
-                          }}
+                <div className={shared.sections}>
+                  <ProCard
+                    className={shared.formSection}
+                    title={
+                      <span className={shared.sectionTitle}>
+                        <FileTextOutlined />
+                        项目资料
+                      </span>
+                    }
+                  >
+                    <div className={shared.formGrid}>
+                      {visible.has('item_name') && (
+                        <ProFormText
+                          name="item_name"
+                          label="医嘱项目名称"
+                          disabled={!allowed('item_name')}
                           rules={[
                             {
-                              required: Boolean(
-                                creating ||
-                                  context?.item.order_type ||
-                                  selectedType ||
-                                  selectedCategory,
-                              ),
-                              message: '请选择医嘱类型和分类',
+                              required: true,
+                              whitespace: true,
+                              message: '请输入名称',
                             },
                           ]}
-                          placeholder={
-                            field === 'order_category' && !selectedType
-                              ? '请先选择医嘱类型'
-                              : '请选择'
-                          }
+                          fieldProps={{
+                            maxLength: 140,
+                            'aria-label': '医嘱项目名称',
+                          }}
                         />
-                      ),
+                      )}
+                      {visible.has('code') && (
+                        <ProFormText
+                          name="code"
+                          label="医嘱项目编码"
+                          disabled={!creating || !allowed('code')}
+                          rules={[
+                            {
+                              required: true,
+                              whitespace: true,
+                              message: '请输入编码',
+                            },
+                          ]}
+                          fieldProps={{
+                            maxLength: 40,
+                            'aria-label': '医嘱项目编码',
+                          }}
+                        />
+                      )}
+                      {(['order_type', 'order_category'] as const).map(
+                        (field) =>
+                          visible.has(field) && (
+                            <ProFormSelect
+                              key={field}
+                              name={field}
+                              label={
+                                field === 'order_type' ? '医嘱类型' : '医嘱分类'
+                              }
+                              disabled={
+                                !allowed(field) ||
+                                !classification?.[
+                                  field === 'order_type' ? 'type' : 'category'
+                                ].can_read ||
+                                (field === 'order_category' && !selectedType)
+                              }
+                              params={{
+                                revision,
+                                order_type: selectedType,
+                                current:
+                                  field === 'order_type'
+                                    ? selectedType
+                                    : selectedCategory,
+                              }}
+                              request={(params) =>
+                                classification?.[
+                                  field === 'order_type' ? 'type' : 'category'
+                                ].can_read
+                                  ? dictionaryOptions(
+                                      field === 'order_type'
+                                        ? 'type'
+                                        : 'category',
+                                      params,
+                                    )
+                                  : Promise.resolve(
+                                      context?.item[field]
+                                        ? [
+                                            {
+                                              value: context.item[field],
+                                              label: context.item[field],
+                                            },
+                                          ]
+                                        : [],
+                                    )
+                              }
+                              fieldProps={{
+                                'aria-label':
+                                  field === 'order_type'
+                                    ? '医嘱类型'
+                                    : '医嘱分类',
+                                showSearch: { filterOption: false },
+                                onChange: () => {
+                                  if (field === 'order_type')
+                                    form.setFieldsValue({ order_category: '' });
+                                },
+                              }}
+                              rules={[
+                                {
+                                  required: Boolean(
+                                    creating ||
+                                      context?.item.order_type ||
+                                      selectedType ||
+                                      selectedCategory,
+                                  ),
+                                  message: '请选择医嘱类型和分类',
+                                },
+                              ]}
+                              placeholder={
+                                field === 'order_category' && !selectedType
+                                  ? '请先选择医嘱类型'
+                                  : '请选择'
+                              }
+                            />
+                          ),
+                      )}
+                      {visible.has('disabled') && (
+                        <ProFormSwitch
+                          name="disabled"
+                          label="停用"
+                          disabled={!allowed('disabled')}
+                        />
+                      )}
+                      {visible.has('description') && (
+                        <ProFormTextArea
+                          formItemProps={{ className: shared.wide }}
+                          name="description"
+                          label="项目说明"
+                          disabled={!allowed('description')}
+                          fieldProps={{ maxLength: 2000 }}
+                        />
+                      )}
+                    </div>
+                  </ProCard>
+                  {(visible.has('order_term') ||
+                    visible.has('default_sessions')) && (
+                    <ProCard
+                      className={shared.formSection}
+                      title={
+                        <span className={shared.sectionTitle}>
+                          <SlidersOutlined />
+                          开立默认值
+                        </span>
+                      }
+                    >
+                      <div className={shared.formGrid}>
+                        {visible.has('order_term') && (
+                          <ProFormSelect
+                            name="order_term"
+                            label="默认医嘱期限"
+                            disabled={!allowed('order_term')}
+                            options={[
+                              { value: 'Long Term', label: '长期' },
+                              { value: 'Temporary', label: '临时' },
+                            ]}
+                          />
+                        )}
+                        {visible.has('default_sessions') && (
+                          <ProFormDigit
+                            name="default_sessions"
+                            label="默认次数"
+                            tooltip="开立医嘱时的默认执行次数，可在实际开立时调整。"
+                            disabled={!allowed('default_sessions')}
+                            min={1}
+                            max={10000}
+                            fieldProps={{ precision: 0 }}
+                            rules={[{ required: true, message: '请填写次数' }]}
+                          />
+                        )}
+                      </div>
+                    </ProCard>
                   )}
-                  {visible.has('order_term') && (
-                    <ProFormSelect
-                      name="order_term"
-                      label="默认医嘱期限"
-                      disabled={!allowed('order_term')}
-                      options={[
-                        { value: 'Long Term', label: '长期' },
-                        { value: 'Temporary', label: '临时' },
-                      ]}
-                    />
-                  )}
-                  {visible.has('default_sessions') && (
-                    <ProFormDigit
-                      name="default_sessions"
-                      label="默认次数"
-                      tooltip="开立医嘱时的默认执行次数，可在实际开立时调整。"
-                      disabled={!allowed('default_sessions')}
-                      min={1}
-                      max={10000}
-                      fieldProps={{ precision: 0 }}
-                      rules={[{ required: true, message: '请填写次数' }]}
-                    />
-                  )}
-                  {visible.has('description') && (
-                    <ProFormTextArea
-                      name="description"
-                      label="项目说明"
-                      disabled={!allowed('description')}
-                      fieldProps={{ maxLength: 2000 }}
-                    />
-                  )}
-                  {visible.has('disabled') && (
-                    <ProFormSwitch
-                      name="disabled"
-                      label="停用"
-                      disabled={!allowed('disabled')}
-                    />
-                  )}
-                </>
+                </div>
               ),
             },
             ...(visible.has('charge_items')
@@ -714,6 +631,15 @@ function OrderCatalog({
                         />
                       </>
                     ),
+                  },
+                ]
+              : []),
+            ...(!creating && context?.can_read_treatments
+              ? [
+                  {
+                    key: 'treatments',
+                    label: '可用治疗项目',
+                    children: <TreatmentLookup orderItem={context.item.name} />,
                   },
                 ]
               : []),

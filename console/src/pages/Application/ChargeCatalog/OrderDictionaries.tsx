@@ -1,7 +1,8 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
+  ProCard,
   type ProColumns,
   ProFormDigit,
   ProFormSelect,
@@ -11,7 +12,9 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import React, { useRef, useState } from 'react';
+import shared from './ChargeCatalog.module.css';
 import { errorMessage } from './feedback';
+import styles from './OrderDirectory.module.css';
 import { get, post, projectValues } from './service';
 
 export type DictionaryKind = 'type' | 'category';
@@ -189,36 +192,49 @@ export default function OrderDictionaries({
   return (
     <>
       {error && !editor && <Alert type="error" title={error} showIcon />}
-      <ProTable<Entry>
-        form={{ name: `order-${kind}-search` }}
-        rowKey="name"
-        actionRef={action}
-        columns={columns}
-        scroll={{ x: 850 }}
-        request={(params) =>
-          get('order_classification', 'get_entries', {
-            ...params,
-            kind,
-            page_size: params.pageSize,
-            pageSize: undefined,
-          })
-        }
-        onRequestError={(reason) => setError(errorMessage(reason))}
-        toolBarRender={() =>
-          rights.can_create
-            ? [
-                <Button
-                  key="create"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => open()}
-                >
-                  新增{label}
-                </Button>,
-              ]
-            : []
-        }
-      />
+      <ProCard className={shared.catalog}>
+        <header className={shared.header}>
+          <div className={shared.heading}>
+            <span className={shared.brand}>
+              <ApartmentOutlined />
+            </span>
+            <h2>{label}字典</h2>
+          </div>
+          {rights.can_create && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              aria-label={`新增${label}`}
+              onClick={() => open()}
+            >
+              新增{label}
+            </Button>
+          )}
+        </header>
+        <div className={shared.main}>
+          <ProTable<Entry>
+            className={shared.table}
+            size="middle"
+            search={{ labelWidth: 'auto', defaultCollapsed: false }}
+            headerTitle={`${label}列表`}
+            pagination={{ defaultPageSize: 20, showTotal: (n) => `共 ${n} 项` }}
+            form={{ name: `order-${kind}-search` }}
+            rowKey="name"
+            actionRef={action}
+            columns={columns}
+            scroll={{ x: 850 }}
+            request={(params) =>
+              get('order_classification', 'get_entries', {
+                ...params,
+                kind,
+                page_size: params.pageSize,
+                pageSize: undefined,
+              })
+            }
+            onRequestError={(reason) => setError(errorMessage(reason))}
+          />
+        </div>
+      </ProCard>
       <ModalForm
         name={`order-${kind}-editor`}
         form={form}
@@ -274,65 +290,67 @@ export default function OrderDictionaries({
         }}
       >
         {error && <Alert type="error" title={error} showIcon />}
-        {readable('code') && (
-          <ProFormText
-            name="code"
-            label="编码"
-            disabled={Boolean(editor?.row) || !writable('code')}
-            rules={[{ required: true, whitespace: true }]}
-            fieldProps={{ maxLength: 40 }}
-          />
-        )}
-        {readable(nameField) && (
-          <ProFormText
-            name={nameField}
-            label={`${label}名称`}
-            disabled={!writable(nameField)}
-            rules={[{ required: true, whitespace: true }]}
-            fieldProps={{ maxLength: 140 }}
-          />
-        )}
-        {kind === 'type' && readable('business_kind') && (
-          <ProFormSelect
-            name="business_kind"
-            label="业务性质"
-            tooltip="治疗用于治疗医嘱；评估仍从评估模板开立。被引用后不可更改。"
-            disabled={!writable('business_kind')}
-            options={[
-              { value: 'Treatment', label: '治疗' },
-              { value: 'Assessment', label: '评估' },
-            ]}
-            rules={[{ required: true }]}
-          />
-        )}
-        {kind === 'category' && readable('order_type') && (
-          <ProFormSelect
-            name="order_type"
-            label="所属医嘱类型"
-            disabled={!writable('order_type') || !canReadTypes}
-            params={{ current: editor?.row?.order_type }}
-            request={(params) => dictionaryOptions('type', params)}
-            fieldProps={{ showSearch: { filterOption: false } }}
-            rules={[{ required: true }]}
-          />
-        )}
-        {readable('sort_order') && (
-          <ProFormDigit
-            name="sort_order"
-            label="排序"
-            disabled={!writable('sort_order')}
-            min={0}
-            max={1000000}
-            fieldProps={{ precision: 0 }}
-          />
-        )}
-        {readable('disabled') && (
-          <ProFormSwitch
-            name="disabled"
-            label="停用"
-            disabled={!writable('disabled')}
-          />
-        )}
+        <div className={styles.dictForm}>
+          {readable('code') && (
+            <ProFormText
+              name="code"
+              label="编码"
+              disabled={Boolean(editor?.row) || !writable('code')}
+              rules={[{ required: true, whitespace: true }]}
+              fieldProps={{ maxLength: 40 }}
+            />
+          )}
+          {readable(nameField) && (
+            <ProFormText
+              name={nameField}
+              label={`${label}名称`}
+              disabled={!writable(nameField)}
+              rules={[{ required: true, whitespace: true }]}
+              fieldProps={{ maxLength: 140 }}
+            />
+          )}
+          {kind === 'type' && readable('business_kind') && (
+            <ProFormSelect
+              name="business_kind"
+              label="业务性质"
+              tooltip="治疗用于治疗医嘱；评估仍从评估模板开立。被引用后不可更改。"
+              disabled={!writable('business_kind')}
+              options={[
+                { value: 'Treatment', label: '治疗' },
+                { value: 'Assessment', label: '评估' },
+              ]}
+              rules={[{ required: true }]}
+            />
+          )}
+          {kind === 'category' && readable('order_type') && (
+            <ProFormSelect
+              name="order_type"
+              label="所属医嘱类型"
+              disabled={!writable('order_type') || !canReadTypes}
+              params={{ current: editor?.row?.order_type }}
+              request={(params) => dictionaryOptions('type', params)}
+              fieldProps={{ showSearch: { filterOption: false } }}
+              rules={[{ required: true }]}
+            />
+          )}
+          {readable('sort_order') && (
+            <ProFormDigit
+              name="sort_order"
+              label="排序"
+              disabled={!writable('sort_order')}
+              min={0}
+              max={1000000}
+              fieldProps={{ precision: 0 }}
+            />
+          )}
+          {readable('disabled') && (
+            <ProFormSwitch
+              name="disabled"
+              label="停用"
+              disabled={!writable('disabled')}
+            />
+          )}
+        </div>
       </ModalForm>
     </>
   );

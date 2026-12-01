@@ -3,7 +3,7 @@ import {
   EditableProTable,
   type ProColumns,
 } from '@ant-design/pro-components';
-import { Alert, Button, DatePicker, Select, Space } from 'antd';
+import { Alert, Button, DatePicker, Select } from 'antd';
 import dayjs from 'dayjs';
 import React, {
   forwardRef,
@@ -13,6 +13,7 @@ import React, {
   useState,
 } from 'react';
 import { errorMessage } from './feedback';
+import styles from './OrderDirectory.module.css';
 import {
   type DirectCharge,
   get,
@@ -72,7 +73,10 @@ export default forwardRef<ChargesHandle, Props>(function OrderItemCharges(
   useEffect(() => {
     let active = true;
     setPrices({});
-    if (!priceList || !canReadPrices) return;
+    if (!priceList || !canReadPrices || codesKey === '[]') {
+      setPricing(false);
+      return;
+    }
     setPricing(true);
     setError(undefined);
     get<typeof prices>('charge_price_api', 'get_item_prices', {
@@ -214,28 +218,30 @@ export default forwardRef<ChargesHandle, Props>(function OrderItemCharges(
           ? `${price.amount} ${price.currency}`
           : price?.status === 'ambiguous'
             ? '有效价格冲突'
-            : pricing
-              ? '查询中'
-              : '未配置有效价格';
+            : price?.status === 'missing'
+              ? '未配置有效价格'
+              : pricing && row.item_code
+                ? '查询中'
+                : '—';
       },
     },
     { title: '操作', valueType: 'option', width: 90, hideInTable: !editable },
   ];
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <div className={styles.chargePanel}>
       <Alert
         showIcon
         type="info"
-        title="收费关联与医嘱项目一起保存，仅对之后提交的医嘱生效。单价按所选价目表和服务日期查询。"
+        title="收费明细随医嘱项目一起保存，保存后的变更用于之后提交的医嘱。"
       />
       {error && <Alert showIcon type="error" title={error} />}
       {canReadPrices && (
-        <Space wrap>
+        <section className={styles.chargePreview} aria-label="价格预览">
+          <strong>价格预览</strong>
           <Select
             aria-label="预览价目表"
             placeholder="选择价目表预览价格"
             allowClear
-            style={{ width: 240 }}
             value={priceList}
             options={priceLists}
             onChange={setPriceList}
@@ -248,11 +254,12 @@ export default forwardRef<ChargesHandle, Props>(function OrderItemCharges(
               if (value) setOnDate(value);
             }}
           />
-        </Space>
+        </section>
       )}
       <EditableProTable<DirectCharge>
         rowKey="_key"
-        headerTitle="关联收费项目"
+        headerTitle={`收费明细（${rows.length}）`}
+        size="middle"
         search={false}
         options={false}
         value={rows}
@@ -307,6 +314,6 @@ export default forwardRef<ChargesHandle, Props>(function OrderItemCharges(
             : []
         }
       />
-    </Space>
+    </div>
   );
 });
