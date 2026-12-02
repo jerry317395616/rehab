@@ -161,8 +161,7 @@ it.each([false, true])(
         server.get.mock.calls.some(([, method]) => method === 'get_orders'),
       )
       .toBe(true);
-    const expand = page.getByText(/^(展开|Expand)$/);
-    if (expand.elements().length) await expand.first().click();
+    await page.getByRole('button', { name: '更多筛选' }).click();
     if (canFilter) {
       await expect
         .element(page.getByRole('combobox', { name: /^责任治疗师/ }))

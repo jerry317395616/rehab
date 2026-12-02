@@ -1,9 +1,21 @@
-import { ProDescriptions, ProTable } from '@ant-design/pro-components';
+import { CalendarOutlined } from '@ant-design/icons';
+import { ProCard, ProDescriptions } from '@ant-design/pro-components';
 import { history } from '@umijs/max';
-import { Alert, Button, Drawer, Result, Spin, Tabs } from 'antd';
+import {
+  Alert,
+  Button,
+  Drawer,
+  Flex,
+  Result,
+  Spin,
+  Tabs,
+  Tag,
+  Typography,
+} from 'antd';
 import { useEffect, useState } from 'react';
-import { OpsSection } from '../OpsWorkspace';
+import { OpsDetailTable, OpsSection } from '../OpsWorkspace';
 import TreatmentTasks from '../TherapyCatalog/TreatmentTasks';
+import styles from './dispatch.module.css';
 import {
   api,
   type Detail,
@@ -24,63 +36,108 @@ export default function DetailDrawer({
 }) {
   const [detail, setDetail] = useState<Detail>(),
     [error, setError] = useState<string>(),
-    [booking, setBooking] = useState(false);
+    [booking, setBooking] = useState(false),
+    [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
+    setError(undefined);
     api<Detail>('get_detail', { name })
       .then((v) => active && setDetail(v))
       .catch((e) => active && setError(errorMessage(e)));
     return () => {
       active = false;
     };
-  }, [name]);
+  }, [name, attempt]);
   const row = detail?.row;
+  const openBooking = () => {
+    if (!row) return;
+    if (!bookingRoute) {
+      setBooking(true);
+      return;
+    }
+    const [pathname, query] = bookingRoute.split('?');
+    const params = new URLSearchParams(query);
+    params.set('order', row.name);
+    params.set('date', row.starts_on);
+    history.push(`${pathname}?${params}`);
+  };
   return (
     <Drawer
       title="治疗分派详情"
       open
       onClose={onClose}
-      size="min(1100px, 100vw)"
+      size="min(920px, 100vw)"
       destroyOnHidden
-      footer={<Button onClick={onClose}>关闭</Button>}
+      footer={
+        <Flex justify="end" gap={8} wrap>
+          <Button onClick={onClose}>关闭</Button>
+          {row?.can_book && (
+            <Button
+              type="primary"
+              icon={<CalendarOutlined />}
+              onClick={openBooking}
+            >
+              进入本医嘱预约
+            </Button>
+          )}
+        </Flex>
+      }
     >
       {error ? (
-        <Result status="warning" title="无法读取治疗分派" subTitle={error} />
+        <Result
+          status="warning"
+          title="无法读取治疗分派"
+          subTitle={error}
+          extra={
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              重试
+            </Button>
+          }
+        />
       ) : !detail || !row ? (
         <Spin />
       ) : (
-        <>
-          <OpsSection title="分派概况">
-            {' '}
-            <ProDescriptions
-              column={{ xs: 1, sm: 2 }}
-              dataSource={row}
-              columns={[
-                { title: '患者', dataIndex: 'patient_name' },
-                { title: '具体医嘱', dataIndex: 'name' },
-                { title: '治疗项目', dataIndex: 'therapy_type' },
-                {
-                  title: '分派状态',
-                  dataIndex: 'dispatch_status',
-                  valueEnum: states,
-                },
-              ]}
-            />
-          </OpsSection>
+        <Flex vertical gap={12} className={styles.drawerBody}>
+          <ProCard
+            size="small"
+            variant="outlined"
+            className={styles.detailSummary}
+          >
+            <Flex vertical gap={6}>
+              <Flex wrap align="center" justify="space-between" gap={6}>
+                <h3>{row.patient_name || row.patient}</h3>
+                <Tag
+                  color={
+                    row.dispatch_status === 'Assigned'
+                      ? 'green'
+                      : row.dispatch_status === 'Returned'
+                        ? 'volcano'
+                        : 'blue'
+                  }
+                >
+                  {states[row.dispatch_status as keyof typeof states] ||
+                    row.dispatch_status}
+                </Tag>
+              </Flex>
+              <Typography.Text strong>{row.therapy_type}</Typography.Text>
+              <Typography.Text type="secondary">
+                {row.name} · {row.company} · {row.clinical_department}
+              </Typography.Text>
+            </Flex>
+          </ProCard>
           {row.notice && <Alert type="warning" showIcon title={row.notice} />}
           <Tabs
+            tabBarGutter={14}
             items={[
               {
                 key: 'order',
                 label: '医嘱与责任',
                 children: (
-                  <>
+                  <OpsSection title="医嘱与责任">
                     <ProDescriptions
-                      column={1}
+                      column={{ xs: 1, sm: 2 }}
                       dataSource={row}
                       columns={[
-                        { title: '机构', dataIndex: 'company' },
-                        { title: '科室', dataIndex: 'clinical_department' },
                         {
                           title: '就诊场景',
                           dataIndex: 'care_setting',
@@ -118,7 +175,15 @@ export default function DetailDrawer({
                         { title: '责任生效时间', dataIndex: 'effective_from' },
                         {
                           title: '治疗要求与注意事项',
-                          render: () => detail.clinical_notes,
+                          span: 'filled',
+                          render: () =>
+                            detail.clinical_notes ? (
+                              <span className={styles.reason}>
+                                {detail.clinical_notes}
+                              </span>
+                            ) : (
+                              '—'
+                            ),
                         },
                       ]}
                     />
@@ -126,41 +191,23 @@ export default function DetailDrawer({
                       <Alert
                         type="warning"
                         showIcon
-                        title="医嘱待医生复核，可先准备责任分派。"
+                        title="按医嘱状态及业务条件办理，医嘱授权后可核对预约资格。"
                       />
                     )}
-                    {row.can_book && (
-                      <Button
-                        type="primary"
-                        onClick={() => {
-                          if (!bookingRoute) {
-                            setBooking(true);
-                            return;
-                          }
-                          const [pathname, query] = bookingRoute.split('?');
-                          const params = new URLSearchParams(query);
-                          params.set('order', row.name);
-                          params.set('date', row.starts_on);
-                          history.push(`${pathname}?${params}`);
-                        }}
-                      >
-                        进入本医嘱预约
-                      </Button>
-                    )}
-                  </>
+                  </OpsSection>
                 ),
               },
               {
                 key: 'tasks',
-                label: '已有预约与任务',
+                label: '预约与任务',
                 children: (
-                  <>
+                  <Flex vertical gap={12}>
                     <Alert
                       type="info"
                       showIcon
                       title="显示最近100条有权读取的治疗任务。本页分派不会改动这些记录；任务改派须另行确认影响和交接。"
                     />
-                    <ProTable
+                    <OpsDetailTable
                       rowKey="name"
                       dataSource={detail.tasks}
                       search={false}
@@ -183,14 +230,14 @@ export default function DetailDrawer({
                         { title: '状态', dataIndex: 'status' },
                       ]}
                     />
-                  </>
+                  </Flex>
                 ),
               },
               {
                 key: 'history',
                 label: '分派历史',
                 children: (
-                  <ProTable
+                  <OpsDetailTable
                     rowKey="name"
                     dataSource={detail.history}
                     search={false}
@@ -213,16 +260,22 @@ export default function DetailDrawer({
                         valueType: 'dateTime',
                       },
                       { title: '办理人', dataIndex: 'actor' },
-                      { title: '说明', dataIndex: 'reason' },
+                      {
+                        title: '说明',
+                        dataIndex: 'reason',
+                        render: (_, record) => (
+                          <span className={styles.reason}>{record.reason}</span>
+                        ),
+                      },
                     ]}
                   />
                 ),
               },
               {
                 key: 'queue',
-                label: '组内待办记录',
+                label: '组内待办',
                 children: (
-                  <ProTable
+                  <OpsDetailTable
                     rowKey="name"
                     dataSource={detail.queue}
                     search={false}
@@ -271,7 +324,7 @@ export default function DetailDrawer({
               />
             </Drawer>
           )}
-        </>
+        </Flex>
       )}
     </Drawer>
   );

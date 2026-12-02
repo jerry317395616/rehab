@@ -1,0 +1,333 @@
+.workspace {
+  container: dispatch / inline-size;
+  min-width: 0;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgb(22 45 49 / 5%);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 22px 24px 12px;
+}
+
+.header h2 {
+  margin: 0 0 3px;
+  font-size: 19px;
+  font-weight: 650;
+  color: var(--ant-color-text-heading, #1c3037);
+}
+
+.headerIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: #e5f3ef;
+  color: #176658;
+  font-size: 21px;
+}
+
+.help {
+  max-width: min(290px, 75vw);
+}
+
+.tabs {
+  padding-inline: 24px;
+}
+
+.tabs > [class~="ant-tabs-nav"] {
+  margin-bottom: 0;
+}
+
+.filters {
+  padding: 16px 24px;
+  background: var(--ant-color-fill-quaternary, #f7fafb);
+  border-bottom: 1px solid var(--ant-color-border-secondary, #edf0f2);
+}
+
+.formRow,
+.extraFilters {
+  display: grid;
+  gap: 12px 16px;
+  align-items: end;
+}
+
+.formRow {
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1fr) auto;
+}
+
+.extraFilters {
+  grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--ant-color-border-secondary, #edf0f2);
+}
+
+.filters [class~="ant-form-item"] {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.filters [class~="ant-form-item-label"] {
+  padding-bottom: 4px;
+}
+
+.results {
+  padding: 0 24px 16px;
+}
+
+.resultBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 10px;
+}
+
+.cellStack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cellStack > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.meta,
+.notice {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.meta {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--ant-color-text-secondary, #52636b);
+}
+
+.cellStack .notice {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.statusTag {
+  margin-inline-end: 0;
+  white-space: normal;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.results .actionHead {
+  text-align: end;
+}
+
+.loadingSpace {
+  min-height: 74px;
+}
+
+.results [class~="ant-table-pagination"] {
+  row-gap: 6px;
+}
+
+@container dispatch (max-width: 920px) {
+  .formRow {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  .filterActions {
+    grid-column: 1 / -1;
+  }
+
+  .results [class~="ant-table-container"] table {
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .results [class~="ant-table-container"] colgroup {
+    display: none;
+  }
+
+  .results [class~="ant-table-thead"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .results [class~="ant-table-tbody"] {
+    display: block;
+  }
+
+  .results [class~="ant-table-tbody"] > tr[class~="ant-table-row"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(104px, 0.9fr);
+    gap: 10px 14px;
+    margin-bottom: 10px;
+    padding: 14px;
+    border: 1px solid var(--ant-color-border-secondary, #e3e9eb);
+    border-radius: 12px;
+  }
+
+  .workspace
+    .results
+    [class~="ant-table-tbody"]
+    > tr[class~="ant-table-row"]
+    > td:is(
+      .patientCell,
+      .therapyCell,
+      .statusCell,
+      .responsibilityCell,
+      .remainingCell,
+      .actionCell
+    ) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .statusCell {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .actionCell {
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .responsibilityCell::before,
+  .remainingCell::before {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12px;
+    color: var(--ant-color-text-secondary, #52636b);
+  }
+
+  .responsibilityCell::before {
+    content: "责任治疗师 / 治疗组";
+  }
+
+  .remainingCell::before {
+    content: "剩余次数";
+  }
+}
+
+@container dispatch (max-width: 480px) {
+  .header,
+  .tabs,
+  .filters,
+  .results {
+    padding-inline: 12px;
+  }
+
+  .header {
+    padding-top: 14px;
+    gap: 8px;
+  }
+
+  .header h2 {
+    font-size: 17px;
+  }
+
+  .headerIcon {
+    width: 36px;
+    height: 36px;
+    font-size: 17px;
+  }
+
+  .tabs [class~="ant-tabs-tab"] + [class~="ant-tabs-tab"] {
+    margin-inline-start: 16px;
+  }
+
+  .formRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filters {
+    padding-block: 12px;
+  }
+
+  .results [class~="ant-table-tbody"] > tr[class~="ant-table-row"] {
+    padding: 12px;
+  }
+
+  .workspace
+    .results
+    [class~="ant-table-tbody"]
+    > tr[class~="ant-table-row"]
+    > td.actionCell {
+    grid-column: 1 / -1;
+    padding-top: 9px;
+    border-top: 1px solid var(--ant-color-border-secondary, #edf0f2);
+  }
+
+  .remainingCell::before {
+    display: inline-block;
+    margin-inline-end: 6px;
+    margin-bottom: 0;
+  }
+}
+
+.detailSummary,
+.changeSummary {
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.detailSummary h3,
+.changeSummary h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.drawerBody {
+  overflow-wrap: anywhere;
+}
+
+.drawerBody [class~="ant-descriptions"] {
+  padding-block: 4px;
+}
+
+.drawerBody [class~="ant-descriptions-item-label"] {
+  white-space: normal;
+}
+
+.previewGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 10px;
+}
+
+.reviewStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reason {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -1,14 +1,16 @@
 import {
   ModalForm,
+  ProCard,
   ProDescriptions,
   ProFormDateTimePicker,
   ProFormSelect,
   ProFormTextArea,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form } from 'antd';
+import { Alert, App, Button, Flex, Form, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { OpsReview, OpsReviewSteps, OpsSection } from '../OpsWorkspace';
+import styles from './dispatch.module.css';
 import {
   type Action,
   actions,
@@ -38,7 +40,9 @@ export default function ChangeModal({
   const choose = action === 'assign' || action === 'adjust';
   const [loadingTime, setLoadingTime] = useState(choose);
   const [clockAttempt, setClockAttempt] = useState(0);
+  const [clockError, setClockError] = useState<string>();
   const [lookupError, setLookupError] = useState<string>();
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const team = Form.useWatch('team', form),
     effective = Form.useWatch('effective_from', form);
   const at =
@@ -69,7 +73,7 @@ export default function ChangeModal({
             : earliest.format('YYYY-MM-DD HH:mm:00'),
         );
       })
-      .catch((reason) => active && setLookupError(errorMessage(reason)))
+      .catch((reason) => active && setClockError(errorMessage(reason)))
       .finally(() => active && setLoadingTime(false));
     return () => {
       active = false;
@@ -79,16 +83,16 @@ export default function ChangeModal({
     <ModalForm
       scrollToFirstError={{ block: 'center', focus: true }}
       name="treatment-dispatch-change"
-      title={`${actions[action]} · 预览与确认`}
+      title={actions[action]}
       open
       form={form}
-      width="min(900px, 100vw)"
+      width="min(760px, calc(100vw - 24px))"
       initialValues={{ team: row.team }}
       modalProps={{
         destroyOnHidden: true,
         closable: !working,
         keyboard: !working,
-        mask: { closable: !working },
+        mask: { closable: false },
       }}
       onOpenChange={(open) => {
         if (!open) close();
@@ -110,6 +114,7 @@ export default function ChangeModal({
           </Button>,
           <Button
             key="preview"
+            type={preview ? 'default' : 'primary'}
             disabled={working || loadingTime}
             loading={working && !preview}
             onClick={() => props.form?.submit()}
@@ -120,6 +125,7 @@ export default function ChangeModal({
             key="confirm"
             type="primary"
             disabled={!preview?.can_confirm || working}
+            danger={action === 'clear' || action === 'withdraw'}
             loading={working && Boolean(preview)}
             onClick={async () => {
               if (!preview?.can_confirm || busy.current) return;
@@ -175,26 +181,33 @@ export default function ChangeModal({
         return false;
       }}
     >
-      <Alert
-        type="info"
-        showIcon
-        title={`${row.patient_name} · ${row.therapy_type}`}
-        description={`仅维护这条医嘱的责任分派。时间按站点设置（${options.timezone}）；已有预约、治疗任务和收费不随本次操作改变。`}
-      />
+      <ProCard size="small" variant="outlined" className={styles.changeSummary}>
+        <Flex vertical gap={5}>
+          <Flex justify="space-between" align="center" wrap gap={6}>
+            <h3>{row.patient_name || row.patient}</h3>
+            <Tag>{row.name}</Tag>
+          </Flex>
+          <Typography.Text strong>{row.therapy_type}</Typography.Text>
+          <Typography.Text type="secondary">
+            {[row.company, row.clinical_department].filter(Boolean).join(' · ')}
+          </Typography.Text>
+        </Flex>
+      </ProCard>
       <OpsReviewSteps preview={Boolean(preview)} />
       {error && <Alert type="error" showIcon title={error} />}
-      {lookupError && (
+      {clockError && (
         <Alert
           type="warning"
           showIcon
-          title={lookupError}
+          title="未能读取站点时间"
+          description={clockError}
           action={
             <Button
               size="small"
               disabled={working || loadingTime}
               onClick={() => {
                 lookup.current += 1;
-                setLookupError(undefined);
+                setClockError(undefined);
                 setLoadingTime(true);
                 setPreview(undefined);
                 setCandidate(undefined);
@@ -210,129 +223,188 @@ export default function ChangeModal({
           }
         />
       )}
-      <OpsSection title="分派对象与生效时间" columns={2}>
-        {(choose || action === 'enqueue') && (
-          <ProFormSelect
-            name="team"
-            label="治疗组"
-            rules={[{ required: true }]}
-            params={{ name: row.name }}
-            request={({ keyWords }) =>
-              api<Choice[]>('teams', {
-                name: row.name,
-                keyword: keyWords || '',
-              })
-            }
-            fieldProps={{ showSearch: true, filterOption: false }}
-            disabled={working}
-          />
-        )}
-        {choose && (
-          <>
-            <ProFormDateTimePicker
-              name="effective_from"
-              label="分派生效时间"
-              rules={[{ required: true }]}
-              fieldProps={{
-                format: 'YYYY-MM-DD HH:mm',
-                placeholder: loadingTime
-                  ? '正在读取站点时间'
-                  : '请选择生效时间',
-              }}
-              disabled={working || loadingTime}
-            />
+      {(choose || action === 'enqueue') && (
+        <OpsSection title="分派设置" columns={2}>
+          {(choose || action === 'enqueue') && (
             <ProFormSelect
-              name="therapist"
-              label="责任治疗师"
+              name="team"
+              label="治疗组"
               rules={[{ required: true }]}
-              params={{ team, at }}
-              request={async ({ keyWords }) => {
-                if (!team || !at) return [];
-                const requestId = ++lookup.current;
-                setLookupError(undefined);
-                try {
-                  return await api<Choice[]>('people', {
-                    name: row.name,
-                    team,
-                    effective_from: at,
-                    keyword: keyWords || '',
-                  });
-                } catch (reason) {
-                  if (requestId === lookup.current)
-                    setLookupError(errorMessage(reason));
-                  return [];
-                }
-              }}
+              params={{ name: row.name }}
+              request={({ keyWords }) =>
+                api<Choice[]>('teams', {
+                  name: row.name,
+                  keyword: keyWords || '',
+                })
+              }
               fieldProps={{
                 showSearch: true,
                 filterOption: false,
-                notFoundContent: lookupError ? '候选人查询失败' : undefined,
-                onChange: (_, option) =>
-                  setCandidate(
-                    option && !Array.isArray(option)
-                      ? (option as Choice)
-                      : undefined,
-                  ),
+                notFoundContent:
+                  '没有匹配的治疗组，请核对机构、科室和治疗组状态。',
               }}
-              disabled={working || loadingTime || !team || !at}
+              disabled={working}
             />
-            {candidate && (
-              <Alert
-                type="info"
-                showIcon
-                title={
-                  candidate.has_shift === true
-                    ? '未来7天可读取到该项目班次，具体预约时段仍须校验。'
-                    : '未来7天尚未核实可预约班次，本次可以先确定责任人。'
-                }
-                description={
-                  candidate.visible_booked_minutes == null
-                    ? '当前权限下未核实预约工作量。'
-                    : `未来7天可见的主责预约工作量：${candidate.visible_booked_minutes} 分钟；协作占用和其他冲突在具体预约时再次校验。`
-                }
+          )}
+          {choose && (
+            <>
+              <ProFormDateTimePicker
+                name="effective_from"
+                label="分派生效时间"
+                extra={`站点时区 ${options.timezone}`}
+                rules={[{ required: true }]}
+                fieldProps={{
+                  format: 'YYYY-MM-DD HH:mm',
+                  placeholder: loadingTime
+                    ? '正在读取站点时间'
+                    : '请选择生效时间',
+                }}
+                disabled={working || loadingTime}
               />
-            )}
-          </>
-        )}
+              <ProFormSelect
+                name="therapist"
+                label="责任治疗师"
+                rules={[{ required: true }]}
+                params={{ team, at, lookupAttempt }}
+                extra={
+                  !team || !at
+                    ? '选择治疗组和生效时间后查询候选人。'
+                    : undefined
+                }
+                request={async ({ keyWords }) => {
+                  if (!team || !at) return [];
+                  const requestId = ++lookup.current;
+                  setLookupError(undefined);
+                  try {
+                    return await api<Choice[]>('people', {
+                      name: row.name,
+                      team,
+                      effective_from: at,
+                      keyword: keyWords || '',
+                    });
+                  } catch (reason) {
+                    if (requestId === lookup.current)
+                      setLookupError(errorMessage(reason));
+                    return [];
+                  }
+                }}
+                fieldProps={{
+                  showSearch: true,
+                  filterOption: false,
+                  notFoundContent: lookupError
+                    ? '候选人查询失败'
+                    : '无匹配的治疗师。请核对治疗组成员有效期、人员项目对照及本次生效时间。',
+                  placeholder: '搜索治疗师姓名',
+                  onChange: (_, option) =>
+                    setCandidate(
+                      option && !Array.isArray(option)
+                        ? (option as Choice)
+                        : undefined,
+                    ),
+                }}
+                disabled={working || loadingTime || !team || !at}
+              />
+              {lookupError && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="无法查询责任治疗师"
+                  description={lookupError}
+                  action={
+                    <Button
+                      size="small"
+                      disabled={working}
+                      onClick={() => setLookupAttempt((value) => value + 1)}
+                    >
+                      重试
+                    </Button>
+                  }
+                />
+              )}
+              {candidate && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={
+                    candidate.has_shift === true
+                      ? '未来7天可读取到该项目班次，具体预约时段仍须校验。'
+                      : '未来7天尚未核实可预约班次，本次可以先确定责任人。'
+                  }
+                  description={
+                    candidate.visible_booked_minutes == null
+                      ? '当前权限下未核实预约工作量。'
+                      : `未来7天可见的主责预约工作量：${candidate.visible_booked_minutes} 分钟；协作占用和其他冲突在具体预约时再次校验。`
+                  }
+                />
+              )}
+            </>
+          )}
+        </OpsSection>
+      )}
+      <OpsSection title="办理说明">
         <ProFormTextArea
           name="reason"
-          label="办理说明"
-          rules={[{ required: true }, { max: 1000 }]}
+          rules={[
+            { required: true, whitespace: true, message: '请填写办理原因' },
+            { max: 1000 },
+          ]}
+          fieldProps={{
+            placeholder: '填写本次分派变更的原因',
+            'aria-label': '办理说明',
+            rows: 3,
+            maxLength: 1000,
+          }}
           disabled={working}
         />
       </OpsSection>
       {preview && (
         <OpsReview>
-          <Alert
-            type="success"
-            showIcon
-            title="预览通过，请核对责任变更后确认。"
-          />
-          {preview.warnings.map((warning) => (
-            <Alert key={warning} type="warning" showIcon title={warning} />
-          ))}
-          <ProDescriptions
-            column={1}
-            columns={[
-              {
-                title: '原责任治疗师',
-                render: () => preview.before.responsibility,
-              },
-              { title: '原治疗组', render: () => preview.before.team_label },
-              {
-                title: '变更后责任',
-                render: () => preview.after.responsibility || '撤回待办',
-              },
-              {
-                title: '变更后治疗组',
-                render: () => preview.after.team_label || '—',
-              },
-              {
-                title: '生效时间',
-                render: () => preview.after.effective_from || '确认后生效',
-              },
-            ]}
-          />
+          <div className={styles.reviewStack}>
+            <div className={styles.previewGrid}>
+              <ProCard size="small" variant="outlined" title="当前责任">
+                <ProDescriptions
+                  column={1}
+                  columns={[
+                    {
+                      title: '责任治疗师',
+                      render: () => preview.before.responsibility,
+                    },
+                    {
+                      title: '治疗组',
+                      render: () => preview.before.team_label,
+                    },
+                    {
+                      title: '生效时间',
+                      render: () => preview.before.effective_from || '—',
+                    },
+                  ]}
+                />
+              </ProCard>
+              <ProCard size="small" variant="outlined" title="确认后">
+                <ProDescriptions
+                  column={1}
+                  columns={[
+                    {
+                      title: '责任治疗师',
+                      render: () => preview.after.responsibility || '撤回待办',
+                    },
+                    {
+                      title: '治疗组',
+                      render: () => preview.after.team_label || '—',
+                    },
+                    {
+                      title: '生效时间',
+                      render: () =>
+                        preview.after.effective_from || '确认后生效',
+                    },
+                  ]}
+                />
+              </ProCard>
+            </div>
+            {preview.warnings.map((warning) => (
+              <Alert key={warning} type="warning" showIcon title={warning} />
+            ))}
+          </div>
         </OpsReview>
       )}
     </ModalForm>
