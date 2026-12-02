@@ -142,6 +142,47 @@ it('looks ahead only on request, checks resources each day, and stops at the ord
   expect(onDateChange).not.toHaveBeenCalled();
 });
 
+it('explains the project mismatch, shows readable shift coverage, and keeps booking disabled', async () => {
+  await page.viewport(390, 840);
+  const reason = '责任治疗师没有覆盖完整治疗时长和项目的已核验班次。';
+  const summary =
+    '责任治疗师当天有已核验班次，班次适用项目未覆盖「运动训练」。';
+  const shift = '可见已核验班次 08:00–20:00，适用项目：言语训练、平衡训练。';
+  api.read.mockResolvedValue({
+    ...planning,
+    order: { ...planning.order, end_date: date },
+  });
+  api.slots.mockResolvedValue({
+    slots: [],
+    reasons: [reason, '该时段没有匹配所选治疗师的有效责任分派。'],
+    reason_details: {
+      [reason]: {
+        summary,
+        lines: [shift],
+        next_step: '请在「排班明细管理」核对责任治疗师的项目和时段。',
+      },
+    },
+  });
+  await render(panel({ onDateChange: vi.fn() }));
+  await expect.element(page.getByText(summary)).toBeVisible();
+  await expect.element(page.getByText(shift)).toBeVisible();
+  await expect
+    .element(page.getByText(`治疗日期 ${date} · 单次 30 分钟`))
+    .toBeVisible();
+  await expect
+    .element(page.getByText('此医嘱有效期截至当天，无法预约到之后的日期。'))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: '查找未来 7 天可约日' }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('button', { name: '确认预约' }))
+    .toBeDisabled();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(391);
+  await page.getByRole('button', { name: '刷新可约时段' }).click();
+  await expect.element(page.getByText(summary)).toBeVisible();
+});
+
 it('ignores a late available-day response after switching orders', async () => {
   let finish!: (value: { slots: Slot[]; reasons: string[] }) => void;
   api.read.mockResolvedValue(planning);

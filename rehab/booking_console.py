@@ -19,6 +19,10 @@ class BookingSearchLimitError(frappe.ValidationError):
     """The pending order query needs a narrower search before eligibility checks."""
 
 
+SHIFT_GAP = "责任治疗师没有覆盖完整治疗时长和项目的已核验班次。"
+ASSIGNMENT_GAP = "该时段没有匹配所选治疗师的有效责任分派。"
+
+
 def can_book():
     return A.can(S.TASK, "create") and S._planner()
 
@@ -228,6 +232,62 @@ def duration_for_booking(order, prescription):
     return None
 
 
+def shift_gap_detail(order, day_filters, day_start, duration, therapists, eligible_shifts):
+    fields = ("therapist", "therapy_type", "starts_at", "ends_at", "enabled",
+              "verified_by", "credential_reference")
+    same_project = any(shift.therapist in therapists for shift in eligible_shifts)
+    if same_project:
+        summary = f"项目「{order.therapy_type}」的已核验班次无法覆盖本次所需的连续 {duration:g} 分钟。"
+    else:
+        summary = f"当天没有覆盖项目「{order.therapy_type}」的启用且已核验班次。"
+    detail = dict(summary=summary, lines=[], next_step=(
+        "请在「排班明细管理」核对责任治疗师的项目和时段。需补排时，请在「排班计划管理」生成覆盖该项目的已核验班次。"
+    ))
+    # Eligibility can use internal staffing data. Only expose examples from the
+    # caller's readable shifts, and omit project identifiers they cannot read.
+    if not A.can("Rehab Staff Shift", "read") or not set(fields).issubset(A.fields("Rehab Staff Shift", fields)):
+        return detail
+    rows = A.query("Rehab Staff Shift", fields=list(fields), filters={
+        **day_filters, "therapist": ["in", sorted(therapists)],
+    }, order_by="starts_at asc, ends_at asc, therapy_type asc", limit=51)
+    if len(rows) > 50:
+        return detail
+
+    verified = [row for row in rows if row.enabled and row.verified_by and row.credential_reference]
+    examples = [row for row in verified if (row.therapy_type == order.therapy_type) == same_project]
+    if not same_project and examples:
+        detail["summary"] = f"责任治疗师当天有已核验班次，班次适用项目未覆盖「{order.therapy_type}」。"
+    if not same_project:
+        for row in rows:
+            if row.therapy_type == order.therapy_type and row not in verified:
+                note = "该项目已有班次，状态为停用。" if not row.enabled else "该项目已有启用班次，资质核验尚未完成。"
+                if note not in detail["lines"]:
+                    detail["lines"].append(note)
+
+    projects = {row.therapy_type for row in examples}
+    visible_projects = {
+        row.name for row in A.query("Therapy Type", fields=["name"],
+                                  filters={"name": ["in", sorted(projects)]}, limit=None)
+    } if projects else set()
+    windows = {}
+    for row in examples:
+        left, right = get_datetime(row.starts_at), get_datetime(row.ends_at)
+        window = (
+            left.strftime("%H:%M" if left.date() == day_start.date() else "%m-%d %H:%M"),
+            right.strftime("%H:%M" if right.date() == day_start.date() else "%m-%d %H:%M"),
+        )
+        readable_labels = windows.setdefault(window, set())
+        if row.therapy_type in visible_projects:
+            readable_labels.add(row.therapy_type)
+    for (left, right), projects_at_time in list(windows.items())[:3]:
+        sample = sorted(projects_at_time)
+        project_text = "、".join(sample[:4]) + (" 等" if len(sample) > 4 else "")
+        detail["lines"].append(
+            f"可见已核验班次 {left}–{right}" + (f"，适用项目：{project_text}。" if project_text else "。")
+        )
+    return detail
+
+
 @business_whitelist(methods=["POST"])
 def slots(data):
     from rehab.therapy_resource_rules import identifiers
@@ -267,13 +327,15 @@ def slots(data):
     )
     staff_required = uses_staff(order, task.name if task else None)
     staff = {task.assigned_to} if task else {r.assigned_to for r in rule_history if r.action == "Set"}
+    day_filters = {"company": order.company, "department": order.clinical_department,
+                   "starts_at": ["<", end], "ends_at": [">", start]}
     shifts = frappe.get_all("Rehab Staff Shift", filters={
-        "company": order.company, "department": order.clinical_department, "therapy_type": order.therapy_type,
-        "therapist": ["in", list(staff)], "enabled": 1, "starts_at": ["<", end], "ends_at": [">", start],
+        **day_filters, "therapy_type": order.therapy_type, "therapist": ["in", list(staff)], "enabled": 1,
         "verified_by": ["is", "set"], "credential_reference": ["!=", ""],
     }, fields=["therapist", "starts_at", "ends_at"]) if staff_required and staff else []
     mode = task.get("rehab_booking_mode") or "Advance" if task else "Advance"
     results, reasons = [], {}
+    missing_shift = set()
 
     def add_reason(reason):
         reasons[reason] = reasons.get(reason, 0) + 1
@@ -290,13 +352,14 @@ def slots(data):
         person = task.assigned_to if task else rule.assigned_to if rule else None
         team = task.therapy_team if task else rule.therapy_team if rule else None
         if not person or value.get("therapist") and person != value["therapist"]:
-            add_reason("该时段没有匹配所选治疗师的有效责任分派。")
+            add_reason(ASSIGNMENT_GAP)
             continue
         if staff_required and not any(
             shift.therapist == person and get_datetime(shift.starts_at) <= left and get_datetime(shift.ends_at) >= right
             for shift in shifts
         ):
-            add_reason("责任治疗师没有覆盖完整治疗时长和项目的已核验班次。")
+            missing_shift.add(person)
+            add_reason(SHIFT_GAP)
             continue
         messages = list(frappe.local.message_log or [])
         try:
@@ -318,7 +381,23 @@ def slots(data):
     names = labels([row["assigned_to"] for row in results])
     for row in results:
         row["therapist_label"] = names.get(row["assigned_to"], "治疗师")
-    return A.no_store(dict(slots=results, reasons=sorted(reasons, key=reasons.get, reverse=True)[:3]))
+    if not results and not reasons:
+        add_reason(f"当天剩余时间不足以安排连续 {duration:g} 分钟的治疗。")
+    ranked = sorted(reasons, key=reasons.get, reverse=True)[:3]
+    response = dict(slots=results, reasons=ranked)
+    if not results:
+        details = {}
+        if SHIFT_GAP in ranked:
+            details[SHIFT_GAP] = shift_gap_detail(order, day_filters, start, duration, missing_shift, shifts)
+        if ASSIGNMENT_GAP in ranked:
+            details[ASSIGNMENT_GAP] = dict(
+                summary="所查时段内没有匹配的生效分派。",
+                lines=[],
+                next_step="请在「治疗分派」核对当前医嘱的责任治疗师和生效时间，或选择与分派一致的治疗师。",
+            )
+        if details:
+            response["reason_details"] = details
+    return A.no_store(response)
 
 
 @business_whitelist(methods=["POST"])

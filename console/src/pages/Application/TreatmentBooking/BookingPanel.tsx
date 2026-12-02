@@ -9,7 +9,14 @@ import { Alert, Button, Checkbox, Flex, Spin, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import styles from './BookingPanel.module.css';
-import type { Draft, Filters, NewSlot, OrderPlanning, Slot } from './service';
+import type {
+  Draft,
+  Filters,
+  NewSlot,
+  OrderPlanning,
+  Slot,
+  SlotResult,
+} from './service';
 import { create, errorMessage, read, slotKey, slots } from './service';
 
 type Resources = {
@@ -104,12 +111,12 @@ function OrderBooking({
   const planning = plan?.date === date ? plan.value : undefined;
   const [revision, setRevision] = useState(0);
   const [planRevision, setPlanRevision] = useState(0);
-  const [result, setResult] = useState<{
-    key: string;
-    slots: Slot[];
-    reasons: string[];
-    error?: string;
-  }>();
+  const [result, setResult] = useState<
+    SlotResult & {
+      key: string;
+      error?: string;
+    }
+  >();
   const [wholeDay, setWholeDay] = useState(false);
   const [acknowledged, setAcknowledged] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -499,30 +506,76 @@ function OrderBooking({
           type="warning"
           title="当前条件下没有可约时段"
           description={
-            checked.reasons.join(' ') || '请核对治疗日期、责任分派与场地安排。'
-          }
-          action={
-            <Flex gap={6} wrap>
-              {at && (
-                <Button size="small" onClick={() => setWholeDay(true)}>
-                  查看当天其他时段
-                </Button>
+            <Flex vertical gap={8} className={styles.blockingReasons}>
+              <Typography.Text type="secondary">
+                {at
+                  ? `所选开始时间 ${dayjs(at).format('YYYY-MM-DD HH:mm')}`
+                  : `治疗日期 ${date}`}
+                {duration ? ` · 单次 ${duration} 分钟` : ''}
+              </Typography.Text>
+              {checked.reasons.length ? (
+                <ul className={styles.reasonList}>
+                  {checked.reasons.map((reason) => {
+                    const detail = checked.reason_details?.[reason];
+                    return (
+                      <li key={reason}>
+                        <Typography.Text strong>
+                          {detail?.summary || reason}
+                        </Typography.Text>
+                        {detail && (
+                          <Flex
+                            vertical
+                            gap={2}
+                            className={styles.reasonDetail}
+                          >
+                            {detail.lines.map((line) => (
+                              <Typography.Text key={line}>
+                                {line}
+                              </Typography.Text>
+                            ))}
+                            <Typography.Text type="secondary">
+                              {detail.next_step}
+                            </Typography.Text>
+                          </Flex>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <Typography.Text>
+                  请核对治疗日期、责任分派与场地安排。
+                </Typography.Text>
               )}
-              {onDateChange && nextDate <= searchUntil && (
+              {lastValidDate === date && (
+                <Typography.Text type="secondary">
+                  此医嘱有效期截至当天，无法预约到之后的日期。
+                </Typography.Text>
+              )}
+              <Flex gap={6} wrap>
+                {at && (
+                  <Button size="small" onClick={() => setWholeDay(true)}>
+                    查看当天其他时段
+                  </Button>
+                )}
+                {onDateChange && nextDate <= searchUntil && (
+                  <Button
+                    size="small"
+                    loading={searching}
+                    onClick={findAvailableDate}
+                  >
+                    查找未来 7 天可约日
+                  </Button>
+                )}
                 <Button
                   size="small"
-                  loading={searching}
-                  onClick={findAvailableDate}
+                  aria-label="刷新可约时段"
+                  icon={<ReloadOutlined />}
+                  onClick={() => setRevision((v) => v + 1)}
                 >
-                  查找未来 7 天可约日
+                  刷新可约时段
                 </Button>
-              )}
-              <Button
-                size="small"
-                aria-label="刷新可约时段"
-                icon={<ReloadOutlined />}
-                onClick={() => setRevision((v) => v + 1)}
-              />
+              </Flex>
             </Flex>
           }
         />

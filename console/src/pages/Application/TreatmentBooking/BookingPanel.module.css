@@ -40,3 +40,21 @@
 .actions {
   margin-inline-start: auto;
 }
+
+.blockingReasons {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reasonList {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+
+.reasonList li + li {
+  margin-top: 8px;
+}
+
+.reasonDetail {
+  margin-top: 4px;
+}

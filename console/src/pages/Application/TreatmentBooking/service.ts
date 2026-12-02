@@ -89,6 +89,14 @@ export type Slot = Period & {
   therapist_label: string;
   therapy_team?: string;
 };
+export type SlotResult = {
+  slots: Slot[];
+  reasons: string[];
+  reason_details?: Record<
+    string,
+    { summary: string; lines: string[]; next_step: string }
+  >;
+};
 export type NewSlot = Slot & {
   room: string;
   equipment_list: string[];
@@ -114,7 +122,7 @@ export const read = <T>(method: string, params?: Record<string, unknown>) =>
   get<T>('booking_console', method, params);
 
 export const slots = (data: Record<string, unknown>) =>
-  post<{ slots: Slot[]; reasons: string[] }>('booking_console', 'slots', data);
+  post<SlotResult>('booking_console', 'slots', data);
 
 export const create = (data: Record<string, unknown>) =>
   post<{ task: Task }>('booking_console', 'create', data);
