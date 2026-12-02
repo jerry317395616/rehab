@@ -1,6 +1,6 @@
 # 患者注册
 
-患者主档复用 Healthcare 的 `Patient`，证件使用原生唯一字段 `uid`，每次建档沿用现有患者主索引 hooks，不另建患者主表。前端在 `E:/WebstormProjects/ant-design-pro/src/pages/Application/PatientRegistration`，构建资源随 Rehab 发布；服务、扩展字段、受控生命周期、菜单和报表均在 Rehab，未修改上游源码。
+患者主档复用 Healthcare 的 `Patient`，证件使用原生唯一字段 `uid`，每次建档沿用现有患者主索引 hooks，不另建患者主表。前端在 [rehab-console/src/pages/Application/PatientRegistration](https://github.com/jerry317395616/rehab-console/tree/main/src/pages/Application/PatientRegistration)，构建资源随 Rehab 发布；服务、扩展字段、受控生命周期、菜单和报表均在 Rehab，未修改上游源码。
 
 列表采用 ProTable；建档和修改采用 DrawerForm；详情采用 ProDescriptions 与 Tabs。继续使用官方默认外观，只设置容器宽度和移动端滚动。康复应用的 `Rehab Patient Registration` 报表入口以 `Patient` 原生读取权限发现，保留现有侧栏位置；原生 Patient 菜单也支持新界面。
 

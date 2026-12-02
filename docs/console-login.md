@@ -2,7 +2,7 @@
 
 `/console/user/login` 采用康复协作插画方案：顶部系统标识、左侧康复介绍与治疗师协作插画、右侧账号登录卡片，以及页尾工作平台说明。手机端收起装饰插画和介绍，优先保留完整登录表单。
 
-前端源代码继续位于 `E:/WebstormProjects/ant-design-pro`，对应本仓库的 `console` 分支。页面是 `src/pages/user/login/index.tsx`，插画是 `src/assets/login/rehab-collaboration.png`。源代码提交为 `8c6e7543`。
+前端源代码位于 [rehab-console](https://github.com/jerry317395616/rehab-console)。`src/pages/user/login/index.tsx` 维护登录页面。`src/assets/login/rehab-collaboration.png` 提供插画。
 
 页面使用现有 `LoginForm`、`ProFormText`、`Card`、`Typography`、`Flex`、`Alert`、`Button`、`QRCode` 和 Ant Design Icons。按钮和表单采用项目已有官方默认样式；新增样式仅控制页面布局、间距、插画尺寸和响应式。未添加其他 UI 库、基础控件、业务区域或全局主题配置。
 

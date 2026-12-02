@@ -1,6 +1,6 @@
 # 患者就诊
 
-第一阶段复用 `Patient Encounter` 保存门诊登记与接诊，接入已有 `Inpatient Record`。患者仍使用 `Patient`，康复诊疗过程仍使用 `Rehab Patient Episode`。后台、扩展字段、受控生命周期、菜单及报表在 Rehab；React 源码在 `E:/WebstormProjects/ant-design-pro/src/pages/Application/PatientVisits`，构建资源随 Rehab 发布。
+第一阶段复用 `Patient Encounter` 保存门诊登记与接诊，接入已有 `Inpatient Record`。患者仍使用 `Patient`，康复诊疗过程仍使用 `Rehab Patient Episode`。后台、扩展字段、受控生命周期、菜单及报表在 Rehab；React 源码在 [rehab-console/src/pages/Application/PatientVisits](https://github.com/jerry317395616/rehab-console/tree/main/src/pages/Application/PatientVisits)，构建资源随 Rehab 发布。
 
 界面采用 ProTable、DrawerForm、ProDescriptions、Tabs、ModalForm，保持官方默认外观，无新 UI 库。只设置容器宽度与滚动；DrawerForm 按断点重建以正确应用桌面宽度与手机全屏。
 

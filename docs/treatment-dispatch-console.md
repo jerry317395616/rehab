@@ -14,4 +14,4 @@
 - 确认锁定医嘱及关联队列，使用当前锁定读取核对规则链和预约次数，避免 MariaDB 重复读快照接受并发旧预览；相同预览只能成功一次，任一步失败回滚整个事务。
 - 医嘱列表先按原生来源权限筛选并批量分类，再分页读取明细，最多完整分类10000条可读来源，超过时提示按机构、科室或患者缩小范围，不以截断结果冒充完整总数。
 
-后端及菜单安装均在 Rehab 中维护，不修改上游 Frappe、ERPNext、Healthcare；角色权限通过现有 I-ONE 原生权限管理接口配置，不能按中文角色名决定业务授权。前端源代码在 `E:/WebstormProjects/ant-design-pro`，构建资源随 Rehab 安装发布。
+后端及菜单安装均在 Rehab 中维护，不修改上游 Frappe、ERPNext、Healthcare；角色权限通过现有 I-ONE 原生权限管理接口配置，不能按中文角色名决定业务授权。前端源代码在 [rehab-console](https://github.com/jerry317395616/rehab-console)，构建资源随 Rehab 安装发布。

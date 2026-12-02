@@ -1,6 +1,6 @@
 # 治疗项目管理
 
-主档复用 Healthcare `Therapy Type`，康复扩展、三张关联子表、接口及迁移均由 Rehab 应用维护。新控制台源码在 `E:/WebstormProjects/ant-design-pro`，构建资源随 Rehab 安装到 `rehab/public/console`。
+主档复用 Healthcare `Therapy Type`，康复扩展、三张关联子表、接口及迁移均由 Rehab 应用维护。新控制台源码在 [rehab-console](https://github.com/jerry317395616/rehab-console)，构建资源随 Rehab 安装到 `rehab/public/console`。
 
 ## 基础数据边界（2026-11-12）
 

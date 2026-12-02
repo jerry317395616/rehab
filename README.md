@@ -5,18 +5,19 @@
 | 目录 | 用途 |
 | --- | --- |
 | [rehab/](rehab/) | Frappe 康复应用、业务接口和安装资源 |
-| [console/](console/) | 新版康复工作台的 Ant Design Pro 源码，访问路径为 `/console/` |
+| [rehab-console](https://github.com/jerry317395616/rehab-console) | 新版康复工作台的 Ant Design Pro 源码仓库，访问路径为 `/console/` |
 | [frontend/](frontend/) | `/rehab/` 工作台的前端源码和构建配置 |
 
 开发新版工作台请使用 Node.js 22 或以上版本，从仓库根目录执行：
 
 ```sh
-cd console
+git clone https://github.com/jerry317395616/rehab-console.git
+cd rehab-console
 npm ci
-npm run build
+npm run package:release
 ```
 
-构建结果位于 `console/dist/`。要生成随康复应用发布的资源包，可在同一目录运行 `node scripts/package-rehab-console.mjs <输出目录>`，指定一个尚未创建的目录。
+发布命令从前端提交构建资源并记录提交号与文件的 SHA-256 校验值。康复应用从 `rehab/public/console/` 加载发布包。部署方法见[前端接入指南](https://github.com/jerry317395616/rehab-console/blob/main/docs/integration.md)。
 
 ## 收费项目管理
 
