@@ -119,12 +119,3 @@ def get_application(app_name):
         'supported': app_name == 'frappe',
         'modules': _framework_modules() if app_name == 'frappe' else [],
     }
-
-
-def no_cache_response(response, request=None):
-    request = request or getattr(frappe.local, 'request', None)
-    if request and (request.path == '/console' or request.path.startswith('/console/')):
-        response.headers['Cache-Control'] = 'private, no-store'
-        response.headers['Pragma'] = 'no-cache'
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'same-origin'

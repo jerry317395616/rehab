@@ -12,6 +12,6 @@
 
 主表和子表的通用保存、删除入口不能绕过受控维护。待执行任务检查采用锁定当前读，避免读快照漏掉等待人员锁期间刚提交的排程；发生数据库并发冲突时拒绝整笔修改并提示刷新重试。
 
-菜单安装仅接入本功能入口，与治疗项目同组。已接入后保留医院后续修改的位置。前端使用官方 ProTable、DrawerForm、ModalForm、ProDescriptions、Tabs 和 Tag，无新增皮肤样式。源码直接维护在 [rehab-console](https://github.com/jerry317395616/rehab-console)，编译资源安装到本应用的 `rehab/public/console`。
+菜单安装仅接入本功能入口，与治疗项目同组。已接入后保留医院后续修改的位置。前端使用官方 ProTable、DrawerForm、ModalForm、ProDescriptions、Tabs 和 Tag，无新增皮肤样式。前端源码和发布均由 `rehab-console` 维护。[rehab-console](https://github.com/jerry317395616/rehab-console)
 
 验证命令：`python -m unittest discover -s tests -p test_staff_project_scope.py`。隔离站点集成检查还覆盖真实保存回读、双向分页、原生只读/机构/字段权限、批量回退、主执行及协作任务保护、历史开放范围、操作审计及无排班/收费副作用。

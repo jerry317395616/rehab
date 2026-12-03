@@ -17,7 +17,7 @@ npm ci
 npm run package:release
 ```
 
-发布命令从前端提交构建资源并记录提交号与文件的 SHA-256 校验值。康复应用从 `rehab/public/console/` 加载发布包。部署方法见[前端接入指南](https://github.com/jerry317395616/rehab-console/blob/main/docs/integration.md)。
+新版工作台由 `rehab-console` 独立构建和发布。网关提供 `/console/` 和版本化静态资源，并将业务请求交给 Frappe。部署方法见[前端接入指南](https://github.com/jerry317395616/rehab-console/blob/main/docs/integration.md)。
 
 ## 收费项目管理
 

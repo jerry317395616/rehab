@@ -49,7 +49,7 @@
 - 固定资产物料 `Item.is_fixed_asset=1` 从收费服务项目目录及其选择、校验中排除。
 
 业务后端、DocType、权限适配及迁移均由 Rehab 应用维护，不修改 Frappe、ERPNext、Healthcare
-源码。React 源代码在独立前端工程维护，发布资源包含在 `rehab/public/console`，随 Rehab 更新。
+源码。React 前端由 `rehab-console` 独立维护和发布。
 
 ## 巡检计划与归档
 
