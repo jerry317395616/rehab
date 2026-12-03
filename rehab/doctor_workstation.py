@@ -17,6 +17,7 @@ from rehab.medical_staff import doctor_account
 
 API = "doctor-workstation-v1"
 KINDS = ("Treatment", "Assessment")
+SUBMITTED_ORDER_DRAFTS = ("Pending Review", "Completed")
 NATIVE_FIELDS = ("patient", "company", "clinical_department", "therapy_type", "rehab_order_item", "sessions_planned", "start_date", "end_date", "frequency", "clinical_notes", "status", "requested_by", "clinical_reviewer", "patient_encounter", "inpatient_record", "order_term", "prescription_json")
 
 
@@ -188,7 +189,26 @@ def native_row(doc):
         can_stop=bool(identities() and doc.status in ("Pending Review","Awaiting Signature","Authorized") and __import__('rehab.treatment_hold_api',fromlist=['can_stop']).can_stop()))
 
 
-def workspace_row(doc):
+def treatment_order_links(content):
+    items = content.get("items", [])
+    links = {}
+    for result in content.get("native_orders") or []:
+        if not isinstance(result, dict):
+            continue
+        index = result.get("index")
+        name = result.get("name")
+        if (
+            type(index) is int and 0 <= index < len(items)
+            and isinstance(items[index], dict)
+            and items[index].get("kind") == "Treatment"
+            and result.get("doctype") in (None, "", "Rehab Order")
+            and isinstance(name, str) and name
+        ):
+            links[index] = name
+    return links
+
+
+def workspace_row(doc, visible_orders=None):
     row=S.public(doc)
     direct = doc.kind == "AssessmentOrder" and row.get("content", {}).get("issue_method") == "Direct" and doc.author == frappe.session.user
     row.update(doctype=S.RECORD,
@@ -199,6 +219,12 @@ def workspace_row(doc):
         can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and (S.clinical() or direct and S.doctor()) and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
     content = row.pop("content", {})
     items = content.get("items", []) if doc.kind == "OrderDraft" else [content.get("item", {})]
+    if visible_orders and doc.kind == "OrderDraft" and doc.status in SUBMITTED_ORDER_DRAFTS:
+        links = treatment_order_links(content)
+        if links:
+            items = [item for index, item in enumerate(items) if links.get(index) not in visible_orders]
+            if not items:
+                return None
     summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
                       "template", "stage", "due_date")
     row["order_items"] = [{key: item.get(key) for key in summary_fields}
@@ -212,17 +238,19 @@ def records(doc):
         for r in A.query("Rehab Order",fields=["name"],filters={"patient":doc.patient,"company":doc.company,field:doc.name},order_by="creation desc",limit=201):
             value=quiet(lambda:native_row(A.checked("Rehab Order",r.name)))
             if value:rows.append(value)
+    visible_orders = {row["name"] for row in rows}
+    if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
     if quiet(lambda:S.context(doc.patient,key)) is not None:
-        for name in frappe.get_all(S.RECORD,filters={"patient":doc.patient,"encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},pluck="name",order_by="creation desc",limit_page_length=201):
+        for name in frappe.get_all(S.RECORD,filters={"patient":doc.patient,"company":doc.company,"encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},pluck="name",order_by="creation desc"):
             def read():
                 item=S.read(name)
                 # A shared clinical source is not an authorization to edit or
                 # expose another doctor's unsubmitted personal draft.
                 if item.kind=="OrderDraft" and item.status=="Draft" and item.author!=frappe.session.user:return None
-                return workspace_row(item)
+                return workspace_row(item, visible_orders)
             value=quiet(read)
             if value:rows.append(value)
-    if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
+            if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
     return rows
 
 
@@ -504,6 +532,24 @@ def read_record(name,doctype,lock=False):
     return doc,workspace_row(doc),doc.encounter_key
 
 
+def order_opening_sources(order, key):
+    candidates = frappe.get_all(
+        S.RECORD,
+        filters={
+            "kind": "OrderDraft", "patient": order.patient, "company": order.company,
+            "encounter_key": key, "status": ["in", SUBMITTED_ORDER_DRAFTS],
+            "content_json": ["like", f"%{order.name}%"],
+        },
+        pluck="name", order_by="creation desc",
+    )
+    sources = []
+    for name in candidates:
+        draft = quiet(lambda: S.read(name, kind="OrderDraft"))
+        if draft and order.name in treatment_order_links(json.loads(draft.content_json)).values():
+            sources.append(dict(name=draft.name, doctype=S.RECORD, creation=str(draft.creation)))
+    return sources
+
+
 @business_whitelist(allow_guest=True, methods=["GET"])
 def get_order(name,doctype):
     access();doc,row,key=read_record(name,doctype);source(key)
@@ -525,7 +571,10 @@ def get_order(name,doctype):
     if A.can("Rehab Order Event","read"):
         readable=A.fields("Rehab Order Event",("actor","action","event_time","comment","from_status","to_status"))
         events=A.query("Rehab Order Event",fields=["name",*readable],filters={"rehab_order":doc.name},limit=100,order_by="creation desc")
-    return A.no_store(S.plain(dict(row=row,content=values,tasks=tasks,events=events)))
+    return A.no_store(S.plain(dict(
+        row=row, content=values, tasks=tasks, events=events,
+        opening_sources=order_opening_sources(doc, key),
+    )))
 
 
 def assessment_tasks(doc,lock=False):
