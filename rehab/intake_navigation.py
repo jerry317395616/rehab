@@ -21,9 +21,10 @@ def add_forms(module):
     import frappe
     from rehab import charge_access as access
     from rehab.job_permissions import BOOKING
+    from rehab.role_catalog import PHYSICIAN
 
     roles = set(frappe.get_roles())
-    if BOOKING not in roles or BOOKING not in access.roles():
+    if not {BOOKING, PHYSICIAN}.intersection(roles, access.roles()):
         return
     known = {i["target"]["name"] for i in module["items"] if i.get("target")}
     if set(SOURCES).issubset(known) or not access.can("Patient", "read") or not access.fields("Patient", ("patient_name",)):

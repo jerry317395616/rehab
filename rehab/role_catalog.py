@@ -53,3 +53,9 @@ FUNCTIONS = {
     "Rehab Workbench Summary": "工作台汇总",
 }
 WEBSITE_IDENTITIES = frozenset(("Rehab Patient Portal", "Rehab Checkin Terminal"))
+
+PHYSICIAN = "Rehab Physician"
+
+
+def physician_only(roles):
+    return "System Manager" not in roles and set(roles).intersection(JOBS) == {PHYSICIAN}

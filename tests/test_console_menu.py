@@ -9,6 +9,23 @@ def link(name, kind='DocType', **fields):
 
 
 class ConsoleMenuTests(unittest.TestCase):
+    def test_single_physician_menu_limits_bookmarks_and_retains_intake_sources(self):
+        from rehab.console_menu import physician_navigation
+        from rehab.role_catalog import physician_only
+        self.assertTrue(physician_only({"Suite User", "Rehab Physician"}))
+        for role in ("康复系统管理员", "System Manager", "Rehab Therapist", "登记与预约员"):
+            self.assertFalse(physician_only({"Rehab Physician", role}))
+        entries = [("visit", "Report", "Rehab Patient Visits"), ("patient", "DocType", "Patient"),
+                   ("doctor", "Report", "Rehab Doctor Workstation"), ("resources", "DocType", "Rehab Resource")]
+        items = [dict(id=i, target=dict(type=t, name=n)) for i, t, n in entries]
+        clinical = [dict(type="item", id=i) for i in ("visit", "patient", "doctor")]
+        module = dict(items=items, navigation=[dict(type="section", children=clinical),
+                                               dict(type="section", children=[dict(type="item", id="resources")])])
+        physician_navigation(module)
+        self.assertEqual(module["items"], items[:3])
+        self.assertEqual(module["navigation"], [dict(type="section", children=clinical)])
+        self.assertEqual(module["default_item_id"], "doctor")
+
     def test_doctor_menu_honours_readable_sources_and_keeps_native_order(self):
         item = {"id": "doctor", "target": {"type": "Report", "name": "Rehab Doctor Workstation", "source": "native"}}
         other = {"id": "other", "target": {"type": "DocType", "name": "Rehab Doctor Workstation"}}

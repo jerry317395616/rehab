@@ -49,6 +49,25 @@ def filter_doctor_navigation(module, show_workstation):
             excluded.add(item["id"])
     if not excluded or show_workstation():
         return
+    remove_entries(module, excluded)
+
+
+def physician_navigation(module):
+    """Keep authorized clinical targets, including both underlying intake forms."""
+    allowed = {("Report", "Rehab Doctor Workstation"), ("Report", "Rehab Patient Registration"),
+               ("Report", "Rehab Patient Visits"), ("DocType", "Patient"), ("DocType", "Patient Encounter")}
+    excluded = set()
+    for item in module["items"]:
+        target = item.get("target") or {}
+        key = target.get("type"), target.get("name")
+        if key not in allowed:
+            excluded.add(item["id"])
+        elif key == ("Report", "Rehab Doctor Workstation"):
+            module["default_item_id"] = item["id"]
+    remove_entries(module, excluded)
+
+
+def remove_entries(module, excluded):
 
     def visible(nodes):
         for node in nodes:
@@ -56,9 +75,7 @@ def filter_doctor_navigation(module, show_workstation):
                 continue
             if node.get("type") == "section":
                 children = list(visible(node.get("children", ())))
-                if children == node.get("children", []):
-                    yield node
-                elif any(child["type"] in ("section", "item") for child in children):
+                if any(child["type"] in ("section", "item") for child in children):
                     yield {**node, "children": children}
             else:
                 yield node

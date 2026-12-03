@@ -1,5 +1,5 @@
 """Treatment booking list, therapist day view and checked single-slot selection."""
-from rehab.function_access import business_whitelist
+from rehab.function_access import business_whitelist, require_nonphysician_workstation
 
 from datetime import timedelta
 
@@ -28,6 +28,7 @@ def can_book():
 
 
 def planner():
+    require_nonphysician_workstation()
     W.access()
     if not can_book():
         S._deny()
@@ -35,6 +36,7 @@ def planner():
 
 @business_whitelist(methods=["GET"])
 def options():
+    require_nonphysician_workstation()
     W.access()
     return A.no_store(dict(
         date=nowdate(), companies=options_for("Company"),
@@ -51,6 +53,7 @@ def visible_task(row, names):
 
 @business_whitelist(methods=["GET"])
 def day(date=None, company="", department="", keyword="", therapist="", status=""):
+    require_nonphysician_workstation()
     W.access()
     keyword = A.text(keyword, 100, empty=True).casefold()
     therapist = A.text(therapist, empty=True)

@@ -58,6 +58,14 @@ def business_functions(user=None):
     return set(frappe.get_roles(user)) | individual_functions(user)
 
 
+def require_nonphysician_workstation():
+    from rehab.charge_access import roles
+    from rehab.role_catalog import physician_only
+
+    if frappe.session.user != "Administrator" and physician_only(roles()):
+        frappe.throw("当前康复岗位未获此工作台授权。", frappe.PermissionError)
+
+
 def dedicated_identity(user, function):
     """Persist the identity boundary after access is revoked or the user is disabled."""
     if not user or user in ("Guest", "Administrator") or not frappe.db.table_exists(GRANT):

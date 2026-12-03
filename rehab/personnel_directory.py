@@ -30,7 +30,8 @@ def _read_rights():
 @frappe.whitelist(methods=["GET"])
 def get_console_application():
     from ione_core.navigation import get_application
-    from rehab.console_menu import filter_doctor_navigation, personnel_navigation
+    from rehab.console_menu import filter_doctor_navigation, personnel_navigation, physician_navigation
+    from rehab.role_catalog import physician_only
     from rehab.clinical_v8_store import doctor
     from rehab.intake_navigation import add_forms
     from rehab.patient_visit_console import has_readable_visit_source
@@ -39,6 +40,9 @@ def get_console_application():
     for module in app["modules"]:
         if module["name"] == "Rehab":
             add_forms(module)
+            if frappe.session.user != "Administrator" and physician_only(access.roles()):
+                physician_navigation(module)
+                continue
             module.update(personnel_navigation(module, _read_rights()))
             # Issuing physicians retain the setup guidance when a native source grant is missing.
             filter_doctor_navigation(module, lambda: doctor() or has_readable_visit_source())

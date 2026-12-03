@@ -1,5 +1,5 @@
 """Treatment progression for the console, using the same workflow commands as Desk."""
-from rehab.function_access import business_whitelist
+from rehab.function_access import business_whitelist, require_nonphysician_workstation
 
 import frappe
 from frappe.utils import get_system_timezone, now_datetime, nowdate
@@ -21,6 +21,11 @@ def safe_read(operation, fallback):
         return {**fallback, "reason": str(error)}
     finally:
         frappe.local.message_log = messages
+
+
+def access():
+    require_nonphysician_workstation()
+    S.access()
 
 
 def arrival(task):
@@ -56,7 +61,7 @@ def phase(task, arrived):
 
 @business_whitelist(methods=["GET"])
 def options():
-    S.access()
+    access()
     return A.no_store(dict(date=nowdate(), timezone=get_system_timezone(),
                            scope="mine" if "Rehab Therapist" in S.roles() else "visible"))
 
@@ -64,7 +69,7 @@ def options():
 @business_whitelist(methods=["POST"])
 @atomic
 def command(action, request, data):
-    S.access()
+    access()
     from rehab import treatment_v9_api
     from rehab.protocol_api import actor_lock
 
@@ -85,7 +90,7 @@ def command(action, request, data):
 
 @business_whitelist(methods=["GET"])
 def queue(date=None, tab="", keyword="", scope="", current=1, page_size=20):
-    S.access()
+    access()
     from rehab.treatment_v9_execution import all_tasks
 
     if tab and tab not in TABS:
@@ -113,7 +118,7 @@ def queue(date=None, tab="", keyword="", scope="", current=1, page_size=20):
 
 @business_whitelist(methods=["GET"])
 def detail(name, episode=""):
-    S.access()
+    access()
     from rehab import execution_api, execution_charging, onsite_api, treatment_v9_checkin, treatment_workstation_api
 
     value = treatment_workstation_api.get_task(name, episode=episode)

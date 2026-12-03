@@ -19,6 +19,8 @@ def allowed(dt, fields):
 
 
 def access(detail=False):
+    from rehab.function_access import require_nonphysician_workstation
+    require_nonphysician_workstation()
     A._require_access()
     if not allowed(A.TASK, DETAIL_FIELDS if detail else QUEUE_FIELDS) or not allowed('Patient', {'patient_name'}):
         A._deny('当前账号未获授权读取评估工作台所需的患者或评估字段。')

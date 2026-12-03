@@ -20,6 +20,16 @@ def fields(right="read"):
     return [k for k in FIELDS if meta.get_field(k) and meta.get_field(k).permlevel in levels and (right=="read" or not meta.get_field(k).read_only)]
 
 
+def creation_fields():
+    # A create-only physician may fill ordinary registration fields. Higher
+    # permission levels still require an explicit field write grant.
+    allowed = set(fields("write"))
+    meta = frappe.get_meta(PATIENT)
+    fields_for_create = set(fields("create"))
+    return [k for k in FIELDS if k in allowed or
+            (k in fields_for_create and not meta.get_field(k).permlevel)]
+
+
 def access():
     A.require(PATIENT,"read")
     if "patient_name" not in A.fields(PATIENT,("patient_name",)):
@@ -63,7 +73,7 @@ def get_options():
     access();genders=options_for("Gender");countries=options_for("Country")
     from rehab.patient_visit_console import readable
     return A.no_store(dict(genders=genders,countries=countries,identity_types=list(TYPES),sources=list(SOURCES),site_today=str(getdate()),read_fields=fields(),write_fields=fields("write"),
-                          can_create=A.can(PATIENT,"create") and {"first_name","sex"}.issubset(fields("write")) and bool(genders),can_write=A.can(PATIENT,"write"),can_read_visits=any(readable(dt) for dt in ("Patient Encounter","Inpatient Record"))))
+                          create_fields=creation_fields(),can_create=A.can(PATIENT,"create") and {"first_name","sex"}.issubset(creation_fields()) and bool(genders),can_write=A.can(PATIENT,"write"),can_read_visits=any(readable(dt) for dt in ("Patient Encounter","Inpatient Record"))))
 
 
 def native_matches(keyword):
@@ -130,7 +140,7 @@ def get_edit_context(name):
 
 
 def clean(values,new=False):
-    values=A.payload(values,FIELDS);allowed=set(fields("write"))
+    values=A.payload(values,FIELDS);allowed=set(creation_fields() if new else fields("write"))
     if set(values)-allowed:A.fail("提交包含未授权修改的患者字段。",frappe.PermissionError)
     result={}
     for key,value in values.items():

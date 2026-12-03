@@ -565,6 +565,8 @@ for _department_scoped_type in ('Rehab Therapy Team', 'Rehab Staff Roster Plan',
 
 after_install = [*after_install, 'rehab.job_permissions.install']
 after_migrate = [*after_migrate, 'rehab.job_permissions.install']
+permission_query_conditions["Patient Encounter"] = "rehab.physician_intake.encounter_query"
+has_permission["Patient Encounter"] = "rehab.physician_intake.encounter_permission"
 after_install = [*after_install, 'rehab.six_job_migration.migrate']
 after_migrate = [*after_migrate, 'rehab.six_job_migration.migrate']
 for _finance_type, _query in (("Sales Invoice", "invoice_query"), ("Payment Entry", "payment_query"),
