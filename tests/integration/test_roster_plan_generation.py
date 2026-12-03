@@ -77,6 +77,21 @@ class RosterPlanGenerationTests(TestCase):
         self.assertEqual(view["staff_summary"], [])
         self.assertNotIn("private credential note", json.dumps(view))
 
+    def test_directory_exposes_split_periods_without_person_or_project_details(self):
+        with patch.object(roster, "readable_users", return_value={}):
+            result = roster.get_plans(keyword=self.title)
+        self.assertEqual(result["total"], 1)
+        row = result["data"][0]
+        self.assertTrue(row["hidden_links"])
+        self.assertEqual(row["weekly_slots"], [
+            dict(weekday=self.day.weekday(), start="07:00", end="07:30", kind="Rest"),
+            dict(weekday=self.day.weekday(), start="13:00", end="13:30", kind="Rest"),
+        ])
+        self.assertEqual(len(row["weekly_slots"]), row["slots_count"])
+        self.assertNotIn("people", row)
+        self.assertNotIn("slots", row)
+        self.assertNotIn("private credential note", json.dumps(row))
+
     def test_unreadable_conflict_has_no_external_interval_or_record_id(self):
         other = frappe._dict(name="hidden-row", starts_at="07:01", ends_at="18:58")
         with patch.object(roster.A, "query", return_value=[]):

@@ -101,6 +101,10 @@ def present(doc, detail=False, directory_labels=None):
                       slots=[dict(r, projects=[p for p in r["projects"] if p in projects]) for r in slots],
                       staff_choices=[dict(value=k, label=users[k]) for k in staff_ids if k in users],
                       project_choices=[dict(value=k, label=projects[k]) for k in project_ids if k in projects])
+    else:
+        result["weekly_slots"] = [
+            {field: slot[field] for field in ("weekday", "start", "end", "kind")} for slot in slots
+        ]
     return result
 
 
