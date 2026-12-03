@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import getdate, get_datetime, get_time, now_datetime, strip_html
 from rehab import charge_access as A
 from rehab import patient_registration_console as R
+from rehab import patient_visit_practitioners as P
 from rehab.assessment_rules import digest
 from rehab.patient_visit_guard import operation, has_rehab_links
 from rehab.scheduling_writes import atomic_task_action, controlled_write
@@ -64,7 +65,16 @@ def source(doc,cache=None):
 
 
 def checked(key, right="read", lock=False):
-    access();dt, name = ref(key);doc = A.checked(dt, name, right, lock)
+    access();dt, name = ref(key)
+    if dt == PE and right in ("read", "write") and P.registrar_scope(frappe.session.user):
+        A.require(PE, "read")
+        if not P.encounter_names({"name": name}, limit=1):
+            A.fail("当前账号无权访问此门诊接诊。", frappe.PermissionError)
+        doc = frappe.get_doc(PE, name, for_update=lock)
+        if not P.can_access_encounter(doc, "read") or (right == "write" and not P.can_access_encounter(doc, right)):
+            A.fail("当前账号无权办理此门诊接诊。", frappe.PermissionError)
+    else:
+        doc = A.checked(dt, name, right, lock)
     if dt==PE and (doc.inpatient_record or doc.emergency_record):A.fail("该接诊属于住院或急诊临床记录，请通过对应就诊来源核对。")
     source(doc)
     return doc
@@ -121,10 +131,14 @@ def public(doc,person=None):
     key = ("pe:" if doc.doctype == PE else "ip:") + doc.name
     doctor = doc.practitioner if doc.doctype == PE and "practitioner" in fields else doc.primary_practitioner if doc.doctype==IP and "primary_practitioner" in fields else None
     doctor_name = practitioner_name(doctor)
+    if doctor and not doctor_name and P.registered_scope(doc) and "practitioner_name" in A.fields(
+        doc.doctype, ("practitioner_name",),
+    ):
+        doctor_name = doc.get("practitioner_name")
     row = dict(key=key,name=doc.name,kind="outpatient" if doc.doctype==PE else "inpatient",patient=doc.patient,patient_name=person.patient_name,sex=frappe._(view["sex"]) if view.get("sex") else None,age=view.get("age"),company=doc.company,department=doc.medical_department,practitioner=doctor if doctor_name else None,practitioner_name=doctor_name,date=(str(doc.encounter_date or "") if "encounter_date" in fields else "") if doc.doctype==PE else (str(doc.admitted_datetime or "") if "admitted_datetime" in fields else ""),time=str(doc.encounter_time or "") if doc.doctype==PE and "encounter_time" in fields else "",end_date=str(doc.discharge_datetime or "") if doc.doctype==IP and "discharge_datetime" in fields else None,status=doc.status if "status" in fields else None,docstatus=doc.docstatus,modified=str(doc.modified),limitation=limitation(doc))
     for k in BASE:
         if k in fields:row[k]=str(doc.get(k)) if doc.get(k) is not None else None
-    row["can_edit"] = doc.doctype == PE and not row["limitation"] and source_dictionaries() and A.can(PE, "write", doc) and bool(writable(doc))
+    row["can_edit"] = doc.doctype == PE and not row["limitation"] and source_dictionaries() and P.can_access_encounter(doc, "write") and bool(writable(doc))
     row["can_complete"] = bool(row["can_edit"] and occurred(doc) and clinical_actor(doc) and A.can(PE, "submit", doc))
     row["can_cancel"] = bool(doc.doctype==PE and doc.docstatus==1 and clinical_actor(doc) and A.can(PE,"cancel",doc) and not has_rehab_links(doc.name) and not any(doc.get(k) for k in PRESCRIPTIONS) and not doc.invoiced and medical_index_cancellable(doc))
     return row
@@ -149,24 +163,10 @@ def references(kind, keyword="", patient="", company="", department="", practiti
     if kind=="patient":
         return A.no_store([dict(value=r.name,label=r.name+" · "+r.patient_name) for r in choices("Patient",("name","patient_name"),{"status":"Active"},keyword)])
     if kind=="practitioner":
-        from rehab.medical_staff import doctor_ok, ready, visit_candidates, KIND, COMPANY
         if patient:R.checked(patient)
         if company:A.checked("Company",company)
         if department:A.checked("Medical Department",department)
-        result=[]
-        display = ("name", "practitioner_name", "department", "user_id")
-        for r in choices("Healthcare Practitioner", display, visit_candidates(department), keyword, limit=200):
-            user=frappe.db.get_value("User",r.user_id,["enabled","user_type"],as_dict=True) if r.user_id else None
-            if not user or not user.enabled or user.user_type!="System User" or not r.department:continue
-            if ready():
-                r.update(frappe.db.get_value("Healthcare Practitioner", r.name, ("status", "employee", KIND, COMPANY), as_dict=True) or {})
-                if not doctor_ok(r, company):continue
-            try:A.checked("Medical Department",r.department)
-            except frappe.PermissionError:continue
-            from rehab.assessment_api import _visible_link
-            if not all(_visible_link(dt,name,r.user_id) for dt,name in (("Patient",patient),("Company",company),("Medical Department",r.department)) if name):continue
-            result.append(dict(value=r.name,label=r.practitioner_name,department=r.department))
-        return A.no_store(result[:30])
+        return A.no_store(P.options(company, patient, department, keyword))
     if kind in ("diagnosis","complaint"):
         dt="Diagnosis" if kind=="diagnosis" else "Complaint"
         return A.no_store([dict(value=r.name,label=r.name) for r in choices(dt,("name",),keyword=keyword)])
@@ -242,11 +242,21 @@ def visit_rows(keyword="", patient="", company="", department="", practitioners=
         if start and end:filters[date_field]=["between",[start,end+" 23:59:59" if dt==IP else end]]
         elif start:filters[date_field]=[">=",start]
         elif end:filters[date_field]=["<=",end+" 23:59:59" if dt==IP else end]
-        candidates=A.query(dt,fields=["name"],filters=filters,limit=10001,order_by=date_field+" desc,name" if date_allowed else "name desc")
+        order_by = date_field+" desc,name" if date_allowed else "name desc"
+        candidates = P.encounter_names(filters, limit=10001, order_by=order_by) if dt == PE else A.query(
+            dt, fields=["name"], filters=filters, limit=10001, order_by=order_by,
+        )
         if len(candidates)>10000:A.fail("就诊记录超过完整查询范围，请按机构或日期缩小范围。")
         for r in candidates:
             if len(rows)>10000:A.fail("就诊记录超过完整查询范围，请按机构或日期缩小范围。")
-            try:doc=A.checked(dt,r.name);person=source(doc,scope_cache)
+            try:
+                if dt == PE and P.registrar_scope(frappe.session.user):
+                    doc = frappe.get_doc(dt, r.name)
+                    if not P.can_access_encounter(doc, "read"):
+                        continue
+                else:
+                    doc = A.checked(dt, r.name)
+                person = source(doc, scope_cache)
             except frappe.PermissionError:continue
             if keyword and not patient_search and not any(keyword.casefold() in str(v or "").casefold() for v in (doc.name,person.name,person.patient_name)):continue
             order=str(doc.get(date_field) or "") if date_allowed else ""
@@ -369,14 +379,9 @@ def prepare(data,lock=False):
     person=R.checked(doc.patient,lock=lock)
     if person.status!="Active":A.fail("该患者档案未启用，请先按原生患者登记规则核实。")
     if person.dob and getdate(person.dob)>at.date():A.fail("接诊日期不能早于患者出生日期。")
-    A.checked("Company",doc.company);doctor=A.checked("Healthcare Practitioner",doc.practitioner,lock=lock)
-    account=frappe.db.get_value("User",doctor.user_id,["enabled","user_type"],as_dict=True) if doctor.user_id else None
-    if doctor.status!="Active" or not account or not account.enabled or account.user_type!="System User" or not doctor.department:A.fail("请选择关联启用系统账号、且已设置科室的启用医生。")
-    from rehab.medical_staff import doctor_ok
-    if not doctor_ok(doctor, doc.company):A.fail("请选择当前机构内符合接诊条件的启用医生。")
+    A.checked("Company",doc.company)
+    doctor = P.selected(doc.practitioner, doc.company, doc.patient, lock)
     A.checked("Medical Department",doctor.department);A.checked("Appointment Type",doc.appointment_type)
-    from rehab.assessment_api import _visible_link
-    if not all(_visible_link(dt,name,doctor.user_id) for dt,name in (("Patient",doc.patient),("Company",doc.company),("Medical Department",doctor.department))):A.fail("所选医生不具备本患者、机构或科室的访问权限。",frappe.PermissionError)
     doc.medical_department=doctor.department;doc.patient_name=person.patient_name;doc.practitioner_name=doctor.practitioner_name
     if any(k in CLINICAL for k in values) and not clinical_actor(doc):A.fail("临床记录须由有原生修改权限的本次接诊医生维护。",frappe.PermissionError)
     appointment_state=None
@@ -388,7 +393,8 @@ def prepare(data,lock=False):
         duplicates=frappe.db.sql("select name from `tabPatient Encounter` where appointment=%s and name!=%s and docstatus!=2"+(" for update" if lock else ""),(doc.appointment,doc.name or ""),pluck=True)
         if duplicates:A.fail("该预约已有接诊，请使用已有记录。")
         appointment_state=str(apt.modified)
-    A.require(PE,"create" if new else "write",doc)
+    if not P.can_access_encounter(doc, "create" if new else "write"):
+        A.fail("当前账号无权保存此门诊接诊。", frappe.PermissionError)
     return doc,before,new,appointment_state
 
 
