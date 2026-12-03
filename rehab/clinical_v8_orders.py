@@ -119,7 +119,7 @@ def detail(name):
     return value
 
 
-def validate_item(item,patient,encounter,company,complete):
+def validate_item(item,patient,encounter,company,complete,*,lock=False):
     if item.get('kind')=='Assessment':
         keys={'kind','template','assignee','role','stage','due_date','clinical_reviewer','notes','reuse_assessment'}
         if set(item)-keys:frappe.throw('评估医嘱字段无效。')
@@ -130,21 +130,23 @@ def validate_item(item,patient,encounter,company,complete):
         return dict(item)
     if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
     value=dict(item)
+    if value.get('team') not in (None, ''):
+        S.rule(S.text, value['team'], '原建议接收组', False, 140)
     if complete:
         from rehab.charge_order_item import validate_legacy_selection
         from rehab.therapy_properties import assert_care_setting
         assert_care_setting(value.get('therapy_type'), value.get('care_setting'))
         validate_legacy_selection(value.get('order_item'),value.get('therapy_type'),company)
-        for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
+        for key,label in [('therapy_type','治疗项目'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
         if value.get('order_term') not in ('Long Term','Temporary'):frappe.throw('请选择长期或临时医嘱。')
-        if value.get('execution_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请明确执行岗位。')
         if value.get('care_setting') not in (('Inpatient','Bedside') if encounter.startswith('ip:') else ('Outpatient',)):frappe.throw('医嘱执行场景须与本次门诊或住院一致。')
         if type(value.get('sessions')) is not int or not 1<=value['sessions']<=10000:frappe.throw('计划量须为1至10000的整数。')
         if not value.get('start_date') or not value.get('end_date') or getdate(value['start_date'])>getdate(value['end_date']):frappe.throw('请填写有效的医嘱起止日期。')
         prescription=S.rule(normalize,value.get('prescription'));error=safety_error(prescription,now_datetime())
         if error:frappe.throw(error)
-        value['prescription']=prescription
-        S.V.team_metadata(value['team'],company)
+        from rehab.treatment_execution_role import freeze, project_role
+        value['execution_role'] = project_role(value['therapy_type'], lock)
+        value['prescription'] = freeze(prescription, value['execution_role'])
     if value.get('therapy_type'):
         if not S._visible_link('Therapy Type',value['therapy_type']):S.deny()
         require_active([value['therapy_type']])
@@ -156,10 +158,10 @@ def validate_item(item,patient,encounter,company,complete):
 
 def duplicate_preview(data, *, lock=False):
     doc=S.read(data['name'],kind='OrderDraft');version(doc,data['expected_modified']);content=json.loads(doc.content_json)
-    S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
+    visit = S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
     result=[];seen={}
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
-        item=validate_item(item,doc.patient,doc.encounter_key,doc.company,True)
+        item=validate_item(item,doc.patient,doc.encounter_key,doc.company,True,lock=lock)
         if item.get('kind')=='Assessment':
             plan=assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
             if plan['existing'] and not item.get('reuse_assessment'):frappe.throw('已有相同评估责任任务，请明确选择引用，不能重复派工。')
@@ -182,6 +184,9 @@ def duplicate_preview(data, *, lock=False):
             if original.get('rehab_order_item') != item.get('order_item'):frappe.throw('复用医嘱须属于相同的医嘱项目及收费关联来源。')
             if (original.start_date and getdate(original.start_date)>getdate(item['start_date'])) or not original.end_date or getdate(original.end_date)<getdate(item['end_date']):frappe.throw('复用区间不能超出原医嘱有效期。')
             if any(old[k]!=item['prescription'][k] for k in ('duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','weekdays','equipment')):frappe.throw('复用医嘱的频次、时长或资源要求不同，请核对临床方案。')
+            from rehab.treatment_execution_role import from_order
+            if from_order(original) != item['execution_role']:
+                frappe.throw('复用医嘱的执行岗位要求不同，请核对后开立。')
             if ('planned_duration' in old and 'planned_duration' in item['prescription']
                     and old['planned_duration'] != item['prescription']['planned_duration']):
                 frappe.throw('复用医嘱的单次预约时长不同，请核对临床方案。')
@@ -195,6 +200,11 @@ def duplicate_preview(data, *, lock=False):
             continue
         requirement = review_for_item(row["item"], doc.company, lock)
         set_authorizing_doctor(row["item"], doc, requirement)
+        if row["action"] == "New":
+            from rehab.therapy_catalog import execution_department
+            row["execution_department"] = execution_department(
+                row["item"]["therapy_type"], doc.company, visit.medical_department, lock
+            )
         row["review_required"] = requirement["required"] or not _workstation_issue.get()
         row["review_reason"] = requirement["reason"]
     return dict(rows=result,token=digest([doc.name,str(doc.modified),result]),new_count=sum(r['action'] in ('New','New Assessment Order') for r in result),notice='请核对每条新医嘱的下达方式及已有记录的复用情况。')
@@ -316,10 +326,9 @@ def command(action,data,request):
             if row['action']=='Reuse Batch Row':name=created[row['duplicate_of']]
             elif row['action']=='Reuse':name=item['reuse_order']
             else:
-                visit=S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
-                actual=frappe.get_doc(dict(doctype='Rehab Order',patient=doc.patient,company=doc.company,therapy_type=item['therapy_type'],rehab_order_item=item.get('order_item'),clinical_department=visit.medical_department,
-                    care_setting=item['care_setting'],inpatient_record=visit.name if doc.encounter_key.startswith('ip:') else None,
-                    patient_encounter=visit.name if doc.encounter_key.startswith('pe:') else None,clinical_reviewer=item['clinical_reviewer'],assigned_therapist=item.get('assigned_therapist'),
+                actual=frappe.get_doc(dict(doctype='Rehab Order',patient=doc.patient,company=doc.company,therapy_type=item['therapy_type'],rehab_order_item=item.get('order_item'),clinical_department=row['execution_department'],
+                    care_setting=item['care_setting'],inpatient_record=doc.encounter_key[3:] if doc.encounter_key.startswith('ip:') else None,
+                    patient_encounter=doc.encounter_key[3:] if doc.encounter_key.startswith('pe:') else None,clinical_reviewer=item['clinical_reviewer'],assigned_therapist=item.get('assigned_therapist'),
                     sessions_planned=item['sessions'],start_date=item['start_date'],end_date=item['end_date'],order_term=item['order_term'],clinical_notes=item['notes'],
                     frequency=f"{'固定日历周期' if item['prescription']['period_kind']=='Calendar' else '滚动周期'}：每{item['prescription']['period_days']}天最多{item['prescription']['period_limit']}次；单次{item['prescription']['duration_min']}至{item['prescription']['duration_max']}分钟",
                     prescription_json=canonical(item['prescription'])))
@@ -327,7 +336,7 @@ def command(action,data,request):
                     if len(previewed['rows'])!=1:frappe.throw('原生草稿编辑只允许一个原始医嘱项目。')
                     original,_=native(value['native_draft'],True);version(original,value['native_draft_modified'])
                     if original.status!='Draft' or original.requested_by!=frappe.session.user:S.deny()
-                    original.update({k:actual.get(k) for k in ('therapy_type','rehab_order_item','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
+                    original.update({k:actual.get(k) for k in ('therapy_type','rehab_order_item','clinical_department','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
                 else:actual.insert()
                 if row["review_required"]:
                     W.submit_order(actual.name)

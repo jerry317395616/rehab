@@ -13,6 +13,18 @@ def prescription(**changes):
 
 
 class StructuredPrescriptionTests(unittest.TestCase):
+    def test_optional_execution_role_is_part_of_the_signed_prescription(self):
+        old = canonical(prescription())
+        self.assertNotIn("execution_role", normalize(old))
+        special = canonical(prescription(execution_role="Rehab Physician"))
+        self.assertEqual(normalize(special)["execution_role"], "Rehab Physician")
+        self.assertNotEqual(
+            content_digest(dict(content_schema=CURRENT_CONTENT_SCHEMA, prescription_json=old)),
+            content_digest(dict(content_schema=CURRENT_CONTENT_SCHEMA, prescription_json=special)),
+        )
+        with self.assertRaises(ValueError):
+            canonical(prescription(execution_role="System Manager"))
+
     def test_appointment_duration_is_canonical_without_rewriting_legacy_content(self):
         legacy = canonical(prescription())
         self.assertNotIn('planned_duration', json.loads(legacy))

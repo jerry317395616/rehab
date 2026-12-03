@@ -75,7 +75,14 @@ def get_review_requirement(key, kind, therapy_type="", template="", order_item="
         if name:
             A.checked(doctype, A.text(name))
     item = dict(kind=kind, therapy_type=therapy_type, template=template, order_item=order_item)
-    return A.no_store(O.review_for_item(item, visit.company))
+    result = O.review_for_item(item, visit.company)
+    if kind == "Treatment" and therapy_type:
+        from rehab.treatment_execution_role import DEFAULT, FIELD, LABELS, project_role
+        if FIELD in A.fields("Therapy Type", (FIELD,)):
+            role = project_role(therapy_type)
+            if role != DEFAULT:
+                result["execution_role_label"] = LABELS.get(role, role)
+    return A.no_store(result)
 
 
 @business_whitelist(allow_guest=True, methods=["GET"])
@@ -464,7 +471,7 @@ def versions(doc,items):
     refs=[(doc.doctype,doc.name),("Patient",doc.patient)]
     refs.extend(("Healthcare Practitioner",r.name) for r in identities())
     for item in items:
-        if item["kind"]=="Treatment":refs.extend((("Rehab Order Item",item["order_item"]),("Therapy Type",item["therapy_type"]),("Rehab Therapy Team",item.get("team"))))
+        if item["kind"]=="Treatment":refs.extend((("Rehab Order Item",item["order_item"]),("Therapy Type",item["therapy_type"])))
         else:refs.append(("Patient Assessment Template",item.get("template")))
     return [(dt,name,str(frappe.db.get_value(dt,name,"modified"))) for dt,name in refs if name]
 

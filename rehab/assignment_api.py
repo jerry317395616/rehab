@@ -87,7 +87,9 @@ def append(order, action, effective_from, expected, reason, assigned_to=None,
             from rehab.team_dispatch import assert_no_pending
             assert_no_pending(order, lock=True)
         from rehab.staff_project_scope import assert_allowed
+        from rehab.treatment_execution_role import require
         assert_allowed(assigned_to, order.company, order.therapy_type, lock=True)
+        require(order, assigned_to)
     value = dict(doctype=RULE, rehab_order=order.name, revision=len(rows) + 1, action=action,
         effective_from=get_datetime(effective_from), assigned_to=assigned_to, team_mode=team_mode,
         therapy_team=therapy_team, source_task=source_task, actor=frappe.session.user,

@@ -196,6 +196,8 @@ def _therapist(user, order):
     value = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
     if not value or not value.enabled or value.user_type != "System User" or "Rehab Therapist" not in business_functions(user):
         frappe.throw("执行人须为已启用且具有康复治疗师角色的系统账号。")
+    from rehab.treatment_execution_role import require
+    require(order, user)
     _check_links(order.patient, order.company, user)
     if not _visible_link('Medical Department',order.clinical_department,user):
         frappe.throw('指定执行人没有所选科室的读取权限。',frappe.PermissionError)

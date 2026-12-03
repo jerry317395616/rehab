@@ -47,6 +47,8 @@ class RehabOrder(Document):
             from rehab.prescription_rules import canonical,safety_error,normalize
             try:
                 value=normalize(self.prescription_json)
+                from rehab.treatment_execution_role import freeze, project_role
+                freeze(value, project_role(self.therapy_type))
                 from frappe.utils import now_datetime
                 error=safety_error(value,now_datetime())
                 if error and value['risk']['disposition']!='Do Not Treat':frappe.throw(error)
@@ -101,7 +103,9 @@ class RehabOrder(Document):
                 frappe.throw("指定治疗师须为启用的康复治疗师账号。")
         if self.assigned_therapist and (self.is_new() or old and old.status == "Draft" and self.status != "Cancelled"):
             from rehab.staff_project_scope import assert_allowed
+            from rehab.treatment_execution_role import require
             assert_allowed(self.assigned_therapist, self.company, self.therapy_type, lock=True)
+            require(self, self.assigned_therapist)
 
     def on_trash(self):
         frappe.throw("康复医嘱保留审计记录，请使用撤销操作。")

@@ -7,6 +7,7 @@ from rehab import dispatch_permissions as P, staff_project_scope as S
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
 from rehab.scheduling_writes import atomic_task_action, controlled_write
+from rehab import treatment_execution_role as execution
 
 ORDER_FIELDS = ("patient", "patient_name", "company", "clinical_department", "care_setting", "therapy_type", "sessions_planned", "start_date", "end_date", "frequency", "clinical_notes", "status", "patient_encounter", "inpatient_record")
 ITEM_FIELDS = ("rehab_order", "company", "department", "patient", "origin_team", "status", "returned_to", "returned_at", "assigned_to", "assigned_team", "assignment_rule", "action_by", "reason")
@@ -90,6 +91,7 @@ def target(doc, person, team_name, effective, lock=False):
         user = frappe.get_doc("User", user.name, for_update=True)
     if not S.can_use_account(user.name, doc.company) or not active_member(team, user.name, effective.date(), effective.date()):
         A.fail("治疗师账号或组内有效成员关系不符合要求。")
+    execution.require(doc, user.name)
     for dt, name in (("Patient",doc.patient),("Medical Department",doc.clinical_department),("Therapy Type",doc.therapy_type)):
         if not _visible_link(dt, name, user.name):
             A.fail("治疗师缺少患者、科室或项目的当前访问权限。")
@@ -111,6 +113,8 @@ def invalid_assignment(doc, rule):
         return "原治疗组已停用或不再适用，请重新办理分派。"
     if not active_member(team, rule.assigned_to, at.date(), at.date()) or not S.can_use_account(rule.assigned_to, doc.company) or not S.allowed(rule.assigned_to, doc.company, doc.therapy_type):
         return "原责任人员、成员有效期或项目范围已变化，请重新办理分派。"
+    if not execution.matches(rule.assigned_to, execution.from_order(doc)):
+        return "原责任人员的执行岗位授权已变化，请重新办理分派。"
     messages = list(frappe.local.message_log or [])
     try:
         from rehab.admin_qualification import assert_current
@@ -170,6 +174,9 @@ def display(doc, lock=False):
     from rehab.doctor_order_sources import receiving_team
     requested=receiving_team(doc)
     value.update(requested_team_label=requested["label"] if requested else "未指定")
+    role = execution.from_order(doc)
+    if role != execution.DEFAULT:
+        value["execution_role_label"] = execution.LABELS.get(role, role)
     return value
 
 
@@ -266,7 +273,23 @@ def effective_at(doc, value):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def teams(name,keyword=""):
     doc=order(name)
-    return A.no_store([dict(value=r.name,label=r.team_name) for r in A.query(Q.TEAM,fields=["name","team_name"],filters=dict(enabled=1,company=doc.company,department=doc.clinical_department),or_filters={"team_name":["like",A.like(A.text(keyword,120,empty=True))]},limit=50,order_by="team_name")])
+    from rehab.team_mentoring import active_member
+    day = max(getdate(), getdate(doc.start_date))
+    role = execution.from_order(doc)
+    rows = A.query(
+        Q.TEAM, fields=["name", "team_name"], filters=dict(enabled=1, company=doc.company, department=doc.clinical_department),
+        or_filters={"team_name": ["like", A.like(A.text(keyword, 120, empty=True))]}, limit=50, order_by="team_name",
+    )
+    options = []
+    for row in rows:
+        team = A.checked(Q.TEAM, row.name)
+        recommended = any(
+            active_member(team, user, day, day) and execution.matches(user, role)
+            and S.can_use_account(user, doc.company) and S.allowed(user, doc.company, doc.therapy_type)
+            for user in {member.therapist for member in team.members}
+        )
+        options.append(dict(value=row.name, label=row.team_name, recommended=recommended))
+    return A.no_store(sorted(options, key=lambda option: not option["recommended"]))
 
 
 def workload(doc, user):

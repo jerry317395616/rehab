@@ -337,6 +337,23 @@ def assert_mapping(order_item, therapy_type):
         A.fail("所选治疗项目未关联此医嘱项目，请核对治疗项目的可承接医嘱清单。")
 
 
+def execution_department(therapy_type, company, encounter_department, lock=False):
+    project = A.checked(TYPE, therapy_type, lock=lock)
+    if not project.rehab_departments:
+        return encounter_department
+    configured = [row for row in project.rehab_departments if not row.company or row.company == company]
+    department = next((row.department for row in configured if cint(row.is_default)), None)
+    authorized = {row.department for row in configured}
+    if not department and encounter_department in authorized:
+        department = encounter_department
+    if not department and len(authorized) == 1:
+        department = next(iter(authorized))
+    if not department:
+        A.fail("请在治疗项目管理中为本机构设置适用的默认执行科室。")
+    A.checked("Medical Department", department)
+    return department
+
+
 def assert_execution(order, device, start, end, exclude=None, lock=False):
     P.assert_care_setting(order.therapy_type, order.get("care_setting"), lock)
     project_availability.require_active([order.therapy_type], lock=lock)

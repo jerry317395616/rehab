@@ -2,6 +2,7 @@
 
 PHYSICIAN = "Rehab Physician"
 BOOKING = "登记与预约员"
+TREATMENT_EXECUTION_ROLES = ("Rehab Therapist", PHYSICIAN, "Rehab Nurse")
 
 JOBS = {
     "康复系统管理员": "康复系统管理员",

@@ -5,11 +5,14 @@ import json
 import frappe
 
 from rehab import charge_access as A
+from rehab.role_catalog import TREATMENT_EXECUTION_ROLES
+from rehab.treatment_execution_role import FIELD as EXECUTION_ROLE
 
 TYPE = "Therapy Type"
 CHOICES = {
     "rehab_execution_mode": ("Serial", "Parallel"),
     "rehab_booking_mode": ("Personnel", "Equipment"),
+    EXECUTION_ROLE: TREATMENT_EXECUTION_ROLES,
 }
 FLAGS = {
     "rehab_is_package": "组套",
@@ -33,7 +36,7 @@ def validate(doc, old):
     for field, choices in CHOICES.items():
         value = doc.get(field) or choices[0]
         if value not in choices:
-            A.fail("执行模式或预约模式无效。")
+            A.fail("执行模式、预约模式或执行岗位无效。")
         doc.set(field, value)
     doc.rehab_booking_limit = A.integer(
         1 if doc.get("rehab_booking_limit") in (None, "") else doc.rehab_booking_limit, 1, 500
@@ -53,7 +56,7 @@ def extensions():
                 options="\n".join(choices),
                 default=choices[0],
             )
-            for (field, choices), label in zip(CHOICES.items(), ("执行模式", "预约模式"))
+            for (field, choices), label in zip(CHOICES.items(), ("执行模式", "预约模式", "执行岗位"))
         ],
         dict(fieldname="rehab_booking_limit", label="预约数量限制", fieldtype="Int", default="1"),
         *[

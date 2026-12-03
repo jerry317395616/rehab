@@ -2,6 +2,7 @@
 import json,re
 from datetime import date,datetime,timedelta
 from rehab.assessment_rules import integer,validate_note
+from rehab.role_catalog import TREATMENT_EXECUTION_ROLES
 
 SCHEMA='rehab-prescription-v1'
 SPECIALTY_SCHEMA='rehab-prescription-v2'
@@ -88,6 +89,10 @@ def normalize(value):
         allowed.add('specialty')
     if 'planned_duration' in value:
         allowed.add('planned_duration')
+    if 'execution_role' in value:
+        if value['execution_role'] not in TREATMENT_EXECUTION_ROLES:
+            raise ValueError('结构化医嘱的执行岗位无效。')
+        allowed.add('execution_role')
     if set(value) != allowed:
         raise ValueError('请完整填写本版本结构化治疗规则。')
     result={key:bounded(value.get(key),label,low,high) for key,label,low,high in (
@@ -121,6 +126,7 @@ def normalize(value):
         raise ValueError('存在禁忌或未核实风险时，结论必须为暂不治疗。')
     if any(r['result']=='Precaution' for r in checks) and risk['disposition']=='Clear':raise ValueError('存在需注意事项时不能标记为无风险。')
     return {'schema':version,**result,'period_kind':value['period_kind'],'weekdays':days,'equipment':value['equipment'],
+        **({'execution_role': value['execution_role']} if 'execution_role' in value else {}),
         **({'specialty': specialty(value['specialty'])} if version == SPECIALTY_SCHEMA else {}),
         'risk':{'disposition':risk['disposition'],'assessed_at':str(assessed),'checks':checks,'precautions':precautions}}
 
