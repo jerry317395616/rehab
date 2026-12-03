@@ -2,6 +2,16 @@
 import json
 from pathlib import Path
 
+from rehab.role_catalog import BOOKING, PHYSICIAN
+
+INTAKE_VISITS = (("Report", "Rehab Patient Visits"), ("DocType", "Patient Encounter"))
+INTAKE_PROFILES = (("Report", "Rehab Patient Registration"), ("DocType", "Patient"))
+DOCTOR_WORKSTATION = ("Report", "Rehab Doctor Workstation")
+TREATMENT_BOOKING = ("DocType", "Rehab Treatment Task")
+WORKSTATION_TARGETS = {
+    PHYSICIAN: (DOCTOR_WORKSTATION, *INTAKE_VISITS, *INTAKE_PROFILES),
+    BOOKING: (*INTAKE_VISITS, *INTAKE_PROFILES, TREATMENT_BOOKING),
+}
 
 def definition():
     return json.loads(Path(__file__).with_name('setup_defaults').joinpath('console_menu.json').read_text(encoding='utf-8'))
@@ -45,30 +55,32 @@ def filter_doctor_navigation(module, show_workstation):
     excluded = set()
     for item in module["items"]:
         target = item.get("target") or {}
-        if target.get("type") == "Report" and target.get("name") == "Rehab Doctor Workstation":
+        if (target.get("type"), target.get("name")) == DOCTOR_WORKSTATION:
             excluded.add(item["id"])
     if not excluded or show_workstation():
         return
     remove_entries(module, excluded)
 
 
-def physician_navigation(module):
-    """Keep authorized clinical targets, including both underlying intake forms."""
-    allowed = {("Report", "Rehab Doctor Workstation"), ("Report", "Rehab Patient Registration"),
-               ("Report", "Rehab Patient Visits"), ("DocType", "Patient"), ("DocType", "Patient Encounter")}
+def workstation_navigation(module, job):
+    """Keep authorized workstation targets and both underlying intake forms."""
+    priorities = WORKSTATION_TARGETS[job]
     excluded = set()
+    allowed_ids = {}
     for item in module["items"]:
         target = item.get("target") or {}
         key = target.get("type"), target.get("name")
-        if key not in allowed:
+        if key not in priorities:
             excluded.add(item["id"])
-        elif key == ("Report", "Rehab Doctor Workstation"):
-            module["default_item_id"] = item["id"]
+        else:
+            allowed_ids.setdefault(key, item["id"])
     remove_entries(module, excluded)
+    default = next((allowed_ids[key] for key in priorities if key in allowed_ids), None)
+    if default:
+        module["default_item_id"] = default
 
 
 def remove_entries(module, excluded):
-
     def visible(nodes):
         for node in nodes:
             if node.get("id") in excluded:

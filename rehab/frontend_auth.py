@@ -16,16 +16,18 @@ def _staff():
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
 def get_session():
-    from rehab.role_catalog import physician_only
+    from rehab.role_catalog import PHYSICIAN, workstation_job
     staff = _staff()
     user = frappe.session.user
     roles = set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role'))
     if roles:
         roles -= set(frappe.get_all('Role', filters={'name': ['in', list(roles)], 'disabled': 1}, pluck='name'))
+    job = workstation_job(roles) if user != 'Administrator' else None
     return {
         'userid': user, 'name': staff.full_name or user, 'email': staff.email,
         'avatar': staff.user_image, 'roles': sorted(roles), 'site': frappe.local.site,
-        'physician_home': user != 'Administrator' and physician_only(roles),
+        'rehab_home': bool(job),
+        'physician_home': job == PHYSICIAN,
         'capabilities': {'can_admin': user == 'Administrator' or bool({'System Manager', 'Rehab System Administrator'}.intersection(roles))},
         'csrf_token': get_csrf_token(),
     }

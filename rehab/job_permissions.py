@@ -1,10 +1,10 @@
 """Install initial permissions for the two new positions, preserving site overrides."""
 import frappe
 
+from rehab.role_catalog import BOOKING
 from rehab.system_admin_bootstrap import done, mark
 
 LEAD = "康复科负责人"
-BOOKING = "登记与预约员"
 MARKER = "rehab.six_jobs.initial_permissions.v1"
 
 

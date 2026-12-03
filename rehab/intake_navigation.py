@@ -20,8 +20,7 @@ def report_enabled(name, roles):
 def add_forms(module):
     import frappe
     from rehab import charge_access as access
-    from rehab.job_permissions import BOOKING
-    from rehab.role_catalog import PHYSICIAN
+    from rehab.role_catalog import BOOKING, PHYSICIAN
 
     roles = set(frappe.get_roles())
     if not {BOOKING, PHYSICIAN}.intersection(roles, access.roles()):

@@ -1,11 +1,14 @@
 """Rehabilitation jobs and individually delegated functions. Keys in historical records are stable."""
 
+PHYSICIAN = "Rehab Physician"
+BOOKING = "登记与预约员"
+
 JOBS = {
     "康复系统管理员": "康复系统管理员",
     "康复科负责人": "康复科负责人",
-    "Rehab Physician": "开单医师",
+    PHYSICIAN: "开单医师",
     "Rehab Therapist": "康复治疗师",
-    "登记与预约员": "登记与预约员",
+    BOOKING: "登记与预约员",
     "Rehab Billing Clerk": "康复收费员",
 }
 
@@ -54,8 +57,12 @@ FUNCTIONS = {
 }
 WEBSITE_IDENTITIES = frozenset(("Rehab Patient Portal", "Rehab Checkin Terminal"))
 
-PHYSICIAN = "Rehab Physician"
+def workstation_job(roles):
+    """Return the focused workstation for staff with a single dedicated job."""
+    jobs = set(roles).intersection(JOBS)
+    if "System Manager" not in roles and len(jobs) == 1:
+        return next(iter(jobs & {PHYSICIAN, BOOKING}), None)
 
 
 def physician_only(roles):
-    return "System Manager" not in roles and set(roles).intersection(JOBS) == {PHYSICIAN}
+    return workstation_job(roles) == PHYSICIAN

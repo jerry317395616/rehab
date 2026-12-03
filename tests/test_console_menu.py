@@ -10,8 +10,8 @@ def link(name, kind='DocType', **fields):
 
 class ConsoleMenuTests(unittest.TestCase):
     def test_single_physician_menu_limits_bookmarks_and_retains_intake_sources(self):
-        from rehab.console_menu import physician_navigation
-        from rehab.role_catalog import physician_only
+        from rehab.console_menu import workstation_navigation
+        from rehab.role_catalog import PHYSICIAN, physician_only
         self.assertTrue(physician_only({"Suite User", "Rehab Physician"}))
         for role in ("康复系统管理员", "System Manager", "Rehab Therapist", "登记与预约员"):
             self.assertFalse(physician_only({"Rehab Physician", role}))
@@ -21,10 +21,41 @@ class ConsoleMenuTests(unittest.TestCase):
         clinical = [dict(type="item", id=i) for i in ("visit", "patient", "doctor")]
         module = dict(items=items, navigation=[dict(type="section", children=clinical),
                                                dict(type="section", children=[dict(type="item", id="resources")])])
-        physician_navigation(module)
+        workstation_navigation(module, PHYSICIAN)
         self.assertEqual(module["items"], items[:3])
         self.assertEqual(module["navigation"], [dict(type="section", children=clinical)])
         self.assertEqual(module["default_item_id"], "doctor")
+
+    def test_booking_only_job_keeps_intake_and_booking_and_prefers_visits(self):
+        from rehab.console_menu import workstation_navigation
+        from rehab.role_catalog import BOOKING, workstation_job
+
+        self.assertEqual(workstation_job({BOOKING, "Suite User"}), BOOKING)
+        for extra_role in ("康复系统管理员", "System Manager", "Rehab Therapist"):
+            self.assertIsNone(workstation_job({BOOKING, extra_role}))
+
+        targets = [
+            ("booking", "DocType", "Rehab Treatment Task"),
+            ("company", "DocType", "Company"),
+            ("visit", "DocType", "Patient Encounter"),
+            ("patient", "Report", "Rehab Patient Registration"),
+            ("doctor", "Report", "Rehab Doctor Workstation"),
+            ("personnel", "Console", "Personnel"),
+        ]
+        items = [dict(id=i, target=dict(type=t, name=n)) for i, t, n in targets]
+        nodes = {i: dict(type="item", id=i) for i, _, _ in targets}
+        scheduling = dict(type="section", children=[nodes["booking"]])
+        clinical = dict(type="section", children=[nodes["visit"], nodes["patient"]])
+        module = dict(items=items, navigation=[
+            scheduling, {**clinical, "children": [*clinical["children"], nodes["doctor"]]},
+            dict(type="section", children=[nodes["company"], nodes["personnel"]]),
+        ])
+
+        workstation_navigation(module, BOOKING)
+
+        self.assertEqual([i["id"] for i in module["items"]], ["booking", "visit", "patient"])
+        self.assertEqual(module["navigation"], [scheduling, clinical])
+        self.assertEqual(module["default_item_id"], "visit")
 
     def test_doctor_menu_honours_readable_sources_and_keeps_native_order(self):
         item = {"id": "doctor", "target": {"type": "Report", "name": "Rehab Doctor Workstation", "source": "native"}}
