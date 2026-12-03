@@ -56,7 +56,11 @@ def normalize_slots(rows):
     slots.sort(key=lambda row: (row["weekday"], row["start"]))
     for previous, current in zip(slots, slots[1:]):
         if previous["weekday"] == current["weekday"] and previous["end"] > current["start"]:
-            raise ValueError("同一天的班次时段不能重叠。")
+            weekday = "一二三四五六日"[current["weekday"]]
+            raise ValueError(
+                f"周{weekday} {previous['start']}–{previous['end']} 与 "
+                f"{current['start']}–{current['end']} 重叠，请调整其中一个班次。"
+            )
     return slots
 
 

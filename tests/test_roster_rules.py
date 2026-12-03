@@ -9,6 +9,12 @@ def slot(weekday=0, start="08:00", end="12:00", kind="Work", projects=None):
 
 
 class RosterRulesTests(TestCase):
+    def test_overlap_identifies_both_intervals_and_the_weekday(self):
+        with self.assertRaises(ValueError) as conflict:
+            normalize_slots([slot(3, "09:30", "10:30", "Rest"), slot(3, "09:00", "10:00", projects=["PT"])])
+        for detail in ("周四", "09:00–10:00", "09:30–10:30"):
+            self.assertIn(detail, str(conflict.exception))
+
     def test_week_expansion_supports_multiple_adjacent_shifts_and_nonbooking_types(self):
         rows = normalize_slots([
             slot(0, "12:00", "14:00", "Duty", ["PT2"]),

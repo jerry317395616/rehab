@@ -80,20 +80,27 @@ def project_labels(names):
     return {r.name: project_label(r) for r in project_rows(list(names))}
 
 
-def present(doc, detail=False):
+def present(doc, detail=False, directory_labels=None):
     people, slots = json.loads(doc.people_json), json.loads(doc.slots_json)
+    staff_ids = [r["therapist"] for r in people]
+    project_ids = sorted({p for r in slots for p in r["projects"]})
+    users, projects = (directory_labels if directory_labels is not None
+                       else (readable_users(staff_ids), project_labels(project_ids)))
+    hidden = any(u not in users for u in staff_ids) or any(p not in projects for p in project_ids)
     result = R.public(doc)
     result.update(**rights(doc), people_count=len(people), slots_count=len(slots), status_reason=doc.status_reason)
+    result.update(staff_summary=[users[u] for u in staff_ids if u in users][:3],
+                  project_summary=[projects[p] for p in project_ids if p in projects][:3],
+                  weekdays=sorted({r["weekday"] for r in slots}), hidden_links=hidden)
+    if hidden:
+        result.update(can_write=False, can_generate=False)
     if detail:
         result.update(site_today=str(getdate()), site_timezone=frappe.get_system_settings("time_zone"))
-        users = readable_users([r["therapist"] for r in people])
-        projects = project_labels({p for r in slots for p in r["projects"]})
-        hidden = any(r["therapist"] not in users for r in people) or any(p not in projects for r in slots for p in r["projects"])
-        result.update(people=[dict(r, person=users.get(r["therapist"], "无权查看"), therapist=r["therapist"] if r["therapist"] in users else None) for r in people],
+        result.update(people=[dict(r, person=users[r["therapist"]]) if r["therapist"] in users
+                              else dict(therapist=None, person="无权查看", evidence="") for r in people],
                       slots=[dict(r, projects=[p for p in r["projects"] if p in projects]) for r in slots],
-                      staff_choices=[dict(value=k, label=v) for k, v in users.items()], project_choices=[dict(value=k, label=v) for k, v in projects.items()], hidden_links=hidden)
-        if hidden:
-            result.update(can_write=False, can_generate=False)
+                      staff_choices=[dict(value=k, label=users[k]) for k in staff_ids if k in users],
+                      project_choices=[dict(value=k, label=projects[k]) for k in project_ids if k in projects])
     return result
 
 
@@ -149,18 +156,22 @@ def get_plans(company="", department="", therapist="", keyword="", enabled="", w
             filters[field] = A.checked(dt, value).name
     if enabled != "" and enabled is not None:
         filters["enabled"] = A.integer(enabled, 0, 1)
-    kwargs = dict(or_filters={"plan_title": ["like", A.like(keyword)]}) if keyword else {}
-    rows = A.query(R.PLAN, fields=["name"], filters=filters, order_by="modified desc,name", limit=None, **kwargs)
-    docs = [frappe.get_doc(R.PLAN, r.name) for r in rows]
-    if therapist:
-        A.checked("User", therapist)
-        docs = [d for d in docs if any(r["therapist"] == therapist for r in json.loads(d.people_json))]
     if week:
         from datetime import timedelta
         day = getdate(week); monday = day - timedelta(days=day.weekday())
-        docs = [d for d in docs if getdate(d.starts_on) <= monday + timedelta(days=6) and getdate(d.ends_on) >= monday]
+        filters.update(starts_on=["<=", monday + timedelta(days=6)], ends_on=[">=", monday])
+    if therapist:
+        A.checked("User", therapist)
+    kwargs = dict(or_filters={"plan_title": ["like", A.like(keyword)]}) if keyword else {}
+    rows = A.query(R.PLAN, fields=["name", "people_json"] if therapist else ["name"],
+                   filters=filters, order_by="modified desc,name", limit=None, **kwargs)
+    if therapist:
+        rows = [row for row in rows if any(r["therapist"] == therapist for r in json.loads(row.people_json))]
     size = A.integer(page_size); start = (A.integer(current, 1, 1000000) - 1) * size
-    return A.no_store(dict(data=[present(d) for d in docs[start:start + size]], total=len(docs), success=True))
+    docs = [frappe.get_doc(R.PLAN, r.name) for r in rows[start:start + size]]
+    labels = (readable_users({r["therapist"] for doc in docs for r in json.loads(doc.people_json)}),
+              project_labels({p for doc in docs for r in json.loads(doc.slots_json) for p in r["projects"]}))
+    return A.no_store(dict(data=[present(doc, directory_labels=labels) for doc in docs], total=len(rows), success=True))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -264,6 +275,8 @@ def is_projecting(doc):
 def generation_doc(data, lock=False):
     access(write=True); access(doctype=R.SLOT)
     doc = A.checked(R.PLAN, data.get("name"), "write", lock=lock)
+    if lock and str(doc.modified) != data.get("modified"):
+        A.fail("排班计划在预览后已更新，请重新打开计划并预览。", frappe.TimestampMismatchError)
     A.version(doc, data.get("modified")); A.require(R.SLOT, "create")
     if not doc.enabled:
         A.fail("请先启用排班计划。")
@@ -284,31 +297,71 @@ def generation_doc(data, lock=False):
     return doc, start, end, sorted(users), scope
 
 
+@contextmanager
+def issue_context(target, instruction, project=None):
+    """Keep native permission/validation exceptions intact for all roster callers."""
+    try:
+        yield
+    except (frappe.ValidationError, frappe.PermissionError) as error:
+        error.roster_issue = dict(target=target, instruction=instruction)
+        error.roster_project = project
+        raise
+
+
+def occupied(doctype, record, message, target, instruction):
+    error = frappe.ValidationError(message)
+    detail = dict(target=target, instruction=instruction)
+    # Raw occupancy applies across institutions. Only disclose another roster's
+    # interval when both its fields and the specific record are readable.
+    times = ["starts_at", "ends_at"]
+    if (doctype in (R.SLOT, R.SHIFT) and A.can(doctype, "read")
+            and set(times).issubset(A.fields(doctype, times))
+            and A.query(doctype, fields=["name"], filters={"name": record.name}, limit=1)
+            and A.can(doctype, "read", frappe.get_doc(doctype, record.name))):
+        detail.update(starts_at=str(record.starts_at), ends_at=str(record.ends_at))
+    error.roster_issue = detail
+    raise error
+
+
 def check_candidate(doc, user, start, end, row, lock=False, exclude_slots=()):
     if not S.can_use_account(user, doc.company) or not _visible_link("Medical Department", doc.department, user):
-        A.fail("人员账号、机构或医疗科室授权已变化。")
+        with issue_context("people", "在适用人员中更换治疗师，或请管理员核对其机构和科室授权。"):
+            A.fail("人员账号、机构或医疗科室授权已变化。")
     from rehab.admin_qualification import assert_current
     from rehab.project_availability import require_active
     for project in row["projects"]:
-        A.checked("Therapy Type", project)
-        require_active([project])
-        assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
+        with issue_context("schedule", "在每周班次中重新选择可用的治疗项目。", project):
+            A.checked("Therapy Type", project)
+            require_active([project], lock=lock)
+        with issue_context("qualifications", "核对该人员的项目对照、带教范围和资质有效期，或调整适用人员。", project):
+            assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
     suffix = " for update nowait" if lock else ""
-    for dt, condition in ((R.SLOT, "therapist=%s and enabled=1"), (R.SHIFT, "therapist=%s and enabled=1"), ("Rehab Treatment Task", "assigned_to=%s and status in ('Scheduled','Accepted')")):
+    for dt, condition, message, target, instruction in (
+        (R.SLOT, "therapist=%s and COALESCE(enabled,1)=1", "与该人员已启用的排班明细重叠。", "roster_details", "在排班明细中核对已有班次，或调整计划的每周时段。"),
+        (R.SHIFT, "therapist=%s and enabled=1", "与该人员已核验的项目班次重叠。", "schedule", "核对已有项目班次，在每周班次中选择其他时段。"),
+        ("Rehab Treatment Task", "assigned_to=%s and status in ('Scheduled','Accepted')", "该人员在此时段已有未关闭的治疗任务。", "tasks", "核对治疗任务后调整本次排班时间。"),
+    ):
         args = [user]
         if exclude_slots and dt in (R.SLOT, R.SHIFT):
             condition += " and " + ("name" if dt == R.SLOT else "COALESCE(roster_slot,'')") + " not in %s"
             args.append(tuple(exclude_slots))
-        if frappe.db.sql(f"select name from `tab{dt}` where {condition} and starts_at<%s and ends_at>%s limit 1" + suffix, (*args, end, start)):
-            A.fail("与已有排班、可用班次或未关闭治疗任务冲突。")
+        overlap = frappe.db.sql(f"select name,starts_at,ends_at from `tab{dt}` where {condition} and starts_at<%s and ends_at>%s order by starts_at,name limit 1" + suffix, (*args, end, start), as_dict=True)
+        if overlap:
+            occupied(dt, overlap[0], message, target, instruction)
     if frappe.db.sql("select t.name from `tabRehab Treatment Task` t join `tabRehab Task Collaborator` c on c.parent=t.name and c.parenttype='Rehab Treatment Task' where c.therapist=%s and t.status in ('Scheduled','Accepted') and t.starts_at<%s and t.ends_at>%s limit 1" + suffix, (user, end, start)):
-        A.fail("与该人员参与的未关闭协作治疗任务冲突。")
+        with issue_context("tasks", "核对该人员参与的协作治疗任务，或调整每周班次的时间。"):
+            A.fail("与该人员参与的未关闭协作治疗任务冲突。")
     from rehab.native_calendar import appointments, therapy_sessions
-    if appointments([], [user], start, end, lock, 1) or therapy_sessions([], [user], start, end, lock, 1):
-        A.fail("与已有原生预约或治疗记录冲突。")
+    with issue_context("bookings", "核对原生就诊预约，或调整每周班次的时间。"):
+        if appointments([], [user], start, end, lock, 1):
+            A.fail("该人员在此时段已有原生就诊预约。")
+    with issue_context("tasks", "核对原生治疗记录中的人员和实际时段，或调整每周班次的时间。"):
+        if therapy_sessions([], [user], start, end, lock, 1):
+            A.fail("该人员在此时段已有原生治疗记录。")
     if row["kind"] in AVAILABLE:
         from rehab.roster_absence import assert_available
-        assert_available(doc.company, user, start, end, lock)
+        with issue_context("absences", "核对人事请假、调休或出差记录，调整人员或时段后重新预览。"):
+            assert_available(doc.company, user, start, end, lock)
 
 
 def compile_generation(data, lock=False):
@@ -324,7 +377,7 @@ def compile_generation(data, lock=False):
     project_names = project_labels({p for _, _, _, _, row in candidates for p in row["projects"]})
     result, ready = [], []
     for user, day, left, right, row in candidates:
-        status, issue = "Ready", ""
+        status, issue, detail = "Ready", "", None
         versions = sorted({r.plan_revision for r in previous if r.original_staff == user and getdate(r.work_date) == day and r.name in visible})
         if (user, day) in days:
             status, issue = "Existing", "该计划在此人员、日期已有明细，保留原记录；不会覆盖或补写。"
@@ -336,12 +389,16 @@ def compile_generation(data, lock=False):
                 check_candidate(doc, user, left, right, row, lock)
             except (frappe.ValidationError, frappe.PermissionError) as error:
                 status, issue = "Blocked", str(error)
+                detail = getattr(error, "roster_issue", None)
+                project = project_names.get(getattr(error, "roster_project", None))
+                if detail and project:
+                    detail["project"] = project
             finally:
                 frappe.local.message_log = messages
         if status == "Ready":
             ready.append((user, day, left, right, row))
         result.append(dict(key=f"{user}:{left}", therapist=user, person=names.get(user, user), work_date=str(day), starts_at=str(left), ends_at=str(right), work_kind=row["kind"],
-                           projects=[project_names.get(p, "无权查看") for p in row["projects"]], status=status, issue=issue, previous_revisions=versions))
+                           projects=[project_names.get(p, "无权查看") for p in row["projects"]], status=status, issue=issue, issue_detail=detail, previous_revisions=versions))
     counts = {key: sum(r["status"] == key for r in result) for key in ("Ready", "Existing", "Past", "Blocked")}
     return doc, result, counts, ready, evidence
 
@@ -366,8 +423,23 @@ def preview_generation(data):
 @atomic_task_action
 @controlled_write
 def confirm_generation(data):
+    from rehab.operations_v13_store import run_once
+
     data = A.payload(data, ("token",))
     token = A.text(data.get("token"), 40)
+    access(write=True)
+    access(doctype=R.SLOT)
+    A.require(R.SLOT, "create")
+    # A committed receipt and the generated shifts share one transaction. Its
+    # key includes the session, so another login cannot replay a preview token.
+    key = digest(["roster_generation", frappe.session.user, frappe.session.sid, token])
+    result = run_once("roster_generation", key, {"preview": key},
+                      lambda: generate_previewed_slots(token),
+                      lambda receipt: A.checked(R.PLAN, receipt["plan"], "write"))
+    return A.no_store(result)
+
+
+def generate_previewed_slots(token):
     cached = frappe.cache.get_value("rehab_roster_preview:" + token)
     if not cached or (cached["user"], cached["sid"]) != (frappe.session.user, frappe.session.sid):
         A.fail("预览已失效，请重新预览后生成。", frappe.PermissionError)
@@ -388,5 +460,4 @@ def confirm_generation(data):
         with projecting(slot, row["projects"], evidence[user]):
             R.project_slot(slot, row["projects"], evidence[user])
     A.audit(doc, "生成排班明细", f"计划版本 {doc.revision}，生成 {len(ready)} 条，跳过 {counts['Existing'] + counts['Past']} 条；{reason}")
-    frappe.cache.delete_value("rehab_roster_preview:" + token)
-    return A.no_store(dict(created=len(ready), shifts=sum(len(r["projects"]) for _, _, _, _, r in ready), skipped=counts["Existing"] + counts["Past"], revision=doc.revision, plan=doc.name))
+    return dict(created=len(ready), shifts=sum(len(r["projects"]) for _, _, _, _, r in ready), skipped=counts["Existing"] + counts["Past"], revision=doc.revision, plan=doc.name)
