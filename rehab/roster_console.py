@@ -3,12 +3,14 @@ import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
+from itertools import islice
 
 import frappe
 from frappe.utils import getdate, get_datetime, now_datetime
 from rehab import charge_access as A, roster_api as R, staff_project_scope as S
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import validate_note
+from rehab.roster_permissions import department_scope, require_department, roster_department_scope
 from rehab.roster_rules import AVAILABLE, KINDS, expand, normalize_people, normalize_slots, period
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 
@@ -69,8 +71,74 @@ def validate_plan(doc):
 
 
 def readable_users(names):
+    names = set(names) - {None, ""}
+    if department_scope() is not None:
+        # These IDs come from checked roster rows, their history or eligible choices.
+        return {row.name: row.full_name or "未登记姓名" for row in frappe.get_all(
+            "User", filters={"name": ["in", list(names)]}, fields=["name", "full_name"],
+        )} if names else {}
     from rehab.team_console import labels
-    return labels(set(names) - {None, ""})
+    return labels(names)
+
+
+def department_staff(company, department, user=None):
+    from rehab import medical_staff as M
+
+    require_department(company, department)
+    filters = {"department": department, "status": "Active", M.KIND: "Therapist",
+               "user_id": user if user else ["is", "set"]}
+    rows = frappe.get_all(M.TYPE, filters=filters, fields=["user_id", "employee", M.COMPANY])
+    return {row.user_id for row in rows if M._owned_company(row) == company}
+
+
+def eligible(person, company, department):
+    if department_scope() is not None and person not in department_staff(company, department, person):
+        return False
+    return account_available(person, company, department)
+
+
+def account_available(person, company, department):
+    return S.can_use_account(person, company) and (not department or _visible_link("Medical Department", department, person))
+
+
+def check_person(person, company, department):
+    person = A.text(person)
+    if department_scope() is None:
+        A.checked("User", person)
+    if not eligible(person, company, department):
+        A.fail("适用人员须为具有本机构、科室权限的有效康复治疗师。")
+    return person
+
+
+def matches_person(person, label, keyword):
+    return keyword in person.casefold() or keyword in label.casefold()
+
+
+def people_options(company, department, keyword=""):
+    keyword = A.text(keyword, 120, empty=True)
+    if department_scope() is None:
+        from rehab.staff_project_console import visible_users
+        people = [(row.name, row.get("full_name") or row.name) for row in visible_users(keyword)]
+    else:
+        labels = readable_users(department_staff(company, department))
+        search = keyword.casefold()
+        people = [(person, label) for person, label in labels.items() if matches_person(person, label, search)]
+        people.sort(key=lambda row: (row[1], row[0]))
+    choices = (dict(value=person, label=label) for person, label in people
+               if account_available(person, company, department))
+    return list(islice(choices, 50))
+
+
+def organization_choices():
+    from rehab.team_console import options_for
+
+    companies = options_for("Company")
+    departments = options_for("Medical Department")
+    scope = department_scope()
+    if scope is not None:
+        companies = [row for row in companies if scope and row["value"] == scope[0]]
+        departments = [row for row in departments if scope and row["value"] == scope[1]]
+    return dict(companies=companies, departments=departments)
 
 
 def project_labels(names):
@@ -109,16 +177,25 @@ def present(doc, detail=False, directory_labels=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_options():
     access()
-    from rehab.team_console import options_for
-    return A.no_store(dict(**rights(), companies=options_for("Company"), departments=options_for("Medical Department"), work_kinds=KINDS, site_today=str(getdate())))
+    permissions = rights()
+    if department_scope() == ():
+        permissions.update(can_create=False, can_write=False, can_generate=False)
+    return A.no_store(dict(**permissions, **organization_choices(), work_kinds=KINDS, site_today=str(getdate())))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def search_options(company, kind, keyword="", department=""):
     access()
     A.checked("Company", company)
+    scope = department_scope()
+    if scope is not None:
+        if not department and scope:
+            department = scope[1]
+        require_department(company, department)
     if department:
         A.checked("Medical Department", department)
     if kind == "project":
@@ -134,24 +211,41 @@ def search_options(company, kind, keyword="", department=""):
         return A.no_store([dict(value=r.name, label=r.team_name) for r in A.query("Rehab Therapy Team", fields=["name", "team_name"], filters=filters, or_filters={"team_name": ["like", A.like(keyword)]}, limit=50, order_by="team_name")])
     if kind != "person":
         A.fail("选项类型无效。")
-    from rehab.staff_project_console import visible_users
-    return A.no_store([dict(value=r.name, label=r.get("full_name") or r.name) for r in visible_users(A.text(keyword, 120, empty=True)) if S.can_use_account(r.name, company) and (not department or _visible_link("Medical Department", department, r.name))][:50])
+    return A.no_store(people_options(company, department, keyword))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def team_people(company, department, team):
     access()
     A.checked("Company", company)
     A.checked("Medical Department", department)
+    require_department(company, department)
+    today = getdate()
+    if department_scope() is not None:
+        from rehab import team_catalog as T
+
+        T.access()
+        team_doc = A.checked(T.TEAM, team)
+        if not team_doc.enabled or (team_doc.company, team_doc.department) != (company, department):
+            A.fail("请选择同一机构和医疗科室下、有权查看的启用治疗组。")
+        members = [row.therapist for row in team_doc.members
+                   if row.valid_from and getdate(row.valid_from) <= today
+                   and (not row.valid_to or getdate(row.valid_to) >= today)
+                   and eligible(row.therapist, company, department)]
+        labels = readable_users(members)
+        return A.no_store([dict(therapist=person, person=labels[person], evidence="")
+                           for person in members if person in labels])
     from rehab.team_console import get_team
     doc = get_team(team)
     if doc["hidden_links"] or not doc["enabled"] or (doc["company"], doc["department"]) != (company, department):
         A.fail("请选择同一机构和医疗科室下、有权查看的启用治疗组。")
-    today = str(getdate())
+    today = str(today)
     return A.no_store([dict(therapist=r["therapist"], person=r["person"], evidence="") for r in doc["members"] if r["valid_from"] <= today and (not r["valid_to"] or r["valid_to"] >= today) and S.can_use_account(r["therapist"], company)])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_plans(company="", department="", therapist="", keyword="", enabled="", week="", current=1, page_size=20):
     access()
     filters = {}
@@ -165,7 +259,9 @@ def get_plans(company="", department="", therapist="", keyword="", enabled="", w
         day = getdate(week); monday = day - timedelta(days=day.weekday())
         filters.update(starts_on=["<=", monday + timedelta(days=6)], ends_on=[">=", monday])
     if therapist:
-        A.checked("User", therapist)
+        therapist = A.text(therapist)
+        if department_scope() is None:
+            A.checked("User", therapist)
     kwargs = dict(or_filters={"plan_title": ["like", A.like(keyword)]}) if keyword else {}
     rows = A.query(R.PLAN, fields=["name", "people_json"] if therapist else ["name"],
                    filters=filters, order_by="modified desc,name", limit=None, **kwargs)
@@ -179,6 +275,7 @@ def get_plans(company="", department="", therapist="", keyword="", enabled="", w
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_plan(name):
     access()
     return A.no_store(present(A.checked(R.PLAN, name), True))
@@ -187,6 +284,7 @@ def get_plan(name):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def save_plan(data):
     access(write=True)
     data = A.payload(data, ("name", "modified", "plan_title", "company", "department", "starts_on", "ends_on", "people", "slots", "reason"))
@@ -200,10 +298,14 @@ def save_plan(data):
         doc = frappe.get_doc(dict(doctype=R.PLAN, enabled=1, revision=0))
     for dt, field in (("Company", "company"), ("Medical Department", "department")):
         doc.set(field, A.checked(dt, data.get(field)).name)
+    require_department(doc.company, doc.department)
+    if department_scope() is not None:
+        from rehab.medical_departments import assert_enabled
+        assert_enabled(doc.department)
+        for therapist in sorted({row["therapist"] for row in people}):
+            S.lock_account(therapist)
     for row in people:
-        A.checked("User", row["therapist"])
-        if not S.can_use_account(row["therapist"], doc.company) or not _visible_link("Medical Department", doc.department, row["therapist"]):
-            A.fail("适用人员须为具有本机构、科室权限的有效康复治疗师。")
+        check_person(row["therapist"], doc.company, doc.department)
     from rehab.project_availability import require_active
     for project in {p for r in slots for p in r["projects"]}:
         A.checked("Therapy Type", project); require_active([project])
@@ -218,6 +320,7 @@ def save_plan(data):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def set_enabled(data):
     access(write=True)
     data = A.payload(data, ("name", "modified", "enabled", "reason"))
@@ -236,6 +339,7 @@ def set_enabled(data):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_generated(name, current=1, page_size=20):
     access(); A.checked(R.PLAN, name); access(doctype=R.SLOT)
     rows = A.query(R.SLOT, fields=["name"], filters={"plan": name}, order_by="work_date desc,starts_at,name", limit=None)
@@ -251,6 +355,7 @@ def get_generated(name, current=1, page_size=20):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_history(name):
     access(); A.checked(R.PLAN, name)
     from html import unescape
@@ -297,7 +402,8 @@ def generation_doc(data, lock=False):
     for user in sorted(users):
         if lock:
             S.lock_account(user)
-        A.checked("User", user)
+        if department_scope() is None:
+            A.checked("User", user)
     return doc, start, end, sorted(users), scope
 
 
@@ -328,7 +434,7 @@ def occupied(doctype, record, message, target, instruction):
 
 
 def check_candidate(doc, user, start, end, row, lock=False, exclude_slots=()):
-    if not S.can_use_account(user, doc.company) or not _visible_link("Medical Department", doc.department, user):
+    if not eligible(user, doc.company, doc.department):
         with issue_context("people", "在适用人员中更换治疗师，或请管理员核对其机构和科室授权。"):
             A.fail("人员账号、机构或医疗科室授权已变化。")
     from rehab.admin_qualification import assert_current
@@ -414,6 +520,7 @@ def digest(value):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def preview_generation(data):
     data = A.payload(data, ("name", "modified", "starts_on", "ends_on", "therapists", "reason"))
     data["reason"] = note(data.get("reason"))
@@ -426,6 +533,7 @@ def preview_generation(data):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def confirm_generation(data):
     from rehab.operations_v13_store import run_once
 

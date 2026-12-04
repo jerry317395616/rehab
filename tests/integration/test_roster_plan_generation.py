@@ -99,3 +99,98 @@ class RosterPlanGenerationTests(TestCase):
                 roster.occupied(R.SLOT, other, "已有班次重叠", "roster_details", "核对已有班次。")
         self.assertEqual(conflict.exception.roster_issue, dict(target="roster_details", instruction="核对已有班次。"))
         self.assertNotIn("hidden-row", str(conflict.exception))
+
+
+class DepartmentLeadRosterTests(TestCase):
+    def setUp(self):
+        assert frappe.local.site.startswith("test_") and frappe.conf.mute_emails and frappe.conf.pause_scheduler
+        frappe.set_user("Administrator")
+        frappe.db.savepoint("test_department_roster")
+        self.addCleanup(self.rollback)
+        self.enterContext(patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")))
+        self.code = "roster-" + uuid4().hex[:8]
+        self.company = frappe.get_all("Company", pluck="name", limit=1)[0]
+        self.dept = self.department("local")
+        self.other = self.department("other")
+        self.project = frappe.get_doc(dict(
+            doctype="Therapy Type", therapy_type=self.code, default_duration=30,
+            item_code=self.code, item_name=self.code,
+            item_group=frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name", limit=1)[0],
+            is_billable=0, rehab_project_kind="Treatment", rehab_requires_therapist=0,
+            rehab_requires_equipment=0,
+        )).insert().name
+        self.lead = self.staff("lead", "康复科负责人", "Other", self.dept)
+        self.therapist = self.staff("therapist", "Rehab Therapist", "Therapist", self.dept)
+        self.outside = self.staff("outside", "Rehab Therapist", "Therapist", self.other)
+        self.day = getdate() + timedelta(days=3)
+
+    def rollback(self):
+        frappe.set_user("Administrator")
+        frappe.db.rollback(save_point="test_department_roster")
+        frappe.clear_cache()
+
+    def department(self, suffix):
+        return frappe.get_doc(dict(doctype="Medical Department", department=f"{self.code}-{suffix}")).insert().name
+
+    def staff(self, suffix, role, kind, department):
+        from rehab import medical_staff as M
+
+        name = f"{self.code}-{suffix}"
+        user = frappe.get_doc(dict(doctype="User", email=f"{name}@example.invalid", first_name=name,
+                                   user_type="System User", send_welcome_email=0, roles=[dict(role=role)])).insert()
+        M.save(dict(values={"first_name": name, "department": department, "user_id": user.name,
+                           M.COMPANY: self.company, M.KIND: kind}))
+        return user.name
+
+    def form(self, department, therapist):
+        return dict(plan_title=self.code, company=self.company, department=department,
+                    starts_on=str(self.day), ends_on=str(self.day),
+                    people=[dict(therapist=therapist, evidence="隔离验收")],
+                    slots=[dict(weekday=self.day.weekday(), start="08:00", end="08:30",
+                                kind="Work", projects=[self.project])],
+                    reason="测试排班计划")
+
+    def test_lead_runs_the_roster_without_global_user_access(self):
+        from rehab import charge_access as A, roster_detail_console as details
+
+        outside = roster.save_plan(self.form(self.other, self.outside))
+        frappe.set_user(self.lead)
+        self.assertFalse(A.can("User", "read"))
+        choices = roster.search_options(self.company, "person", department=self.dept)
+        self.assertEqual([row["value"] for row in choices], [self.therapist])
+        with self.assertRaises(frappe.PermissionError):
+            roster.search_options(self.company, "person", department=self.other)
+        with self.assertRaises(frappe.PermissionError):
+            roster.get_plan(outside["name"])
+        with self.assertRaises(frappe.ValidationError):
+            roster.save_plan(self.form(self.dept, self.outside))
+        with self.assertRaises(frappe.PermissionError):
+            roster.save_plan(self.form(self.other, self.outside))
+
+        plan = roster.save_plan(self.form(self.dept, self.therapist))
+        self.assertEqual([r["name"] for r in roster.get_plans(keyword=self.code)["data"]], [plan["name"]])
+        self.assertEqual(roster.get_plan(plan["name"])["people"][0]["therapist"], self.therapist)
+        self.assertEqual(A.query(R.PLAN, filters={"name": plan["name"]}, fields=["name"]), [])
+        preview = roster.preview_generation(dict(
+            name=plan["name"], modified=plan["modified"], starts_on=str(self.day), ends_on=str(self.day),
+            therapists=[self.therapist], reason="核对后生成",
+        ))
+        self.addCleanup(frappe.cache.delete_value, "rehab_roster_preview:" + preview["token"])
+        self.assertTrue(preview["can_confirm"], preview["rows"])
+        generated = roster.confirm_generation({"token": preview["token"]})
+        self.assertEqual((generated["created"], generated["shifts"]), (1, 1))
+        slots = details.get_slots(starts_on=str(self.day), ends_on=str(self.day), keyword=choices[0]["label"])
+        self.assertEqual(slots["total"], 1)
+        slot = slots["data"][0]
+        self.assertEqual(details.get_detail(slot["name"])["row"]["person"], choices[0]["label"])
+        self.assertEqual([r["value"] for r in details.people(slot["name"])], [self.therapist])
+        adjustment = details.preview_change(dict(
+            name=slot["name"], modified=slot["modified"], action="adjust",
+            starts_at=f"{self.day} 08:30:00", ends_at=f"{self.day} 09:00:00", reason="核对后调整",
+        ))
+        self.addCleanup(frappe.cache.delete_value, "rehab_roster_change:" + adjustment["token"])
+        self.assertTrue(adjustment["can_confirm"], adjustment["issues"])
+        self.assertEqual(details.confirm_change({"token": adjustment["token"]})["changed"], [slot["name"]])
+        updated = details.get_detail(slot["name"])["row"]
+        self.assertEqual(updated["starts_at"], f"{self.day} 08:30:00")
+        self.assertFalse(A.can("User", "read"))

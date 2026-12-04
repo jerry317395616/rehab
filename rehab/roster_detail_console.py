@@ -6,6 +6,7 @@ import re
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
 from rehab import charge_access as A, roster_api as R, roster_console as C, staff_project_scope as S
+from rehab.roster_permissions import department_scope, roster_department_scope
 from rehab.roster_rules import AVAILABLE, KINDS, period
 from rehab.scheduling_rules import interval
 from rehab.scheduling_writes import atomic_task_action, controlled_write
@@ -58,14 +59,15 @@ def presentation(docs):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_options():
     access()
-    from rehab.team_console import options_for
     today = getdate(); monday = today - timedelta(days=today.weekday())
-    return A.no_store(dict(companies=options_for("Company"), departments=options_for("Medical Department"), site_today=str(today), site_timezone=frappe.get_system_settings("time_zone"), starts_on=str(monday), ends_on=str(monday+timedelta(days=6)), can_write=editable(), can_create=False))
+    return A.no_store(dict(**C.organization_choices(), site_today=str(today), site_timezone=frappe.get_system_settings("time_zone"), starts_on=str(monday), ends_on=str(monday+timedelta(days=6)), can_write=department_scope() != () and editable(), can_create=False))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_slots(starts_on=None, ends_on=None, company="", department="", keyword="", plan="", work_kind="", enabled="", current=1, page_size=20):
     access()
     today = getdate(); monday = today - timedelta(days=today.weekday())
@@ -87,10 +89,16 @@ def get_slots(starts_on=None, ends_on=None, company="", department="", keyword="
         if not isinstance(work_kind, str) or work_kind not in KINDS:
             A.fail("工作类型无效。")
         filters["work_kind"] = work_kind
-    if keyword:
+    scoped_search = bool(keyword and department_scope() is not None)
+    if keyword and not scoped_search:
         from rehab.staff_project_console import visible_users
         filters["therapist"] = ["in", [r.name for r in visible_users(A.text(keyword, 120))]]
-    rows = A.query(R.SLOT, fields=["name"], filters=filters, order_by="work_date,starts_at,name", limit=None)
+    fields = ["name", "therapist"] if scoped_search else ["name"]
+    rows = A.query(R.SLOT, fields=fields, filters=filters, order_by="work_date,starts_at,name", limit=None)
+    if scoped_search:
+        keyword = A.text(keyword, 120).casefold()
+        labels = C.readable_users([row.therapist for row in rows])
+        rows = [row for row in rows if C.matches_person(row.therapist, labels.get(row.therapist, ""), keyword)]
     size = A.integer(page_size); start = (A.integer(current, 1, 1000000)-1)*size
     return A.no_store(dict(data=presentation([frappe.get_doc(R.SLOT, r.name) for r in rows[start:start+size]]), total=len(rows), success=True))
 
@@ -181,20 +189,21 @@ def history(doc):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def get_detail(name):
     access(); doc = A.checked(R.SLOT, name)
     return A.no_store(dict(row=presentation([doc])[0], related=related(doc), history=history(doc), can_view_plan=visible_plan(doc.plan)))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def people(name, keyword=""):
     access(write=True); doc = A.checked(R.SLOT, name, "write")
-    from rehab.staff_project_console import visible_users
-    from rehab.assessment_api import _visible_link
-    return A.no_store([dict(value=r.name, label=r.get("full_name") or r.name) for r in visible_users(A.text(keyword, 120, empty=True)) if S.can_use_account(r.name, doc.company) and _visible_link("Medical Department", doc.department, r.name)][:50])
+    return A.no_store(C.people_options(doc.company, doc.department, keyword))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
 def swap_options(name, keyword="", starts_on=None, ends_on=None):
     access(write=True); doc = A.checked(R.SLOT, name, "write")
     try:
@@ -204,10 +213,17 @@ def swap_options(name, keyword="", starts_on=None, ends_on=None):
     if (end-start).days > 366:
         A.fail("候选日期范围最多 367 天。")
     filters = dict(company=doc.company, department=doc.department, therapist=["!=", doc.therapist], enabled=1, work_kind=["in", list(AVAILABLE)], work_date=["between", [start,end]], starts_at=[">", now_datetime()])
-    if keyword:
+    scoped_search = bool(keyword and department_scope() is not None)
+    if keyword and not scoped_search:
         from rehab.staff_project_console import visible_users
         filters["therapist"] = ["in", [r.name for r in visible_users(A.text(keyword, 120)) if r.name != doc.therapist]]
-    docs = [frappe.get_doc(R.SLOT, r.name) for r in A.query(R.SLOT, fields=["name"], filters=filters, limit=100, order_by="work_date,starts_at,name")]
+    fields = ["name", "therapist"] if scoped_search else ["name"]
+    rows = A.query(R.SLOT, fields=fields, filters=filters, limit=None if scoped_search else 100, order_by="work_date,starts_at,name")
+    if scoped_search:
+        keyword = A.text(keyword, 120).casefold()
+        labels = C.readable_users([row.therapist for row in rows])
+        rows = [row for row in rows if C.matches_person(row.therapist, labels.get(row.therapist, ""), keyword)]
+    docs = [frappe.get_doc(R.SLOT, row.name) for row in rows[:100]]
     names = C.readable_users([r.therapist for r in docs])
     return A.no_store([dict(value=r.name, label=f"{r.work_date} {names.get(r.therapist, r.therapist)} {str(r.starts_at)[11:16]}–{str(r.ends_at)[11:16]}", modified=str(r.modified)) for r in docs if editable(r)][:50])
 
@@ -243,7 +259,10 @@ def compile_change(data, lock=False):
     first = {n: A.checked(R.SLOT, n, "write") for n in names}
     accounts = {d.therapist for d in first.values()}
     if action == "replace":
-        accounts.add(A.checked("User", data.get("therapist")).name)
+        person = A.text(data.get("therapist"))
+        if department_scope() is None:
+            A.checked("User", person)
+        accounts.add(person)
     if lock:
         for user in sorted(accounts):
             S.lock_account(user)
@@ -255,6 +274,8 @@ def compile_change(data, lock=False):
         if get_datetime(doc.starts_at) <= now_datetime():
             A.fail("已开始或结束的班次保留历史，只能查看。")
     original = docs[data["name"]]
+    if action == "replace" and department_scope() is not None:
+        C.check_person(data.get("therapist"), original.company, original.department)
     targets = {n: frappe.get_doc(d.as_dict()) for n,d in docs.items()}
     target = targets[original.name]
     if action == "adjust":
@@ -322,6 +343,7 @@ def compile_change(data, lock=False):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def preview_change(data):
     data = normalize_intent(A.payload(data, ("action", "name", "modified", "reason", "starts_at", "ends_at", "therapist", "evidence", "second_name", "second_modified", "second_evidence")))
     _, _, _, report, digest = compile_change(data)
@@ -333,6 +355,7 @@ def preview_change(data):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @atomic_task_action
 @controlled_write
+@roster_department_scope
 def confirm_change(data):
     data = A.payload(data, ("token",)); token = A.text(data.get("token"), 40)
     cached = frappe.cache.get_value("rehab_roster_change:"+token)
