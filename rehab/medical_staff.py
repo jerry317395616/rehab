@@ -112,6 +112,29 @@ def _identity_account(user):
         frappe.db.exists("User", {"name": user, **common}))
 
 
+def department_lead_scope():
+    """Resolve the lead's business scope when no native User read grant applies."""
+    from rehab.assessment_api import _visible_link
+    from rehab.job_permissions import LEAD
+
+    user = frappe.session.user
+    if user in ("Guest", "Administrator") or LEAD not in A.roles() or A.can("User", "read"):
+        return None
+    if not ready() or not _identity_account(user):
+        return ()
+    profiles = frappe.get_all(
+        TYPE, filters={"user_id": user, "status": "Active"},
+        fields=["department", "employee", COMPANY], limit=2,
+    )
+    if len(profiles) != 1 or not _employee_active(profiles[0]):
+        return ()
+    profile = profiles[0]
+    company, department = _owned_company(profile), profile.department
+    if not (_visible_link("Company", company, user) and _visible_link("Medical Department", department, user)):
+        return ()
+    return company, department
+
+
 def _doctor_role(user):
     roles = set(frappe.get_roles(user)) & {"Physician", "Rehab Physician", "Rehab Clinical Reviewer"}
     return bool(roles and frappe.db.exists("Role", {"name": ["in", sorted(roles)], "disabled": 0}))

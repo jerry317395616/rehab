@@ -6,6 +6,7 @@ from rehab import charge_access as A, assignment_api as R, team_dispatch as Q
 from rehab import dispatch_permissions as P, staff_project_scope as S
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
+from rehab.medical_staff import department_lead_scope
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 from rehab import treatment_execution_role as execution
 
@@ -80,26 +81,44 @@ def source_error(doc, lock=False):
     return ""
 
 
-def target(doc, person, team_name, effective, lock=False):
-    team = A.checked(Q.TEAM, team_name, lock=lock)
+def check_team(doc, team):
     if not team.enabled or (team.company, team.department) != (doc.company, doc.clinical_department):
         A.fail("请选择同机构、同科室的启用治疗组。")
+
+
+def person_labels(doc, people, scope):
+    if scope == (doc.company, doc.clinical_department):
+        # These references come from checked orders or the selected team's members.
+        names = sorted(set(people) - {None, ""})
+        return {row.name: row.full_name or "未登记姓名" for row in frappe.get_all(
+            "User", filters={"name": ["in", names]}, fields=["name", "full_name"],
+        )} if names else {}
+    from rehab.team_console import labels
+    return labels(people)
+
+
+def target(doc, person, team, effective, lock=False, scope=None):
     from rehab.team_mentoring import active_member, booking_mentor
-    user = A.checked("User", person)
-    if lock:
-        S.lock_account(user.name)
-        user = frappe.get_doc("User", user.name, for_update=True)
-    if not S.can_use_account(user.name, doc.company) or not active_member(team, user.name, effective.date(), effective.date()):
+
+    check_team(doc, team)
+    if scope is None:
+        A.checked("User", person)
+    elif scope != (doc.company, doc.clinical_department):
+        A.fail("仅可分派本人所属机构和医疗科室的医嘱。", frappe.PermissionError)
+    if not active_member(team, person, effective.date(), effective.date()):
         A.fail("治疗师账号或组内有效成员关系不符合要求。")
-    execution.require(doc, user.name)
+    if lock:
+        S.lock_account(person)
+    if not S.can_use_account(person, doc.company):
+        A.fail("治疗师账号或组内有效成员关系不符合要求。")
+    execution.require(doc, person)
     for dt, name in (("Patient",doc.patient),("Medical Department",doc.clinical_department),("Therapy Type",doc.therapy_type)):
-        if not _visible_link(dt, name, user.name):
+        if not _visible_link(dt, name, person):
             A.fail("治疗师缺少患者、科室或项目的当前访问权限。")
     from rehab.admin_qualification import assert_current
-    assert_current(user.name, doc.company, doc.clinical_department, doc.therapy_type, effective, effective+timedelta(minutes=1), lock)
-    if booking_mentor(team, user.name, doc.therapy_type, effective.date(), effective.date(), lock)[1]:
+    assert_current(person, doc.company, doc.clinical_department, doc.therapy_type, effective, effective+timedelta(minutes=1), lock)
+    if booking_mentor(team, person, doc.therapy_type, effective.date(), effective.date(), lock)[1]:
         A.fail("实习治疗师缺少有效的组内带教关系或带教项目资格。")
-    return team, user
 
 
 def invalid_assignment(doc, rule):
@@ -126,7 +145,9 @@ def invalid_assignment(doc, rule):
     return ""
 
 
-def managed(doc, item, context):
+def managed(doc, item, context, scope=None):
+    if scope is not None and scope != (doc.company, doc.clinical_department):
+        return False
     if not P.native("write") or not P.native("create", P.RULE):
         return False
     if P.native("create"):
@@ -141,7 +162,7 @@ def managed(doc, item, context):
                 ((item and item.returned_to == frappe.session.user) or (team.team_lead == frappe.session.user and active_member(team, frappe.session.user, getdate(), getdate()))))
 
 
-def display(doc, lock=False):
+def display(doc, lock=False, scope=None):
     from rehab import booking_authorization
 
     context, item = routing(doc, lock); latest = context["history"][-1] if context["history"] else None
@@ -150,15 +171,14 @@ def display(doc, lock=False):
     if item and not frappe.db.get_value(Q.TEAM,item.origin_team,"enabled"):
         issue = "原待分派治疗组已停用，请重新分派或撤回待办。"
     state = "Returned" if item and item.status == "Returned" or issue else "Pending" if item else "Assigned" if assigned else "Unassigned"
-    from rehab.team_console import labels
-    names = labels([assigned.assigned_to] if assigned else [])
     team_name = assigned.therapy_team if assigned else item.origin_team if item else None
     readable_team = bool(team_name and _visible_link(Q.TEAM, team_name))
+    names = person_labels(doc, [assigned.assigned_to] if assigned and (scope is None or readable_team) else [], scope)
     try:
         total = counts(doc, lock); reason = source_error(doc, lock)
     except frappe.ValidationError as error:
         total = dict(planned=doc.sessions_planned, used=None, remaining=None, reserved=None, completed=None); reason = str(error)
-    writable = managed(doc, item, context)
+    writable = managed(doc, item, context, scope)
     can_book = bool(
         assigned and not item and not reason and not issue and total["remaining"]
         and doc.status == "Authorized"
@@ -169,7 +189,7 @@ def display(doc, lock=False):
                  dispatch_status=state, responsibility=names.get(assigned.assigned_to,"无权查看") if assigned else "未分派", assigned_to=assigned.assigned_to if assigned and assigned.assigned_to in names else None,
                  team=team_name if readable_team else None, team_label=frappe.db.get_value(Q.TEAM,team_name,"team_name") if readable_team else "无权查看" if team_name else "未指定",
                  effective_from=str(assigned.effective_from) if assigned else None, pending_effect=bool(assigned and get_datetime(assigned.effective_from)>now_datetime()), assignment_token=context["token"], pending_name=item.name if item else None,
-                 counts=total, notice=issue or reason, can_assign=writable and not reason and bool(total["remaining"]), can_clear=writable and bool(assigned), can_withdraw=writable and bool(item), can_enqueue=P.native("create") and not item and not assigned and not reason and bool(total["remaining"]),
+                 counts=total, notice=issue or reason, can_assign=writable and not reason and bool(total["remaining"]), can_clear=writable and bool(assigned), can_withdraw=writable and bool(item), can_enqueue=(scope is None or writable) and P.native("create") and not item and not assigned and not reason and bool(total["remaining"]),
                  can_book=can_book)
     from rehab.doctor_order_sources import receiving_team
     requested=receiving_team(doc)
@@ -238,25 +258,38 @@ def get_orders(keyword="", company="", department="", care_setting="", therapy_t
         if therapist and (not rule or rule.assigned_to!=therapist or not _visible_link("User",rule.assigned_to)):continue
         selected.append(row.name)
     size=A.integer(page_size);offset=(A.integer(current,1,100000)-1)*size
-    data=[display(order(name)) for name in selected[offset:offset+size]]
+    scope = department_lead_scope()
+    data=[display(order(name),scope=scope) for name in selected[offset:offset+size]]
     return A.no_store(dict(data=data,total=len(selected),success=True))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_detail(name):
-    doc=order(name); value=display(doc); context,item=routing(doc)
-    from rehab.team_console import labels
-    people=labels([r.assigned_to for r in context["history"]])
-    history=[]
+    doc = order(name)
+    scope = department_lead_scope()
+    value = display(doc, scope=scope)
+    context, _ = routing(doc)
+    teams = {r.therapy_team for r in context["history"] if r.therapy_team}
+    team_names = {team: frappe.db.get_value(Q.TEAM, team, "team_name") for team in teams
+                  if _visible_link(Q.TEAM, team)}
+    people = person_labels(doc, [r.assigned_to for r in context["history"]
+                                 if scope is None or r.therapy_team in team_names], scope)
+    history = []
     for r in reversed(context["history"]):
-        visible=bool(r.therapy_team and _visible_link(Q.TEAM,r.therapy_team))
-        history.append(dict(name=r.name,revision=r.revision,action="分派责任" if r.action=="Set" else "解除分派",person=people.get(r.assigned_to,"无权查看") if r.assigned_to else "—",team=frappe.db.get_value(Q.TEAM,r.therapy_team,"team_name") if visible else "无权查看" if r.therapy_team else "—",effective_from=str(r.effective_from),event_time=str(r.event_time),actor=r.actor,reason=r.reason))
+        person = "无权查看" if r.assigned_to else "—"
+        if r.assigned_to and (scope is None or r.therapy_team in team_names):
+            person = people.get(r.assigned_to, "无权查看")
+        history.append(dict(
+            name=r.name, revision=r.revision, action="分派责任" if r.action == "Set" else "解除分派",
+            person=person, team=team_names.get(r.therapy_team, "无权查看") if r.therapy_team else "—",
+            effective_from=str(r.effective_from), event_time=str(r.event_time), actor=r.actor, reason=r.reason,
+        ))
     queue=[]
     for d in A.query(P.ITEM,fields=["name","status","reason","modified"],filters={"rehab_order":doc.name},order_by="modified desc",limit=100):queue.append(d)
     records=[]
     if A.can("Rehab Treatment Task","read") and set(("assigned_to","starts_at","ends_at","status")).issubset(A.fields("Rehab Treatment Task",("assigned_to","starts_at","ends_at","status"))):
         records=A.query("Rehab Treatment Task",fields=["name","assigned_to","starts_at","ends_at","status"],filters={"rehab_order":doc.name},order_by="starts_at desc",limit=100)
-        names=labels([r.assigned_to for r in records])
+        names=person_labels(doc,[r.assigned_to for r in records],scope)
         records=[dict(name=r.name,person=names.get(r.assigned_to,"无权查看"),starts_at=str(r.starts_at),ends_at=str(r.ends_at),status=r.status) for r in records]
     project=A.checked("Therapy Type",doc.therapy_type)
     return A.no_store(dict(row=value,clinical_notes=doc.clinical_notes,history=history,queue=queue,tasks=records,therapy=dict(name=project.name,modified=str(project.modified),default_duration=project.get("default_duration") if "default_duration" in A.fields("Therapy Type",("default_duration",)) else None)))
@@ -305,14 +338,34 @@ def workload(doc, user):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def people(name,team,effective_from,keyword=""):
-    doc=order(name);at=effective_at(doc,effective_from);A.checked(Q.TEAM,team)
-    from rehab.staff_project_console import visible_users
-    result=[]
-    for user in visible_users(A.text(keyword,120,empty=True)):
-        messages=list(frappe.local.message_log or [])
+    from rehab.team_mentoring import active_member
+
+    doc = order(name)
+    scope = department_lead_scope()
+    at = effective_at(doc, effective_from)
+    team = A.checked(Q.TEAM, team)
+    check_team(doc, team)
+    members = {row.therapist for row in team.members if row.therapist}
+    keyword = A.text(keyword,120,empty=True)
+    if scope is None:
+        from rehab.staff_project_console import visible_users
+        names = [(row.name,row.get("full_name") or row.name) for row in visible_users(keyword)
+                 if row.name in members]
+    else:
+        context, item = routing(doc)
+        if not managed(doc, item, context, scope):
+            A.fail("仅可查询本人负责科室中有权分派的医嘱。", frappe.PermissionError)
+        day = at.date()
+        candidates = person_labels(doc,[user for user in members if active_member(team,user,day,day)],scope)
+        query = keyword.casefold()
+        names = sorted(((user,label) for user,label in candidates.items() if query in label.casefold() or query in user.casefold()),
+                       key=lambda row: (row[1],row[0]))
+    result = []
+    for user, label in names:
+        messages = list(frappe.local.message_log or [])
         try:
-            target(doc,user.name,team,at)
-            result.append(dict(value=user.name,label=user.get("full_name") or user.name,**workload(doc,user.name)))
+            target(doc, user, team, at, scope=scope)
+            result.append(dict(value=user,label=label,**workload(doc,user)))
         except (frappe.ValidationError,frappe.PermissionError):pass
         finally:frappe.local.message_log=messages
         if len(result)==50:break
@@ -321,8 +374,11 @@ def people(name,team,effective_from,keyword=""):
 
 def compile_change(data,lock=False):
     doc=order(A.text(data.get("name")),lock);A.version(doc,data.get("modified"));context,item=routing(doc,lock)
+    scope=department_lead_scope()
     R.check_token(context["history"],data.get("assignment_token"))
-    if not managed(doc,item,context):A.fail("缺少分派修改权限，或不在本组办理范围内。",frappe.PermissionError)
+    if scope is not None and scope != (doc.company,doc.clinical_department):
+        A.fail("仅可分派本人所属机构和医疗科室的医嘱。",frappe.PermissionError)
+    if not managed(doc,item,context,scope):A.fail("缺少分派修改权限，或不在本组办理范围内。",frappe.PermissionError)
     if lock and item:item=A.checked(P.ITEM,item.name,"write",lock=True)
     action=data.get("action");latest=context["history"][-1] if context["history"] else None
     assigned=latest if latest and latest.action=="Set" else None
@@ -339,13 +395,15 @@ def compile_change(data,lock=False):
             after=dict(team=team.name,team_label=team.team_name,responsibility="待组长分派")
         else:
             if (action=="assign" and assigned) or (action=="adjust" and not assigned):A.fail("分派状态已经变化，请刷新。")
-            at=effective_at(doc,data.get("effective_from"));team,user=target(doc,A.text(data.get("therapist")),team.name,at,lock)
+            at=effective_at(doc,data.get("effective_from"))
+            user=A.text(data.get("therapist"))
+            target(doc,user,team,at,lock,scope)
             if not P.native("create"):
                 original=item.origin_team if item else assigned.therapy_team
                 if team.name!=original:A.fail("组长只能在本组分派，跨组办理需要完整分派权限。",frappe.PermissionError)
-            if assigned and assigned.assigned_to==user.name and assigned.therapy_team==team.name and get_datetime(assigned.effective_from)==at:A.fail("分派内容未变化。")
-            after=dict(team=team.name,team_label=team.team_name,therapist=user.name,responsibility=frappe.db.get_value("User",user.name,"full_name") if "full_name" in A.fields("User",("full_name",)) else user.name,effective_from=str(at))
-            load=workload(doc,user.name);after.update(load)
+            if assigned and assigned.assigned_to==user and assigned.therapy_team==team.name and get_datetime(assigned.effective_from)==at:A.fail("分派内容未变化。")
+            after=dict(team=team.name,team_label=team.team_name,therapist=user,responsibility=person_labels(doc,[user],scope).get(user,user),effective_from=str(at))
+            load=workload(doc,user);after.update(load)
             if load["has_shift"] is not True:messages.append("未来7天尚未核实可预约班次；本次仅指定责任人，预约时重新检查排班和冲突。")
     elif action=="clear":
         if not assigned:A.fail("当前没有可解除的分派。")
@@ -353,7 +411,7 @@ def compile_change(data,lock=False):
     elif not item:A.fail("当前没有可撤回的待办。")
     if doc.status!="Authorized":messages.append("医嘱尚未完成授权；本次只准备责任分派，不能据此执行治疗或计费。")
     if counts(doc,lock)["used"]:messages.append("已有预约和治疗记录保持原责任人；涉及改派的任务须单独办理影响确认和交接。")
-    report=dict(action=action,action_label=ACTIONS[action],before=display(doc,lock),after=after,warnings=messages,can_confirm=True)
+    report=dict(action=action,action_label=ACTIONS[action],before=display(doc,lock,scope),after=after,warnings=messages,can_confirm=True)
     state=dict(order=str(doc.modified),assignment=context["token"],item=dict(name=item.name,modified=str(item.modified),status=item.status) if item else None,after=after,counts=counts(doc,lock),warnings=messages)
     return doc,context,item,report,digest(state)
 

@@ -194,3 +194,60 @@ class DepartmentLeadRosterTests(TestCase):
         updated = details.get_detail(slot["name"])["row"]
         self.assertEqual(updated["starts_at"], f"{self.day} 08:30:00")
         self.assertFalse(A.can("User", "read"))
+
+    def test_lead_dispatches_only_eligible_members_of_the_order_department(self):
+        from rehab import charge_access as A, dispatch_console as dispatch, team_console
+        from rehab.job_permissions import LEAD
+
+        if not any(rule.role == LEAD for rule in frappe.get_meta(dispatch.P.ITEM).permissions):
+            # Older isolated sites may predate this shipped DocType grant.
+            from rehab.system_admin_bootstrap import seed_permissions
+            seed_permissions(dict(role={"role_name": LEAD}, permissions={
+                dispatch.P.ITEM: [dict(permlevel=0, if_owner=0, read=1, select=1, create=1, write=1)],
+            }))
+
+        patient = frappe.get_doc(dict(doctype="Patient", first_name=self.code, sex="Male")).insert()
+
+        def order_in(department):
+            doc = frappe.get_doc(dict(
+                doctype="Rehab Order", patient=patient.name, company=self.company,
+                clinical_department=department, care_setting="Outpatient", therapy_type=self.project,
+                start_date=self.day, end_date=self.day, sessions_planned=1, clinical_reviewer="Administrator",
+                clinical_notes="隔离验收", frequency="1 次",
+            )).insert()
+            # Isolate operational assignment from the clinical authorization workflow.
+            frappe.db.set_value("Rehab Order", doc.name, "status", "Pending Review")
+            return doc.name
+
+        def team_in(department, member):
+            return team_console.save_team(dict(
+                team_name=department, company=self.company, department=department, team_lead=member,
+                enabled=1, members=[dict(therapist=member, member_role="Member", valid_from=str(getdate()))],
+                reason="隔离验收",
+            ))["name"]
+
+        local, remote = order_in(self.dept), order_in(self.other)
+        team, other_team = team_in(self.dept, self.therapist), team_in(self.other, self.outside)
+        effective = f"{self.day} 08:00:00"
+        frappe.set_user(self.lead)
+        self.assertFalse(A.can("User", "read"))
+        row = dispatch.get_detail(local)["row"]
+        self.assertTrue(row["can_assign"])
+        self.assertFalse(dispatch.get_detail(remote)["row"]["can_assign"])
+        choices = dispatch.people(local, team, effective)
+        self.assertEqual([person["value"] for person in choices], [self.therapist])
+        with self.assertRaises(frappe.PermissionError):
+            dispatch.people(remote, other_team, effective)
+        intent = dict(name=local, modified=row["modified"], assignment_token=row["assignment_token"],
+                      action="assign", team=team, effective_from=effective, reason="隔离验收")
+        with self.assertRaises(frappe.ValidationError):
+            dispatch.preview_change(dict(intent, therapist=self.outside))
+        preview = dispatch.preview_change(dict(intent, therapist=self.therapist))
+        self.addCleanup(frappe.cache.delete_value, "rehab_dispatch:" + preview["token"])
+        self.assertEqual(preview["after"]["responsibility"], choices[0]["label"])
+        self.assertEqual(dispatch.confirm_change({"token": preview["token"]})["action"], "assign")
+        detail = dispatch.get_detail(local)
+        self.assertEqual(detail["row"]["assigned_to"], self.therapist)
+        self.assertEqual(detail["history"][0]["person"], choices[0]["label"])
+        self.assertFalse(frappe.db.exists("Rehab Treatment Task", {"rehab_order": local}))
+        self.assertFalse(A.can("User", "read"))

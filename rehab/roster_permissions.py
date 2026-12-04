@@ -11,38 +11,19 @@ SLOT = "Rehab Staff Roster Slot"
 _roster_scope = ContextVar("rehab_roster_department_scope", default=None)
 
 
-def _lead_scope(user):
-    from rehab import medical_staff as M
-    from rehab.assessment_api import _visible_link
-
-    if not M.ready() or not M._identity_account(user):
-        return ()
-    profiles = frappe.get_all(
-        M.TYPE, filters={"user_id": user, "status": "Active"},
-        fields=["department", "employee", M.COMPANY], limit=2,
-    )
-    if len(profiles) != 1 or not M._employee_active(profiles[0]):
-        return ()
-    profile = profiles[0]
-    company, department = M._owned_company(profile), profile.department
-    if not _visible_link("Company", company, user) or not _visible_link("Medical Department", department, user):
-        return ()
-    return company, department
-
-
 def roster_department_scope(fn):
     """Apply the department roster grant only inside explicit roster operations."""
     @wraps(fn)
     def wrapped(*args, **kwargs):
-        from rehab import charge_access as A
-        from rehab.job_permissions import LEAD
+        from rehab.medical_staff import department_lead_scope
 
         user = frappe.session.user
-        if user in ("Guest", "Administrator") or _roster_scope.get() is not None:
+        if _roster_scope.get() is not None:
             return fn(*args, **kwargs)
-        if LEAD not in A.roles() or A.can("User", "read"):
+        scope = department_lead_scope()
+        if scope is None:
             return fn(*args, **kwargs)
-        token = _roster_scope.set((user, _lead_scope(user)))
+        token = _roster_scope.set((user, scope))
         try:
             return fn(*args, **kwargs)
         finally:
