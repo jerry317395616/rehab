@@ -13,7 +13,8 @@ from rehab.scheduling_writes import atomic_task_action, controlled_write
 from rehab.roster_change_guard import changing, SLOT_KEYS, SHIFT_KEYS, signature
 
 WRITABLE = ("therapist", "starts_at", "ends_at", "enabled")
-ACTIONS = {"adjust": "调整时段", "replace": "替班", "swap": "换班", "disable": "停用", "enable": "恢复"}
+ACTIONS = {"adjust": "调整时段", "replace": "替班", "swap": "换班", "disable": "停用", "enable": "恢复",
+           "projects": "调整可安排项目"}
 
 
 def access(write=False):
@@ -31,6 +32,12 @@ def editable(doc=None):
 
 def active(doc):
     return doc.enabled is None or bool(doc.enabled)
+
+
+def project_editable(doc):
+    return bool(active(doc) and doc.work_kind in AVAILABLE and get_datetime(doc.ends_at) > now_datetime()
+                and "projects_json" in A.fields(R.SLOT, ("projects_json",), "write")
+                and A.can(R.SLOT, "write", doc))
 
 
 def visible_plan(name):
@@ -52,6 +59,7 @@ def presentation(docs):
         value = {k: d.get(k) for k in ("name", "plan", "plan_title", "plan_revision", "company", "department", "therapist", "work_kind", "credential_reference")}
         value.update(modified=str(d.modified), work_date=str(d.work_date), starts_at=str(d.starts_at), ends_at=str(d.ends_at), enabled=int(active(d)), person=users.get(d.therapist, d.therapist), original_person=users.get(d.generated_for, "无权查看" if d.generated_for else "未登记"),
                      projects=[dict(value=p, label=projects.get(p, p)) for p in json.loads(d.projects_json)], can_edit=editable(d),
+                     can_edit_projects=project_editable(d),
                      progress="Ended" if end <= now_datetime() else "Ongoing" if start <= now_datetime() else "Pending",
                      hr_impacts=impacts, available_periods=[dict(starts_at=str(a), ends_at=str(b)) for a, b in windows], available_minutes=int(sum((b-a).total_seconds()/60 for a,b in windows)))
         result.append(value)
@@ -103,10 +111,14 @@ def get_slots(starts_on=None, ends_on=None, company="", department="", keyword="
     return A.no_store(dict(data=presentation([frappe.get_doc(R.SLOT, r.name) for r in rows[start:start+size]]), total=len(rows), success=True))
 
 
-def busy(doc, lock=False):
+def busy(doc, lock=False, projects=None):
     start, end = get_datetime(doc.starts_at), get_datetime(doc.ends_at)
     suffix = " for update nowait" if lock else ""
-    tasks = frappe.db.sql("select distinct t.name from `tabRehab Treatment Task` t left join `tabRehab Task Collaborator` c on c.parent=t.name and c.parenttype='Rehab Treatment Task' where (t.assigned_to=%s or c.therapist=%s) and t.status in ('Scheduled','Accepted') and t.starts_at<%s and t.ends_at>%s order by t.name"+suffix, (doc.therapist, doc.therapist, end, start), pluck=True)
+    project_filter = " and t.therapy_type in %s" if projects is not None else ""
+    args = (doc.therapist, doc.therapist, end, start)
+    if projects is not None:
+        args += (tuple(projects),)
+    tasks = frappe.db.sql("select distinct t.name from `tabRehab Treatment Task` t left join `tabRehab Task Collaborator` c on c.parent=t.name and c.parenttype='Rehab Treatment Task' where (t.assigned_to=%s or c.therapist=%s) and t.status in ('Scheduled','Accepted') and t.starts_at<%s and t.ends_at>%s"+project_filter+" order by t.name"+suffix, args, pluck=True)
     from rehab.native_calendar import appointments, therapy_sessions
     return dict(tasks=tasks, appointments=bool(appointments([], [doc.therapist], start, end, lock, 1)), sessions=bool(therapy_sessions([], [doc.therapist], start, end, lock, 1)))
 
@@ -181,6 +193,15 @@ def history(doc):
             if key == "enabled":
                 before, after = ("启用" if before else "停用"), ("启用" if after else "停用")
             changes.append(dict(field=labels[key], before=str(before), after=str(after)))
+        if audit.get("action") == "projects" and "projects_json" in changed:
+            before, after = [json.loads(value) for value in changed["projects_json"]]
+            project_names = C.project_labels(set(before + after))
+            changes.append(dict(field="可安排项目",
+                                before="、".join(project_names.get(p, "无权查看") for p in before),
+                                after="、".join(project_names.get(p, "无权查看") for p in after)))
+            changes.append(dict(field="生效时间", before="—", after=audit["effective_from"]))
+            if audit.get("evidence"):
+                changes.append(dict(field="新增项目资质核验依据", before="—", after=audit["evidence"]))
         events.append(dict(name=entry.name, creation=str(entry.creation), actor=entry.owner, content=ACTIONS.get(audit.get("action"), audit.get("action", "变更"))+"："+audit.get("reason", ""), changes=changes))
     if not events:
         events = [dict(name=r.name, creation=str(r.creation), actor=r.owner, content=unescape(re.sub("<[^>]+>", "", r.content or "")), changes=[]) for r in frappe.get_all("Comment", filters={"reference_doctype": R.SLOT, "reference_name": doc.name, "comment_type": "Edit"}, fields=["name", "creation", "owner", "content"], order_by="creation desc", limit_page_length=100)]
@@ -192,7 +213,27 @@ def history(doc):
 @roster_department_scope
 def get_detail(name):
     access(); doc = A.checked(R.SLOT, name)
-    return A.no_store(dict(row=presentation([doc])[0], related=related(doc), history=history(doc), can_view_plan=visible_plan(doc.plan)))
+    row = presentation([doc])[0]
+    projects = {p["value"]: p["label"] for p in row["projects"]}
+    coverage = [dict(value=r.therapy_type, label=projects[r.therapy_type],
+                     starts_at=str(r.starts_at), ends_at=str(r.ends_at))
+                for r in frappe.get_all(R.SHIFT, filters={"roster_slot": doc.name, "enabled": 1},
+                                        fields=["therapy_type", "starts_at", "ends_at"], order_by="starts_at,name")
+                if r.therapy_type in projects]
+    return A.no_store(dict(row=row, project_coverage=coverage, related=related(doc),
+                           history=history(doc), can_view_plan=visible_plan(doc.plan)))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@roster_department_scope
+def project_options(name, keyword=""):
+    access()
+    doc = A.checked(R.SLOT, name, "write")
+    if not project_editable(doc):
+        A.fail("当前班次无法调整可安排项目。", frappe.PermissionError)
+    from rehab.staff_project_console import project_label, project_rows
+    return A.no_store([dict(value=r.name, label=project_label(r))
+                       for r in project_rows(keyword=A.text(keyword, 120, empty=True), active=True)[:50]])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -232,7 +273,12 @@ def current_projection(doc, lock=False):
     names = frappe.db.sql("select name from `tabRehab Staff Shift` where roster_slot=%s and enabled=1 order by name"+(" for update nowait" if lock else ""), doc.name, pluck=True)
     shifts = [frappe.get_doc(R.SHIFT, n, for_update=lock) for n in names]
     expected = json.loads(doc.projects_json) if active(doc) else []
-    if sorted(s.therapy_type for s in shifts) != sorted(expected) or any(any(str(s.get(k) or "") != str(doc.get(k) or "") for k in ("therapist", "company", "department", "starts_at", "ends_at")) or not s.credential_reference or not s.verified_by for s in shifts):
+    start, end = get_datetime(doc.starts_at), get_datetime(doc.ends_at)
+    if sorted(s.therapy_type for s in shifts) != sorted(expected) or any(
+        (s.therapist, s.company, s.department) != (doc.therapist, doc.company, doc.department)
+        or not start <= get_datetime(s.starts_at) < end or get_datetime(s.ends_at) != end
+        or not s.credential_reference or not s.verified_by for s in shifts
+    ):
         A.fail("明细与关联可用班次不一致，请核对来源记录。")
     return shifts
 
@@ -240,16 +286,93 @@ def current_projection(doc, lock=False):
 def normalize_intent(data):
     action = data.get("action")
     common = {"action", "name", "modified", "reason"}
-    extras = {"adjust": {"starts_at", "ends_at"}, "replace": {"therapist", "evidence"}, "swap": {"second_name", "second_modified", "evidence", "second_evidence"}, "disable": set(), "enable": {"evidence"}}
+    extras = {"adjust": {"starts_at", "ends_at"}, "replace": {"therapist", "evidence"}, "swap": {"second_name", "second_modified", "evidence", "second_evidence"}, "disable": set(), "enable": {"evidence"},
+              "projects": {"projects", "effective_from", "evidence"}}
     if not isinstance(action, str) or action not in extras or set(data) - common - extras[action]:
         A.fail("变更类型或提交字段无效。", frappe.PermissionError)
     data["reason"] = C.note(data.get("reason"))
     return data
 
 
+def compile_project_change(doc, data, lock=False):
+    if not project_editable(doc):
+        A.fail("只有未结束的启用工作班次可以调整项目。", frappe.PermissionError)
+    start, end = get_datetime(doc.starts_at), get_datetime(doc.ends_at)
+    now = now_datetime()
+    started = start <= now
+    requested = data.get("effective_from")
+    if requested:
+        if not started:
+            A.fail("尚未开始的班次按班次开始时间生效。")
+        try:
+            effective, _ = interval(requested, end)
+        except ValueError as error:
+            A.fail(str(error))
+        if effective < now:
+            A.fail("生效时间已过，请重新选择，或选择确认时生效。")
+    else:
+        # Project shifts use the same minute precision as the booking engine.
+        minute = now.replace(second=0, microsecond=0)
+        effective = max(start, minute + timedelta(minutes=1) if minute < now else minute)
+    if effective >= end:
+        A.fail("生效时间须早于班次结束时间。")
+
+    chosen = data.get("projects")
+    if not isinstance(chosen, list) or not 1 <= len(chosen) <= 20:
+        A.fail("请选择 1 至 20 个可安排项目。")
+    projects = {A.text(name) for name in chosen}
+    if len(projects) != len(chosen):
+        A.fail("可安排项目不能重复。")
+    previous = set(json.loads(doc.projects_json))
+    added, removed = sorted(projects - previous), sorted(previous - projects)
+    if not added and not removed:
+        A.fail("可安排项目未发生变化。")
+    if started and removed:
+        A.fail("进行中的班次只允许追加可安排项目。")
+    evidence = A.text(data.get("evidence"), 140) if added else ""
+
+    shifts = current_projection(doc, lock)
+    target = frappe.get_doc(doc.as_dict())
+    target.projects_json = R.canonical(sorted(projects))
+    target.audit_json = R.canonical(dict(
+        action="projects", reason=data["reason"], effective_from=str(effective), evidence=evidence,
+        sequence=json.loads(doc.audit_json or "{}").get("sequence", 0) + 1,
+    ))
+    target.flags.project_starts_at = effective
+    target.flags.project_evidence = evidence
+    A.require(R.SLOT, "write", target)
+    labels = C.project_labels(previous | projects)
+    issues, occupancy = [], dict(tasks=[], appointments=False, sessions=False)
+    try:
+        if added:
+            C.check_projects(doc, doc.therapist, effective, end, added, lock)
+        if removed:
+            occupancy = busy(doc, lock, removed)
+            if any(occupancy.values()):
+                A.fail("移除项目涉及预约或治疗记录，请先核对并处理相应的改期或改派。")
+    except (frappe.ValidationError, frappe.PermissionError) as error:
+        issues.append(dict(name=doc.name, message=str(error)))
+
+    before, after = presentation([doc, target])
+    details = dict(
+        added=[dict(value=p, label=labels.get(p, "无权查看")) for p in added],
+        removed=[dict(value=p, label=labels.get(p, "无权查看")) for p in removed],
+        effective_from=str(effective) if requested or not started else None,
+        ends_at=str(end), affected_tasks=len(occupancy["tasks"]),
+        native_occupancy=bool(occupancy["appointments"] or occupancy["sessions"]),
+    )
+    report = dict(action="projects", action_label=ACTIONS["projects"], project_change=details,
+                  changes=[dict(name=doc.name, before=before, after=after)], issues=issues, can_confirm=not issues)
+    # When effective on confirmation, the real start is recomputed under the
+    # account and slot locks; the reviewed intent remains stable across seconds.
+    state = dict(report=report, row=signature(doc, SLOT_KEYS),
+                 shifts=[dict(signature(s, SHIFT_KEYS), modified=str(s.modified)) for s in shifts])
+    return {doc.name: doc}, {doc.name: target}, [s for s in shifts if s.therapy_type in removed], report, C.digest(state)
+
+
 def compile_change(data, lock=False):
-    access(write=True)
     action = data["action"]
+    access(write=action != "projects")
     names = {A.text(data.get("name")): data.get("modified")}
     if action == "swap":
         other = A.text(data.get("second_name"))
@@ -271,9 +394,11 @@ def compile_change(data, lock=False):
         A.version(doc, names[n])
         if doc.therapist != first[n].therapist:
             A.fail("实际人员已经变化，请刷新后重新预览。", frappe.TimestampMismatchError)
-        if get_datetime(doc.starts_at) <= now_datetime():
+        if action != "projects" and get_datetime(doc.starts_at) <= now_datetime():
             A.fail("已开始或结束的班次保留历史，只能查看。")
     original = docs[data["name"]]
+    if action == "projects":
+        return compile_project_change(original, data, lock)
     if action == "replace" and department_scope() is not None:
         C.check_person(data.get("therapist"), original.company, original.department)
     targets = {n: frappe.get_doc(d.as_dict()) for n,d in docs.items()}
@@ -345,7 +470,7 @@ def compile_change(data, lock=False):
 @controlled_write
 @roster_department_scope
 def preview_change(data):
-    data = normalize_intent(A.payload(data, ("action", "name", "modified", "reason", "starts_at", "ends_at", "therapist", "evidence", "second_name", "second_modified", "second_evidence")))
+    data = normalize_intent(A.payload(data, ("action", "name", "modified", "reason", "starts_at", "ends_at", "therapist", "evidence", "second_name", "second_modified", "second_evidence", "projects", "effective_from")))
     _, _, _, report, digest = compile_change(data)
     token = frappe.generate_hash(length=40)
     frappe.cache.set_value("rehab_roster_change:"+token, dict(user=frappe.session.user, sid=frappe.session.sid, intent=data, digest=digest), expires_in_sec=300)
@@ -364,7 +489,8 @@ def confirm_change(data):
     docs, targets, shifts, report, digest = compile_change(cached["intent"], lock=True)
     if digest != cached["digest"] or not report["can_confirm"]:
         A.fail("排班或业务条件已变化，请重新预览并处理冲突。")
-    with changing(list(targets.values()), shifts):
+    project_change = report.get("project_change")
+    with changing(list(targets.values()), shifts, project_change=bool(project_change)):
         with R.writing(R.SHIFT):
             for shift in shifts:
                 shift.enabled = 0
@@ -374,10 +500,19 @@ def confirm_change(data):
                 row.save(ignore_permissions=True)
                 A.audit(row, ACTIONS[report["action"]], cached["intent"]["reason"])
         for row in targets.values():
-            if active(row):
+            if project_change:
+                projects = [p["value"] for p in project_change["added"]]
+                if projects:
+                    start, evidence = row.flags.project_starts_at, row.flags.project_evidence
+                    with C.projecting(row, projects, evidence, starts_at=start):
+                        R.project_slot(row, projects, evidence, starts_at=start)
+            elif active(row):
                 projects = json.loads(row.projects_json)
-                with C.projecting(row, projects, row.credential_reference):
-                    R.project_slot(row, projects, row.credential_reference)
+                prior = {s.therapy_type: s.credential_reference for s in shifts if s.roster_slot == row.name}
+                for project in projects:
+                    evidence = prior.get(project, row.credential_reference) if report["action"] == "adjust" else row.credential_reference
+                    with C.projecting(row, [project], evidence):
+                        R.project_slot(row, [project], evidence)
     frappe.cache.delete_value("rehab_roster_change:"+token)
     return A.no_store(dict(changed=list(targets), action=report["action"]))
 

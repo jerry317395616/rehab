@@ -64,12 +64,14 @@ class RosterSlot(RetainedDocument):
         require(SLOT, "create" if self.is_new() else "write", self)
         previous = self.get_doc_before_save()
         if previous:
-            from rehab.roster_change_guard import allows_slot
+            from rehab.roster_change_guard import allows_projects, allows_slot
             if not allows_slot(self):
                 frappe.throw("请通过排班明细的预览确认操作修改班次。", frappe.PermissionError)
             fixed = ("plan", "plan_title", "plan_revision", "company", "department", "work_date",
-                     "work_kind", "projects_json")
+                     "work_kind")
             if any(self.get(key) != previous.get(key) for key in fixed):
+                deny()
+            if self.projects_json != previous.projects_json and not allows_projects(self):
                 deny()
             if self.generated_for != (previous.generated_for or previous.therapist):
                 deny()
@@ -229,11 +231,11 @@ def insert_slot(doc, therapist, evidence, work_date, start, end, data):
     project_slot(slot, data["projects"], evidence)
 
 
-def project_slot(slot, projects, evidence):
+def project_slot(slot, projects, evidence, *, starts_at=None):
     with writing(SHIFT):
         for project in projects:
             frappe.get_doc(dict(doctype=SHIFT, therapist=slot.therapist, company=slot.company, department=slot.department,
-                                therapy_type=project, starts_at=slot.starts_at, ends_at=slot.ends_at, credential_reference=evidence,
+                                therapy_type=project, starts_at=starts_at or slot.starts_at, ends_at=slot.ends_at, credential_reference=evidence,
                                 roster_slot=slot.name, enabled=1)).insert(ignore_permissions=True)
 
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import frappe
-from frappe.utils import getdate
+from frappe.utils import get_datetime, getdate
 
 from rehab import roster_api as R, roster_console as roster
 
@@ -112,13 +112,7 @@ class DepartmentLeadRosterTests(TestCase):
         self.company = frappe.get_all("Company", pluck="name", limit=1)[0]
         self.dept = self.department("local")
         self.other = self.department("other")
-        self.project = frappe.get_doc(dict(
-            doctype="Therapy Type", therapy_type=self.code, default_duration=30,
-            item_code=self.code, item_name=self.code,
-            item_group=frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name", limit=1)[0],
-            is_billable=0, rehab_project_kind="Treatment", rehab_requires_therapist=0,
-            rehab_requires_equipment=0,
-        )).insert().name
+        self.project = self.treatment_project(self.code)
         self.lead = self.staff("lead", "康复科负责人", "Other", self.dept)
         self.therapist = self.staff("therapist", "Rehab Therapist", "Therapist", self.dept)
         self.outside = self.staff("outside", "Rehab Therapist", "Therapist", self.other)
@@ -131,6 +125,15 @@ class DepartmentLeadRosterTests(TestCase):
 
     def department(self, suffix):
         return frappe.get_doc(dict(doctype="Medical Department", department=f"{self.code}-{suffix}")).insert().name
+
+    def treatment_project(self, name):
+        return frappe.get_doc(dict(
+            doctype="Therapy Type", therapy_type=name, default_duration=30,
+            item_code=name, item_name=name,
+            item_group=frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name", limit=1)[0],
+            is_billable=0, rehab_project_kind="Treatment", rehab_requires_therapist=0,
+            rehab_requires_equipment=0,
+        )).insert().name
 
     def staff(self, suffix, role, kind, department):
         from rehab import medical_staff as M
@@ -194,6 +197,81 @@ class DepartmentLeadRosterTests(TestCase):
         updated = details.get_detail(slot["name"])["row"]
         self.assertEqual(updated["starts_at"], f"{self.day} 08:30:00")
         self.assertFalse(A.can("User", "read"))
+
+
+    def generate_project_slot(self):
+        from rehab import roster_detail_console as details
+
+        form = self.form(self.dept, self.therapist)
+        form["slots"][0]["end"] = "10:00"
+        plan = roster.save_plan(form)
+        preview = roster.preview_generation(dict(
+            name=plan["name"], modified=plan["modified"], starts_on=str(self.day), ends_on=str(self.day),
+            therapists=[self.therapist], reason="核对后生成",
+        ))
+        self.addCleanup(frappe.cache.delete_value, "rehab_roster_preview:" + preview["token"])
+        roster.confirm_generation({"token": preview["token"]})
+        return details.get_slots(starts_on=str(self.day), ends_on=str(self.day))["data"][0]
+
+    def project_change_preview(self, slot, projects, **extra):
+        from rehab import roster_detail_console as details
+
+        result = details.preview_change(dict(name=slot["name"], modified=slot["modified"],
+                                             action="projects", projects=projects, reason="调整治疗项目", **extra))
+        self.addCleanup(frappe.cache.delete_value, "rehab_roster_change:" + result["token"])
+        return result
+
+    def test_ongoing_slot_can_append_project_effective_from_confirmation(self):
+        from rehab import roster_detail_console as details, therapy_resources
+
+        added = self.treatment_project(self.code + "-append")
+        patient = frappe.get_doc(dict(doctype="Patient", first_name=self.code, sex="Male")).insert().name
+        frappe.set_user(self.lead)
+        slot = self.generate_project_slot()
+        preview_at = get_datetime(f"{self.day} 08:09:10")
+        confirmed_at = get_datetime(f"{self.day} 08:10:35")
+        effective_at = get_datetime(f"{self.day} 08:11:00")
+        with patch.object(details, "now_datetime", return_value=preview_at):
+            row = details.get_detail(slot["name"])["row"]
+            self.assertTrue(row["can_edit_projects"])
+            self.assertFalse(row["can_edit"])
+            with self.assertRaisesRegex(frappe.ValidationError, "只允许追加"):
+                self.project_change_preview(slot, [added], evidence="现场资质已核验")
+            preview = self.project_change_preview(slot, [self.project, added], evidence="现场资质已核验")
+            self.assertTrue(preview["can_confirm"], preview["issues"])
+            self.assertIsNone(preview["project_change"]["effective_from"])
+        with patch.object(details, "now_datetime", return_value=confirmed_at):
+            details.confirm_change({"token": preview["token"]})
+            detail = details.get_detail(slot["name"])
+        coverage = {r["value"]: r["starts_at"] for r in detail["project_coverage"]}
+        self.assertEqual(coverage, {self.project: f"{self.day} 08:00:00", added: str(effective_at)})
+        self.assertEqual(detail["history"][0]["changes"][1]["after"], str(effective_at))
+        self.assertEqual(detail["row"]["plan_revision"], slot["plan_revision"])
+
+        order = frappe._dict(patient=patient, company=self.company, clinical_department=self.dept, therapy_type=added)
+        with self.assertRaisesRegex(frappe.ValidationError, "完整治疗时段"):
+            therapy_resources.assert_staff(self.therapist, order, preview_at, preview_at + timedelta(minutes=30), lock=False)
+        therapy_resources.assert_staff(self.therapist, order, effective_at, effective_at + timedelta(minutes=30), lock=False)
+
+    def test_future_slot_rechecks_occupancy_before_retiring_project(self):
+        from rehab import roster_detail_console as details
+
+        added = self.treatment_project(self.code + "-replacement")
+        frappe.set_user(self.lead)
+        slot = self.generate_project_slot()
+        draft = self.project_change_preview(slot, [added], evidence="替换项目资质已核验")
+        self.assertTrue(draft["can_confirm"], draft["issues"])
+        with patch.object(details, "busy", return_value=dict(tasks=["new booking"], appointments=False, sessions=False)) as busy:
+            with self.assertRaisesRegex(frappe.ValidationError, "排班或业务条件已变化"):
+                details.confirm_change({"token": draft["token"]})
+            self.assertEqual(busy.call_args.args[-1], [self.project])
+        self.assertEqual(details.get_detail(slot["name"])["row"]["projects"][0]["value"], self.project)
+        details.confirm_change({"token": draft["token"]})
+        detail = details.get_detail(slot["name"])
+        self.assertEqual([(r["value"], r["starts_at"]) for r in detail["project_coverage"]],
+                         [(added, slot["starts_at"])])
+        self.assertTrue(frappe.db.exists(R.SHIFT, {"roster_slot": slot["name"], "therapy_type": self.project, "enabled": 0}))
+
 
     def test_lead_dispatches_only_eligible_members_of_the_order_department(self):
         from rehab import charge_access as A, dispatch_console as dispatch, team_console

@@ -364,9 +364,9 @@ def get_history(name):
 
 
 @contextmanager
-def projecting(slot, projects, evidence):
+def projecting(slot, projects, evidence, *, starts_at=None):
     token = _projection.set(dict(slot=slot.name, company=slot.company, department=slot.department, therapist=slot.therapist,
-                                 starts_at=get_datetime(slot.starts_at), ends_at=get_datetime(slot.ends_at), projects=set(projects), evidence=evidence, user=frappe.session.user))
+                                 starts_at=get_datetime(starts_at or slot.starts_at), ends_at=get_datetime(slot.ends_at), projects=set(projects), evidence=evidence, user=frappe.session.user))
     try:
         yield
     finally:
@@ -433,18 +433,22 @@ def occupied(doctype, record, message, target, instruction):
     raise error
 
 
-def check_candidate(doc, user, start, end, row, lock=False, exclude_slots=()):
+def check_projects(doc, user, start, end, projects, lock=False):
     if not eligible(user, doc.company, doc.department):
         with issue_context("people", "在适用人员中更换治疗师，或请管理员核对其机构和科室授权。"):
             A.fail("人员账号、机构或医疗科室授权已变化。")
     from rehab.admin_qualification import assert_current
     from rehab.project_availability import require_active
-    for project in row["projects"]:
+    for project in projects:
         with issue_context("schedule", "在每周班次中重新选择可用的治疗项目。", project):
             A.checked("Therapy Type", project)
             require_active([project], lock=lock)
         with issue_context("qualifications", "核对该人员的项目对照、带教范围和资质有效期，或调整适用人员。", project):
             assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
+
+
+def check_candidate(doc, user, start, end, row, lock=False, exclude_slots=()):
+    check_projects(doc, user, start, end, row["projects"], lock)
     suffix = " for update nowait" if lock else ""
     for dt, condition, message, target, instruction in (
         (R.SLOT, "therapist=%s and COALESCE(enabled,1)=1", "与该人员已启用的排班明细重叠。", "roster_details", "在排班明细中核对已有班次，或调整计划的每周时段。"),

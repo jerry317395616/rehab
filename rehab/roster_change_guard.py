@@ -13,8 +13,9 @@ def signature(doc, keys):
 
 
 @contextmanager
-def changing(rows, shifts):
-    token = _change.set(dict(user=frappe.session.user, rows={r.name: signature(r, SLOT_KEYS) for r in rows}, shifts={r.name: signature(r, SHIFT_KEYS) for r in shifts}))
+def changing(rows, shifts, *, project_change=False):
+    token = _change.set(dict(user=frappe.session.user, rows={r.name: signature(r, SLOT_KEYS) for r in rows},
+                             shifts={r.name: signature(r, SHIFT_KEYS) for r in shifts}, project_change=project_change))
     try:
         yield
     finally:
@@ -24,6 +25,11 @@ def changing(rows, shifts):
 def allows_slot(doc):
     context = _change.get()
     return bool(context and context["user"] == frappe.session.user and context["rows"].get(doc.name) == signature(doc, SLOT_KEYS))
+
+
+def allows_projects(doc):
+    context = _change.get()
+    return bool(context and context["project_change"] and allows_slot(doc))
 
 
 def allows_retirement(doc):
