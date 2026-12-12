@@ -309,6 +309,7 @@ def shift_gap_detail(order, day_filters, day_start, duration, therapists, eligib
 
 @business_whitelist(methods=["POST"])
 def slots(data):
+    from rehab.booking_settings import fixed_starts
     from rehab.therapy_resource_rules import identifiers
     from rehab.therapy_resources import uses_staff
     from rehab.prescription_policy import rules
@@ -341,9 +342,11 @@ def slots(data):
         A.fail("所选时段与预约日期不一致。")
     if end <= now or (target and target < now):
         A.fail("不能安排过去的治疗时段。")
-    starts = [target] if target else (
-        start + timedelta(minutes=offset) for offset in range(0, 1440, 15)
-    )
+    starts = [target] if target else fixed_starts(order, [start.date()], duration)
+    if starts is None:
+        starts = (start + timedelta(minutes=offset) for offset in range(0, 1440, 15))
+    elif not starts:
+        return A.no_store(dict(slots=[], reasons=["该治疗项目仅按固定时段预约，所选日期、机构、科室和治疗时长没有匹配的固定时段。"]))
     staff_required = uses_staff(order, task.name if task else None)
     staff = {task.assigned_to} if task else {r.assigned_to for r in rule_history if r.action == "Set"}
     day_filters = {"company": order.company, "department": order.clinical_department,

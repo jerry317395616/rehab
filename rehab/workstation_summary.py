@@ -1,5 +1,7 @@
 """On-demand, non-identifying handoff counts for the current operator's console."""
 
+from datetime import timedelta
+
 import frappe
 from frappe.utils import cint, get_system_timezone, now_datetime
 
@@ -163,9 +165,92 @@ def get_summary():
     return access.no_store(
         dict(
             jobs=[JOBS[job] for job in jobs],
+            can_view_operations=_operations_enabled(),
             cards=cards,
             checks=checks,
             as_of=str(instant)[:16],
             timezone=get_system_timezone(),
         )
     )
+
+
+def _operations_enabled():
+    from rehab import operations_v13_store as store
+
+    return bool(
+        not frappe.conf.get("rehab_v13_frontend_disabled")
+        and store.enabled("09/01")
+        and frappe.db.table_exists(store.RECORD)
+    )
+
+
+def _operations_scope():
+    from rehab.medical_staff import LEAD_PROFILE_NOTICE, department_lead_scope
+
+    access.staff()
+    if not _jobs() or not _operations_enabled():
+        access.fail("请联系管理员核对运营统计专项授权。", frappe.PermissionError)
+    scope = department_lead_scope()
+    if scope == ():
+        access.fail(LEAD_PROFILE_NOTICE, frappe.PermissionError)
+    return scope
+
+
+@business_whitelist(methods=["GET"])
+def operations_options():
+    from rehab import operations_v13_store as store
+
+    scope = _operations_scope()
+
+    def choices(doctype, index):
+        # Restrict the existing native list in one query rather than fetch grants once per row.
+        user = frappe.session.user
+        grants = frappe.get_all(
+            "User Permission", filters={"user": user, "allow": doctype},
+            fields=["for_value", "applicable_for"], limit_page_length=2001,
+        )
+        if len(grants) > 2000:
+            store.deny("授权范围超出在线查询上限，请核对用户权限。")
+        allowed = {r.for_value for r in grants if not r.applicable_for or r.applicable_for == store.RECORD}
+        filters = {"name": ["in", sorted(allowed)]} if allowed else {}
+        if scope:
+            if allowed and scope[index] not in allowed:
+                return []
+            filters = {"name": scope[index]}
+        names = frappe.get_list(doctype, filters=filters, pluck="name", order_by="name", limit_page_length=2001)
+        if len(names) > 2000:
+            access.fail("可选机构或科室超过在线范围。")
+        return names
+
+    return access.no_store(dict(
+        companies=choices("Company", 0), departments=choices("Medical Department", 1),
+        today=str(now_datetime().date()), timezone=get_system_timezone(),
+    ))
+
+
+@business_whitelist(methods=["GET"])
+def get_operations(company, department="", days=7):
+    from rehab import operations_v13_metrics as metrics, operations_v13_store as store
+
+    scope = _operations_scope()
+    company, department = access.text(company), access.text(department, empty=True)
+    if scope:
+        if company != scope[0] or (department and department != scope[1]):
+            store.deny("仅可查看本机构和本科室的运营统计。")
+        department = scope[1]
+    store.scope("09/01", company, department)
+    if str(days) not in {"7", "14", "30"}:
+        access.fail("请选择近 7 天、14 天或 30 天。")
+    instant = now_datetime()
+    end = instant.date()
+    start = end - timedelta(days=int(days) - 1)
+    # Reuse the live task, visit, episode and department checks. Do not transmit source identifiers.
+    stats = metrics.summarize(metrics.actual(company, department, str(start), str(end)))
+    dates = [str(start + timedelta(days=i)) for i in range(int(days))]
+    return access.no_store(dict(
+        company=company, department=department, start=str(start), end=str(end),
+        as_of=str(instant)[:16], timezone=get_system_timezone(),
+        patients=stats["patients"], encounters=stats["encounters"], executions=stats["executions"],
+        outpatient=stats["settings"].get("门诊", 0), inpatient=stats["settings"].get("住院", 0),
+        trend=[dict(date=date, count=stats["days"].get(date, 0)) for date in dates],
+    ))

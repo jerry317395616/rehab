@@ -139,7 +139,9 @@ class ExecutionInvoiceProofGateTests(unittest.TestCase):
         task = Row(name='TASK', status='Completed', patient='P', company='C', rehab_order='O',
                    therapy_type='PT', therapy_session='S', modified='previous')
         run = Row(name='RUN', status='Ended')
-        def require_run(task, ended=False):
+        run_locks = []
+        def require_run(task, ended=False, *, lock):
+            run_locks.append(lock)
             self.assertTrue(ended)
             if run.status != 'Ended':
                 raise ValueError('原执行未结束')
@@ -157,7 +159,12 @@ class ExecutionInvoiceProofGateTests(unittest.TestCase):
         import rehab
         with patch.dict(sys.modules, modules), patch.object(rehab, 'scheduling_api', modules['rehab.scheduling_api'], create=True):
             self.module.invoice_gate(self.invoice)
+            with patch.object(modules['rehab.scheduling_api'], '_locked_task', side_effect=AssertionError("read locked task")):
+                self.module.check_invoice_sources(self.invoice, lock=False)
+            self.assertEqual(run_locks, [True, False])
             run['status'] = 'Interrupted'
+            with self.assertRaisesRegex(ValueError, '原执行未结束'):
+                self.module.check_invoice_sources(self.invoice, lock=False)
             with self.assertRaisesRegex(ValueError, '原执行未结束'):
                 self.module.invoice_gate(self.invoice)
             task['therapy_session'] = 'OTHER'

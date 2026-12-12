@@ -132,6 +132,44 @@ class WorkstationTests(unittest.TestCase):
         self.assertTrue(all(r["state"] == "restricted" and r["count"] is None for r in summary["cards"]))
         self.assertTrue(any(not r["ready"] for r in summary["checks"]))
 
+    def _operations_grant(self):
+        actor = frappe.session.user
+        frappe.set_user("Administrator")
+        grant = frappe.get_doc(dict(
+            doctype="Rehab Individual Authorization", account=actor, function_key="Rehab Operations Analyst",
+            enabled=1, reason="隔离站核对运营统计范围",
+        )).insert()
+        frappe.set_user(actor)
+        return grant
+
+    def test_operations_require_individual_grant(self):
+        company = frappe.db.get_value("Company", {}, "name")
+        self.assertTrue(company)
+        self.account(ADMIN, company=company)
+        actor = frappe.session.user
+
+        def denied():
+            self.assertFalse(rpc("workstation_summary.get_summary")["can_view_operations"])
+            with self.assertRaises(frappe.PermissionError):
+                rpc("workstation_summary.operations_options")
+            with self.assertRaises(frappe.PermissionError):
+                rpc("workstation_summary.get_operations", company=company)
+
+        denied()
+        grant = self._operations_grant()
+        self.assertTrue(rpc("workstation_summary.get_summary")["can_view_operations"])
+        options = rpc("workstation_summary.operations_options")
+        self.assertEqual(options["companies"], [company])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("workstation_summary.get_operations", company="Outside-" + uuid4().hex)
+        with self.assertRaises(frappe.ValidationError):
+            rpc("workstation_summary.get_operations", company=company, days="31")
+        frappe.set_user("Administrator")
+        grant.enabled = 0
+        grant.save()
+        frappe.set_user(actor)
+        denied()
+
     def _counts(self):
         from rehab.execution_charge_scope import companies
 
@@ -207,19 +245,75 @@ class WorkstationTests(unittest.TestCase):
         with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
             self._check_cashier_cycle()
 
-    def _check_cashier_cycle(self, only_session=None):
-        queue = rpc("execution_charging.get_queue", keyword=only_session or "")["data"]
-        source = next((row for row in queue if row["can_review"]
-                       and (not only_session or row["name"] == only_session)), None)
-        if only_session:
-            self.assertIsNotNone(source, "The same completed session must be billable")
+    def test_billing_contention_and_retry(self):
+        """Hold a real uncommitted invoice, then retry from a second MariaDB session."""
+        from concurrent.futures import ThreadPoolExecutor
+        from contextvars import Context
+        from pathlib import Path
+        from threading import Event
+        from queue import Queue
+        from frappe.exceptions import QueryTimeoutError
+
+        if frappe.conf.db_type != "mariadb":
+            self.skipTest("Requires MariaDB lock wait timeouts")
+        site = frappe.local.site
+        sites_path = str(Path(frappe.local.sites_path).resolve())
+        database = frappe.conf.db_name
+        primary = frappe.db.sql("select connection_id()")[0][0]
+        source = next((row for row in rpc("execution_charging.get_queue")["data"] if row["can_review"]), None)
         if not source:
-            self.skipTest("Provide a completed, billable synthetic session with valid pricing")
-        self.account(BILLING, company=source["company"])
-        before = self._counts() if only_session else {}
+            self.skipTest("Requires an already committed, synthetic billable session")
         session = source["name"]
-        items = rpc("execution_charging.get_queue", keyword=session)["data"]
-        self.assertTrue(any(row["name"] == session and row["can_review"] for row in items))
+        ready, release = Queue(), Event()
+
+        def hold_invoice():
+            frappe.init(site, sites_path=sites_path)
+            try:
+                self.assertTrue(site.startswith("test_") and frappe.conf.pause_scheduler and frappe.conf.mute_emails)
+                self.assertEqual(frappe.conf.db_name, database)
+                frappe.connect()
+                self.assertNotEqual(frappe.db.sql("select connection_id()")[0][0], primary)
+                frappe.set_user("Administrator")
+                frappe.db.sql("set session innodb_lock_wait_timeout=3")
+                with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
+                    params = self._draft_args(session)
+                    created = post("charge_billing.create_session_invoice", **params)
+                    ready.put((params, created))
+                    self.assertTrue(release.wait(30), "Second connection failed to finish")
+            except Exception as exc:
+                ready.put(exc)
+                raise
+            finally:
+                if frappe.db:
+                    frappe.db.rollback()
+                frappe.destroy()
+
+        with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
+            self.account(BILLING, company=source["company"])
+            timeout = int(frappe.db.sql("select @@session.innodb_lock_wait_timeout")[0][0])
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                first = pool.submit(Context().run, hold_invoice)
+                try:
+                    response = ready.get(timeout=45)
+                    if isinstance(response, Exception):
+                        raise response
+                    params, uncommitted = response
+                    self.assertFalse(frappe.db.exists("Sales Invoice", uncommitted["name"]))
+                    retry = dict(params, request_id=uuid4().hex)
+                    frappe.db.sql("set session innodb_lock_wait_timeout=1")
+                    self.assertEqual(rpc("execution_charging.get_queue", keyword=session)["total"], 1)
+                    with self.assertRaises(QueryTimeoutError):
+                        post("charge_billing.create_session_invoice", **retry)
+                finally:
+                    release.set()
+                    frappe.db.sql(f"set session innodb_lock_wait_timeout={timeout}")
+                    first.result(timeout=15)
+            result = post("charge_billing.create_session_invoice", **retry)
+            self.assertEqual(result, post("charge_billing.create_session_invoice", **retry))
+            rows = rpc("execution_charging.get_queue", view="Billed", keyword=session, settlement="Draft")
+            self.assertEqual([row["name"] for row in rows["data"]], [session])
+
+    def _draft_args(self, session):
         lines = rpc("charge_billing.get_session_lines", session=session)["lines"]
         prices = rpc("charge_price_api.search_price_options", field="price_list")
         self.assertTrue(lines and prices)
@@ -236,6 +330,22 @@ class WorkstationTests(unittest.TestCase):
         else:
             self.fail("Test fixture needs a valid selling price")
         args.update(request_id=uuid4().hex, confirmation=preview["confirmation"])
+        return args
+
+    def _check_cashier_cycle(self, only_session=None):
+        queue = rpc("execution_charging.get_queue", keyword=only_session or "")["data"]
+        source = next((row for row in queue if row["can_review"]
+                       and (not only_session or row["name"] == only_session)), None)
+        if only_session:
+            self.assertIsNotNone(source, "The same completed session must be billable")
+        if not source:
+            self.skipTest("Provide a completed, billable synthetic session with valid pricing")
+        self.account(BILLING, company=source["company"])
+        before = self._counts() if only_session else {}
+        session = source["name"]
+        items = rpc("execution_charging.get_queue", keyword=session)["data"]
+        self.assertTrue(any(row["name"] == session and row["can_review"] for row in items))
+        args = self._draft_args(session)
         result = post("charge_billing.create_session_invoice", **args)
         self.assertEqual(result, post("charge_billing.create_session_invoice", **args))
         name = result["name"]
@@ -625,6 +735,7 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
 
+        self._assess(create, label, key, patient, doctor, therapist, day, now)
         arguments = dict(
             **source,
             episode=episode["name"],
@@ -723,6 +834,8 @@ class WorkstationTests(unittest.TestCase):
 
         self.assertTrue(slots["slots"])
         self.assertEqual(people[0].get("first_gap"), slots["slots"][0]["starts_at"])
+        self._fixed_slots(project["value"], company, dept.name, order, day, team, room, lead, effective,
+                          people[0]["duration"])
         selected = slots["slots"][0]
         values = dict(
             rehab_order=order,
@@ -744,6 +857,23 @@ class WorkstationTests(unittest.TestCase):
         self.assertTrue(retry["reused"])
         self.assertEqual(task, retry["task"]["name"])
         self.assertEqual(self._counts()["booking"], awaiting - 1)
+        frappe.set_user(lead)
+        occupied, = rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
+        self.assertIsNone(occupied["first_gap"])
+        self.assertEqual(occupied["availability"], "frequency")
+        self.assertEqual(occupied["visible_booked_minutes"], 0)
+        self.assertNotIn(task, str(occupied))
+        from rehab.dispatch_availability import _conflicts
+        from frappe.utils import get_datetime
+
+        other_patient = frappe.db.get_value("Therapy Session", sample["name"], "patient")
+        self.assertNotEqual(other_patient, patient)
+        start, finish = get_datetime(selected["starts_at"]), get_datetime(selected["ends_at"])
+        conflicts = _conflicts(frappe._dict(patient=other_patient, company=company),
+                               [therapist, lead], start, finish)
+        self.assertIn((start, finish), conflicts[therapist])
+        self.assertEqual(conflicts[lead], [])
+        frappe.set_user(nurse.user_id)
 
         self.assertEqual([r["name"] for r in rpc("booking_console.day", date=str(day), department=dept.name)["records"]], [task])
         appointment_detail = rpc("therapy_scheduling.get_task", name=task)
@@ -810,11 +940,210 @@ class WorkstationTests(unittest.TestCase):
         detail = rpc("therapist_console.detail", name=task)
 
         self.assertFalse(detail["can_arrive"])
-        session = self._execute_appointment(task, patient, episode, key, label, selected)
+        session = self._execute_appointment(task, patient, episode, key, label, selected, doctor.user_id)
+        self._operations_grant()
+        stats = rpc("workstation_summary.get_operations", company=company, department=dept.name, days="7")
+        self.assertEqual(set(stats), {
+            "company", "department", "start", "end", "as_of", "timezone", "patients", "encounters",
+            "executions", "outpatient", "inpatient", "trend",
+        })
+        self.assertEqual([stats[k] for k in ("patients", "encounters", "executions", "outpatient", "inpatient")],
+                         [1, 1, 1, 1, 0])
+        self.assertEqual(len(stats["trend"]), 7)
+        self.assertEqual(stats["trend"][-1], dict(date=str(day), count=1))
+        self.assertEqual(sum(r["count"] for r in stats["trend"]), 1)
+        frappe.set_user(lead)
+        self._operations_grant()
+        self.assertEqual(rpc("workstation_summary.operations_options")["departments"], [dept.name])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("workstation_summary.get_operations", company=company, department=other_dept.name)
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
 
-    def _execute_appointment(self, task, patient, episode, key, label, selected):
+    def _fixed_slots(self, project, company, department, order, day, team, room, lead, effective, duration):
+        from datetime import datetime, time, timedelta
+
+        nurse = frappe.session.user
+        first = datetime.combine(day, time(9, 5))
+        last = first + timedelta(minutes=duration)
+        frappe.db.savepoint("fixed_calendar")
+        try:
+            frappe.set_user("Administrator")
+            doc = frappe.get_doc("Therapy Type", project)
+            doc.rehab_fixed_slots_only = 1
+            doc.set("rehab_fixed_slots", [dict(
+                enabled=1, company=company, department=department, weekday=day.weekday(),
+                valid_from=day, valid_to=day, starts_at=str(first.time()), ends_at=str(last.time()),
+            )])
+            doc.save()
+            frappe.set_user(lead)
+            person, = rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
+            self.assertEqual(person["first_gap"], str(first))
+            with patch("rehab.roster_absence.calendar", return_value={
+                (company, person["value"]): [dict(start=first, end=last, name="private-leave")],
+            }):
+                busy, = rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
+                self.assertIsNone(busy["first_gap"])
+                self.assertEqual(busy["availability"], "occupied")
+                self.assertNotIn("private-leave", str(busy))
+            frappe.set_user(nurse)
+            slots = post("booking_console.slots", name=order, date=str(day), room=room)
+            self.assertEqual([r["starts_at"] for r in slots["slots"]], [str(first)])
+            other = post("booking_console.slots", name=order, date=str(day), room=room, at=effective)
+            self.assertEqual(other["slots"], [])
+        finally:
+            frappe.db.rollback(save_point="fixed_calendar")
+            frappe.set_user(nurse)
+
+    def _assess(self, create, label, key, patient, doctor, therapist, day, now):
+        # Only the isolated fixture uses Administrator. Exercise the two standalone jobs via RPC.
+        frappe.set_user("Administrator")
+        parameter = create("Patient Assessment Parameter", assessment_parameter=label + "Question")
+        template = create(
+            "Patient Assessment Template",
+            assessment_name=label + "Scale",
+            assessment_description="隔离验收单项量表",
+            scale_min=1,
+            scale_max=5,
+            parameters=[dict(assessment_parameter=parameter.name)],
+        )
+
+        frappe.set_user(doctor.user_id)
+        templates = rpc("doctor_workstation.references", key=key, kind="template", keyword=label)
+        self.assertIn(template.name, {row["value"] for row in templates})
+        candidates = rpc("doctor_workstation.references", key=key, kind="assessor", keyword=therapist)
+        self.assertEqual([row["roles"] for row in candidates if row["value"] == therapist], [[THERAPIST]])
+        reviewers = rpc("doctor_workstation.references", key=key, kind="assessment_reviewer", keyword=therapist)
+        self.assertNotIn(therapist, {row["value"] for row in reviewers})
+        rule = rpc("doctor_workstation.get_review_requirement", key=key, kind="Assessment", template=template.name)
+        self.assertFalse(rule["required"], rule["reason"])
+        assessment = dict(
+            kind="Assessment", template=template.name, stage="Initial", due_date=str(day),
+            assignee=therapist, role=THERAPIST, notes="隔离验收初评",
+        )
+        context = rpc("doctor_workstation.get_context", key=key)["context"]
+        assessment_draft = post(
+            "doctor_workstation.save_draft", key=key, source_modified=context["modified"],
+            items=[assessment], request_id=str(uuid4()),
+        )
+        assessed_preview = post(
+            "doctor_workstation.preview_submit",
+            name=assessment_draft["name"], modified=assessment_draft["modified"],
+        )
+        self.assertEqual(assessed_preview["summary"]["new_count"], 1)
+        issue = dict(token=assessed_preview["token"], request_id=str(uuid4()))
+        issued = post("doctor_workstation.confirm", **issue)
+        self.assertEqual(post("doctor_workstation.confirm", **issue)["results"], issued["results"])
+        assessment_order, = issued["results"]
+        self.assertEqual(assessment_order["status"], "Effective")
+        visible = rpc("doctor_workstation.get_context", key=key)["records"]
+        self.assertEqual(
+            [row["name"] for row in visible if any(item["kind"] == "Assessment"
+                                                   for item in row.get("order_items", []))],
+            [assessment_order["name"]],
+        )
+        task, = rpc(
+            "doctor_workstation.get_order", name=assessment_order["name"], doctype=assessment_order["doctype"]
+        )["tasks"]
+        task_id = task["name"]
+        self.assertEqual((task["assigned_by"], task["assigned_to"]), (doctor.user_id, therapist))
+        self.assertEqual((task["patient"], task["patient_encounter"]), (patient, key[3:]))
+
+        workbench = "assessment_workbench_api."
+        self.account(THERAPIST)
+        with self.assertRaises(frappe.PermissionError):
+            rpc(workbench + "get_workspace", name=task_id)
+        frappe.set_user(therapist)
+        mine = dict(patient="", scope="mine")
+        self.assertEqual(self._counts()["assess"], 1)
+        pending = rpc(workbench + "get_tasks", **mine)["tasks"]
+        self.assertEqual([(row["name"], row["status"]) for row in pending], [(task_id, "Assigned")])
+        opened = rpc(workbench + "get_workspace", name=task_id)
+        self.assertTrue(opened["capabilities"]["can_submit"])
+        question, = opened["task"]["responses"]
+        self.assertEqual(question["parameter"], parameter.name)
+        self.assertIsNone(question["score"])
+        answers = dict(
+            name=task_id, assessed_at=str(now), conclusion="隔离验收结论", recommendations="隔离验收建议",
+            responses=[dict(idx=question["idx"], answered=1, score=2)],
+        )
+        progress = post_fields(
+            workbench + "save_draft", **answers, expected_modified=str(opened["task"]["modified"])
+        )["task"]
+        self.assertEqual(progress["status"], "In Progress")
+        submitted = post_fields(workbench + "submit", **answers, expected_modified=str(progress["modified"]))
+        self.assertFalse(submitted["capabilities"]["can_edit"])
+        self.assertEqual(self._counts()["assess"], 0)
+        self.assertEqual(rpc(workbench + "get_tasks", **mine)["tasks"], [])
+        results = rpc(workbench + "get_tasks", **mine, view="results")["tasks"]
+        self.assertEqual([(row["name"], row["status"]) for row in results], [(task_id, "Completed")])
+
+        frappe.set_user(doctor.user_id)
+        history = rpc("doctor_workstation.get_context", key=key)["assessment_history"]
+        self.assertEqual([(row["name"], row["patient_encounter"]) for row in history], [(task_id, key[3:])])
+        reviewed = rpc("doctor_workstation.get_assessment", name=task_id)["task"]
+        self.assertEqual((reviewed["status"], reviewed["docstatus"], reviewed["total_score"]), ("Completed", 1, 2))
+        self.assertEqual((reviewed["submitted_by"], reviewed["assessment_template"]), (therapist, template.name))
+        self.assertEqual(reviewed["conclusion"], answers["conclusion"])
+        self.assertEqual(reviewed["recommendations"], answers["recommendations"])
+
+    def _interruption(self, task, key, doctor, detail, perform, clock):
+        """Exercise an alternative outcome, then restore the running synthetic task."""
+        therapist = frappe.session.user
+        frappe.db.savepoint("handoff_branch")
+        try:
+            frappe.set_user("Administrator")
+            frappe.get_doc("User", doctor).remove_roles("Physician", "Healthcare Administrator")
+            frappe.set_user(therapist)
+            state = post_fields("interruption_api.get_state", name=task)
+            self.assertTrue(state["can_register"])
+            self.assertEqual([row["value"] for row in state["receivers"]], [doctor])
+            interruption = dict(
+                expected_modified=detail["run"]["execution"]["modified"], amount="0",
+                unit=detail["run"]["units"][0], reason="隔离验收中断", handling="隔离验收交接",
+                result="未完成", reaction="无", time_mode="Now",
+            )
+            with self.assertRaises(frappe.ValidationError):
+                perform("interrupt_submit", detail, receiver=therapist, **interruption)
+            stopped = perform("interrupt_submit", detail, receiver=doctor, **interruption)
+            self.assertFalse(stopped["can_finalize"])
+            self.assertEqual(stopped["run"]["execution"]["status"], "Interrupted")
+            workstation = "doctor_workstation."
+            target = dict(key=key, name=task)
+            with self.assertRaises(frappe.PermissionError):
+                rpc(workstation + "get_interruption", **target)
+            frappe.set_user(doctor)
+            self.assertNotIn("Healthcare Administrator", frappe.get_roles())
+            queue = rpc(workstation + "get_interruptions", key=key)
+            self.assertEqual(queue["total"], 1)
+            self.assertEqual([(r["name"], r["status"]) for r in queue["rows"]], [(task, "PendingReview")])
+            with self.assertRaises(frappe.PermissionError):
+                rpc(workstation + "get_interruption", key=key, name="missing-" + uuid4().hex)
+            current = rpc(workstation + "get_interruption", **target)
+            self.assertTrue(current["can_receive"] and current["can_review"])
+            receipt = dict(**target, acknowledged=1, request_id=str(uuid4()))
+            received = post_fields(workstation + "receive_interruption", **receipt)
+            self.assertTrue(post_fields(workstation + "receive_interruption", **receipt)["recovered"])
+            self.assertEqual(received["event"]["action"], "Received")
+            from datetime import timedelta
+            clock.instant += timedelta(seconds=1)
+            review = dict(**target, acknowledged=1, request_id=str(uuid4()), decision="Hold",
+                          content="隔离站复核意见", expected_review="")
+            reviewed = post_fields(workstation + "review_interruption", **review)
+            self.assertFalse(reviewed["billing_created"])
+            self.assertTrue(post_fields(workstation + "review_interruption", **review)["recovered"])
+            with self.assertRaises(frappe.TimestampMismatchError):
+                post_fields(workstation + "review_interruption", **dict(review, request_id=str(uuid4())))
+            closed = rpc(workstation + "get_interruption", **target)
+            self.assertEqual(closed["status"], "Reviewed")
+            self.assertEqual([row["action"] for row in closed["events"]], ["Received", "Review"])
+            self.assertFalse(closed["can_receive"])
+            self.assertFalse(closed["can_makeup"])
+        finally:
+            frappe.db.rollback(save_point="handoff_branch")
+            frappe.set_user(therapist)
+
+    def _execute_appointment(self, task, patient, episode, key, label, selected, doctor):
         """Simulate the hospital clock without changing host time or persisting backdated records."""
         import datetime as dt
         from datetime import timedelta
@@ -921,6 +1250,7 @@ class WorkstationTests(unittest.TestCase):
             expected_modified=detail["run"]["execution"]["modified"],
             content="隔离验收",
         )
+        self._interruption(task, key, doctor, detail, perform, Clock)
         Clock.instant = end
         detail = perform(
             "execution_finish",

@@ -72,6 +72,22 @@ def matches(row, company, department, start, end):
     )
 
 
+def fixed_starts(rows, company, department, dates, duration):
+    """Return exact minute starts, including times between the quarter-hour ticks."""
+    days = set(dates)
+    starts = set()
+    span = timedelta(minutes=duration)
+    for row in rows:
+        entry = slot(row)
+        for date_ in days:
+            if entry["weekday"] != date_.weekday():
+                continue
+            start = datetime.combine(date_, entry["starts_at"])
+            if matches(entry, company, department, start, start + span):
+                starts.add(start)
+    return sorted(starts)
+
+
 def recurrence(start_date, end_date, weekdays, starts_at, ends_at, count):
     first, last = day(start_date), day(end_date)
     if last < first or (last - first).days > 366:

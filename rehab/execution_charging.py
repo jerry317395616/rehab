@@ -64,10 +64,10 @@ def task_status(task):
     return {"state": "Pending" if enabled else "NotEnabled"}
 
 
-def assert_reviewable(session, order=None):
+def assert_reviewable(session, order=None, *, lock=True):
     from rehab.charge_binding import mapped_lines
     from rehab.eligibility import assert_authorized_order, billing_service_at
-    from rehab.execution_document_gate import invoice_gate
+    from rehab.execution_document_gate import check_invoice_sources
     from rehab.treatment_hold_api import assert_charge
 
     if not frappe.db.get_value("Therapy Type", session.therapy_type, FLAG):
@@ -86,15 +86,17 @@ def assert_reviewable(session, order=None):
     if not A.checked("Patient", session.patient).customer:
         A.fail("患者尚未关联收费客户，请先维护患者收费资料。")
     row = frappe._dict(rehab_order=order.name, reference_dt=SESSION, reference_dn=session.name)
-    assert_charge(order, row)
+    assert_charge(order, row, lock=lock)
     # Evaluate the same document policy used by native invoice submission.
-    invoice_gate(frappe._dict(docstatus=1, patient=session.patient, company=session.company, items=[row]))
+    check_invoice_sources(frappe._dict(docstatus=1, patient=session.patient, company=session.company, items=[row]),
+                          lock=lock)
 
 
 def review_reason(session):
     messages = list(frappe.local.message_log or [])
     try:
-        assert_reviewable(session)
+        # A queue is only a snapshot. Draft creation and posting recheck under row locks.
+        assert_reviewable(session, lock=False)
     except frappe.PermissionError:
         return "当前账号缺少核对本次收费来源的权限。"
     except (frappe.ValidationError, frappe.DoesNotExistError) as error:

@@ -58,9 +58,9 @@ def assert_unstarted(task):
 
 def required(task):return bool(task.get('execution_schema')==SCHEMA or by_task(task,True))
 
-def require_run(task,ended=False,start=None,end=None,writer=False):
-    if not required(task):return None
-    run=by_task(task,True)
+def require_run(task,ended=False,start=None,end=None,writer=False,*,lock=True):
+    run=by_task(task,lock or writer)
+    if not run and task.get('execution_schema')!=SCHEMA:return None
     if not run or run.actor!=task.assigned_to or run.patient!=task.patient or run.company!=task.company or run.rehab_order!=task.rehab_order:
         frappe.throw('请先在治疗工作站完成现场核验并保存实际开始。')
     if run.status=='Interrupted':frappe.throw('该执行已中断，不能作为完整治疗提交或完成；请进入异常与交接处理。')

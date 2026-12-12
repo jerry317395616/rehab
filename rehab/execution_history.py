@@ -31,7 +31,23 @@ def periods(tasks,runs,as_of=None):
         result[name]=checked(run_period,tasks[name],run,now)
     return result
 
-def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=None):
+def _load_calendar_people(tasks):
+    """Only the frozen practitioner requirement and collaborators matter to a staff search."""
+    if not tasks:
+        return
+    names = tuple(sorted(tasks))
+    snapshots = select('Rehab Treatment Task', 'name,rehab_resource_snapshot', 'name in %s', (names,))
+    if len(snapshots) != len(tasks):
+        frappe.throw('排班占用来源已变更，请刷新。')
+    for row in snapshots:
+        tasks[row.name].update(rehab_resource_snapshot=row.rehab_resource_snapshot, rehab_collaborators=[])
+    for row in select('Rehab Task Collaborator', 'parent,therapist',
+                      "parent in %s and parenttype='Rehab Treatment Task' and parentfield='rehab_collaborators'",
+                      (names,)):
+        tasks[row.parent].rehab_collaborators.append(row)
+
+
+def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=None,*,people_projection=False):
     """Known clinical occupancy, with open ends clearly kept as reservations.
 
     Callers project only busy intervals/booleans, never other patients' details.
@@ -74,6 +90,11 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
     from rehab.booking_context import current, reference
     excluded.update(current().get('change_names') or [])
     group_reference = reference(exclude)
+    if people_projection:
+        if lock or resources or excluded or group_reference:
+            raise ValueError("Staff calendar projections are only valid for unreserved read-only searches")
+        if installed():
+            _load_calendar_people(mapped)
     # Submitted native records are physical facts even before Task completion.
     names=set(mapped);pointed={r.therapy_session for r in mapped.values() if r.therapy_session}
     native=select('Therapy Session','name,rehab_treatment_task,rehab_order,patient,company,therapy_type,docstatus,start_date,start_time,duration',
@@ -100,7 +121,14 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
             a,b=checked(instant,task.starts_at),checked(instant,task.ends_at)
         else:continue
         if not a or not b or b<=a:checked(fail)
-        if installed():
+        if people_projection and installed():
+            from rehab.therapy_resources import people
+            if a < end and b > start:
+                if task.patient in patients:
+                    result.append(frappe._dict(patient=task.patient, starts_at=a, ends_at=b))
+                for user in set(people(task)).intersection(users):
+                    result.append(frappe._dict(assigned_to=user, starts_at=a, ends_at=b))
+        elif installed():
             from rehab.therapy_resources import occupancy_rows
             full=frappe.get_doc('Rehab Treatment Task',name)
             expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources,group_reference)

@@ -133,17 +133,17 @@ def order_stopped(order, lock=False, include_scheduled=False):
     return bool(rows)
 
 
-def assert_charge(order, row):
+def assert_charge(order, row, *, lock=True):
     """Permit charging documented treatment before a hold; never prebill under it."""
     task_name = None
     therapist = None
     session = None
     if row.get('reference_dt') == 'Therapy Session' and row.get('reference_dn'):
-        session = frappe.get_doc('Therapy Session', row.get('reference_dn'), for_update=True)
+        session = frappe.get_doc('Therapy Session', row.get('reference_dn'), for_update=lock)
         task_name = session.get('rehab_treatment_task')
         if session.get('practitioner'):
             therapist = frappe.db.get_value('Healthcare Practitioner', session.get('practitioner'), 'user_id')
-    holds = active_for(order, therapist, task_name, lock=True)
+    holds = active_for(order, therapist, task_name, lock=lock)
     if not holds:return
     if not session or session.get('docstatus') != 1 or not session.get('start_date') or not session.get('start_time') or not session.get('duration'):
         frappe.throw('暂停或停止期间收费须关联暂停前已完成的治疗记录。')

@@ -211,7 +211,7 @@ def treatment_order_links(content):
     return links
 
 
-def workspace_row(doc, visible_orders=None):
+def workspace_row(doc, visible_orders=None, visible_assessments=None):
     row=S.public(doc)
     direct = doc.kind == "AssessmentOrder" and row.get("content", {}).get("issue_method") == "Direct" and doc.author == frappe.session.user
     row.update(doctype=S.RECORD,
@@ -222,10 +222,19 @@ def workspace_row(doc, visible_orders=None):
         can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and (S.clinical() or direct and S.doctor()) and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
     content = row.pop("content", {})
     items = content.get("items", []) if doc.kind == "OrderDraft" else [content.get("item", {})]
-    if visible_orders and doc.kind == "OrderDraft" and doc.status in SUBMITTED_ORDER_DRAFTS:
+    if doc.kind == "OrderDraft" and doc.status in SUBMITTED_ORDER_DRAFTS:
         links = treatment_order_links(content)
-        if links:
-            items = [item for index, item in enumerate(items) if links.get(index) not in visible_orders]
+        represented = {idx for idx, name in links.items() if name in (visible_orders or ())}
+        for result in content.get("native_orders") or ():
+            if not isinstance(result, dict) or result.get("doctype") != S.RECORD:
+                continue
+            idx, name = result.get("index"), result.get("name")
+            if (type(idx) is int and 0 <= idx < len(items) and isinstance(name, str)
+                    and isinstance(items[idx], dict) and items[idx].get("kind") == "Assessment"
+                    and (doc.name, name) in (visible_assessments or ())):
+                represented.add(idx)
+        if represented:
+            items = [item for index, item in enumerate(items) if index not in represented]
             if not items:
                 return None
     summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
@@ -244,16 +253,26 @@ def records(doc):
     visible_orders = {row["name"] for row in rows}
     if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
     if quiet(lambda:S.context(doc.patient,key)) is not None:
-        for name in frappe.get_all(S.RECORD,filters={"patient":doc.patient,"company":doc.company,"encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},pluck="name",order_by="creation desc"):
+        sources = frappe.get_all(S.RECORD, filters={"patient":doc.patient,"company":doc.company,
+            "encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},
+            fields=["name", "kind"], order_by="creation desc")
+        # Work out which assessment rows the operator can actually see before collapsing
+        # submitted batches. Preserve the original creation order, including timestamp ties.
+        visible_assessments, projected = set(), {}
+        for entry in sorted(sources, key=lambda r: r.kind != "AssessmentOrder"):
             def read():
-                item=S.read(name)
+                item=S.read(entry.name)
                 # A shared clinical source is not an authorization to edit or
                 # expose another doctor's unsubmitted personal draft.
                 if item.kind=="OrderDraft" and item.status=="Draft" and item.author!=frappe.session.user:return None
-                return workspace_row(item, visible_orders)
+                return workspace_row(item, visible_orders, visible_assessments)
             value=quiet(read)
-            if value:rows.append(value)
-            if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
+            if value:
+                projected[entry.name] = value
+                if entry.kind == "AssessmentOrder" and value.get("source_doctype") == S.RECORD:
+                    visible_assessments.add((value.get("source_name"), entry.name))
+            if len(rows) + len(projected)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
+        rows.extend(projected[r.name] for r in sources if r.name in projected)
     return rows
 
 
@@ -268,6 +287,77 @@ def get_context(key):
             task=quiet(lambda:_public_task(_read_task(row.name)))
             if task:history.append({k:task.get(k) for k in ("name","assessment_template","stage","status","assessed_at","inpatient_record","patient_encounter")})
     return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
+
+
+def _interruption_visit(key):
+    clinician()
+    visit = source(key)
+    if not identities(visit.company):
+        A.fail("请核对本次就诊机构的医生档案。", frappe.PermissionError)
+    return dict(company=visit.company, patient=visit.patient, encounter_key=current_context(visit)["key"])
+
+
+def _interruption_for_visit(visit, name, lock=False):
+    from rehab import interruption_api as handoff
+
+    name = A.text(name)
+    if not frappe.db.exists(handoff.HANDOFF, {**visit, "treatment_task": name}):
+        handoff.deny()
+    task, order, run, row = handoff.source(name, lock=lock)
+    if (not row or row.treatment_task != task.name or any(run.get(k) != v for k, v in visit.items())
+            or not (row.receiver == frappe.session.user or handoff.can_review(order))):
+        handoff.deny()
+    return task, order, run, row
+
+
+@business_whitelist(methods=["GET"])
+def get_interruptions(key):
+    from rehab import interruption_api as handoff
+
+    visit = _interruption_visit(key)
+    names = frappe.get_all(handoff.HANDOFF, filters=visit, pluck="treatment_task",
+                           order_by="creation desc", limit_page_length=201)
+    if len(names) > 200:
+        A.fail("本次就诊中断记录过多，请按任务核对。")
+    rows = []
+    for name in names:
+        checked = quiet(lambda: _interruption_for_visit(visit, name))
+        if not checked:
+            continue
+        task, _, run, row = checked
+        events = handoff.events(row)
+        status = ("MakeupScheduled" if handoff.makeup(events) else
+                  "Reviewed" if handoff.last_review(events) else "PendingReview")
+        staff_name = handoff.execution.workstation.staff_name
+        rows.append(dict(name=task.name, patient=task.patient, patient_name=task.patient_name,
+                         execution=run.name, actual_end=run.actual_end, therapy_type=task.therapy_type,
+                         actor_name=staff_name(run.actor), receiver_name=staff_name(row.receiver), status=status))
+    return A.no_store(dict(rows=rows, total=len(rows)))
+
+
+@business_whitelist(methods=["GET"])
+def get_interruption(key, name):
+    from rehab import interruption_api as handoff
+
+    return A.no_store(handoff._state(*_interruption_for_visit(_interruption_visit(key), name)))
+
+
+@business_whitelist(methods=["POST"])
+@atomic
+def receive_interruption(key, name, acknowledged, request_id):
+    from rehab import interruption_api as handoff
+
+    task, *_ = _interruption_for_visit(_interruption_visit(key), name, lock=True)
+    return A.no_store(handoff.receive(task.name, request_id, acknowledged))
+
+
+@business_whitelist(methods=["POST"])
+@atomic
+def review_interruption(key, name, decision, content, expected_review, request_id, acknowledged):
+    from rehab import interruption_api as handoff
+
+    task, *_ = _interruption_for_visit(_interruption_visit(key), name, lock=True)
+    return A.no_store(handoff.review(task.name, decision, content, expected_review, request_id, acknowledged))
 
 
 def project_care_field(doc, care_setting):
@@ -349,6 +439,32 @@ def linked_order_item_choices(therapy_type, care_field):
                  sessions=row.get("default_sessions"), order_term=row.get("order_term")) for row in rows]
 
 
+def _assessors(doc, keyword):
+    from functools import partial
+    from rehab import assessment_api
+
+    if not assessment_api._can_assign():
+        assessment_api._deny("当前岗位不能分派评估任务。")
+    visit = dict(patient=doc.patient, company=doc.company)
+    if doc.doctype == V.IP:
+        visit.update(care_setting="Inpatient", inpatient_record=doc.name)
+    elif doc.doctype == V.PE:
+        visit.update(care_setting="Outpatient", patient_encounter=doc.name)
+    else:
+        A.fail("请选择有效就诊。")
+    result = []
+    for row in C._directory_rows(doc.company, keyword):
+        roles = [
+            role for role in row["roles"] if role in assessment_api.ASSESSOR_ROLES
+            and quiet(partial(assessment_api._eligible_role, row["value"], role, **visit), validation=True)
+        ]
+        if roles:
+            result.append(dict(row, roles=roles))
+            if len(result) == 30:
+                break
+    return result
+
+
 @business_whitelist(allow_guest=True, methods=["GET"])
 def references(key, kind, keyword="", order_item="", therapy_type="", care_setting=""):
     clinician();doc=source(key,active=True);keyword=A.text(keyword,120,empty=True)
@@ -382,15 +498,16 @@ def references(key, kind, keyword="", order_item="", therapy_type="", care_setti
             except frappe.ValidationError:continue
             result.append(dict(value=row.name,label=row.assessment_name or row.name))
         return A.no_store(result)
-    if kind in ("reviewer","assessment_reviewer","assessor"):
+    if kind == "assessor":
+        return A.no_store(_assessors(doc, keyword))
+    if kind in ("reviewer","assessment_reviewer"):
         result=[]
         for row in C.directory(doc.company,keyword):
             roles=set(row["roles"])
             if kind in ("reviewer","assessment_reviewer") and (row["value"]==frappe.session.user or "Rehab Clinical Reviewer" not in roles):continue
             if kind=="assessment_reviewer" and "Rehab Physician" not in roles:continue
-            if kind=="assessor" and not roles.intersection(("Rehab Physician","Rehab Therapist","Rehab Nurse")):continue
-            if quiet(lambda:S.staff(row["value"],doc.patient,key,doc.company,professional=kind!="assessor")) is None:continue
-            if kind!="assessor" and not doctor_account(row["value"], doc.company):continue
+            if quiet(lambda:S.staff(row["value"], doc.patient, key, doc.company, professional=True)) is None:continue
+            if not doctor_account(row["value"], doc.company):continue
             result.append(row)
         return A.no_store(result)
     if kind=="team":

@@ -208,6 +208,15 @@ def _save_settings(therapy_type, expected_modified, data):
     return get_settings(therapy_type)
 
 
+def fixed_starts(order, dates, duration):
+    """None keeps ordinary scheduling. An empty list means no matching fixed slots."""
+    doc = frappe.get_doc("Therapy Type", order.therapy_type)
+    if not doc.get("rehab_fixed_slots_only"):
+        return None
+    return checked(R.fixed_starts, doc.get("rehab_fixed_slots") or [], order.company,
+                   order.clinical_department, dates, duration)
+
+
 def assert_slot(order, start, end):
     doc = frappe.get_doc("Therapy Type", order.therapy_type)
     if doc.get("rehab_fixed_slots_only") and not any(

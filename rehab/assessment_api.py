@@ -301,6 +301,16 @@ def _assignee(user, role, patient, company):
     _check_links(patient, company, user)
 
 
+def _eligible_role(user, role, patient, company, care_setting, inpatient_record=None, patient_encounter=None):
+    """Check the same patient, institution and visit access at lookup, preview and assignment."""
+    from rehab.assessment_context import validate_binding
+
+    _assignee(user, role, patient, company)
+    validate_binding(patient, company, care_setting, inpatient_record, patient_encounter,
+                     user=user, assigning=True, assigned_role=role)
+    return role
+
+
 @business_whitelist(methods=["POST"])
 def assign_assessments(patient, company, care_setting, department, stage, due_date,
                        assignments, remarks="", request_id=None, inpatient_record=None, patient_encounter=None):
@@ -356,9 +366,8 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
     frappe.db.sql("select name from `tabPatient` where name=%s for update", (patient,))
     prepared = []
     for assignment in normalized:
-        _assignee(assignment["assignee"], assignment["role"], patient, company)
-        validate_binding(patient, company, care_setting, inpatient_record, patient_encounter,
-                         user=assignment['assignee'], assigning=True, assigned_role=assignment['role'])
+        _eligible_role(assignment["assignee"], assignment["role"], patient, company, care_setting,
+                       inpatient_record, patient_encounter)
         from rehab.assessment_profile_sources import source,resolved_snapshot
         template = source(assignment["template"],lock=True)
         snapshot = _rule(resolved_snapshot, template)

@@ -583,9 +583,10 @@ def assignment_plan(patient, encounter, assignments, stage, due_date):
         for k in item:ident(item[k],k)
         key=(item['template'],item['assignee'])
         if key in seen:frappe.throw('同一量表和执行人不能重复。')
-        seen.add(key);A._assignee(item['assignee'],item['role'],patient,native.company)
-        validate_binding(patient,native.company,setting,native.name if setting=='Inpatient' else None,
-            native.name if setting=='Outpatient' else None,user=item['assignee'],assigning=True,assigned_role=item['role'])
+        seen.add(key)
+        A._eligible_role(item['assignee'], item['role'], patient, native.company, setting,
+                         native.name if setting == 'Inpatient' else None,
+                         native.name if setting == 'Outpatient' else None)
         template=source(item['template']); snapshot=resolved_snapshot(template); template_digest=digest(snapshot)
         filters=dict(patient=patient,company=native.company,assessment_template=template.name,assigned_to=item['assignee'],
             assigned_role=item['role'],stage=stage,status=['in',['Assigned','In Progress']],docstatus=0,

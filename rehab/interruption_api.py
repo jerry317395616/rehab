@@ -83,6 +83,21 @@ def last_review(rows):return next((row for row in reversed(rows) if row.action==
 def makeup(rows):return next((row for row in rows if row.action=='Makeup'),None)
 def receiver_ok(task,order,user):
     return bool(base(task,order,user) and {'Rehab Physician','Rehab Clinical Reviewer','Rehab Nurse'}.intersection(business_functions(user)))
+
+
+def responsible_receivers(task, order):
+    candidates = {order.requested_by, order.clinical_reviewer}
+    candidates.update(frappe.get_all(
+        'Rehab Nursing Task', filters={'treatment_task': task.name},
+        pluck='assigned_to', distinct=True, limit_page_length=101,
+    ))
+    candidates.discard(None)
+    candidates.discard('')
+    if len(candidates) > 100:
+        frappe.throw('负责医护接收人过多，请先核对任务委派。')
+    return candidates
+
+
 def own(task,run):return bool(run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in business_functions())
 
 def public_handoff(handoff):
@@ -98,15 +113,16 @@ def public_event(row):
 
 @business_whitelist(methods=['POST'])
 def get_state(name):
-    task,order,run,handoff=source(name)
+    return _state(*source(name))
+
+
+def _state(task, order, run, handoff):
     rows=events(handoff);review=last_review(rows);followup=makeup(rows)
     received=any(row.action=='Received' for row in rows)
     receivers=[]
     if own(task,run) and not handoff:
-        candidates={order.requested_by,order.clinical_reviewer}
-        candidates.update(frappe.get_all('Rehab Nursing Task',filters={'treatment_task':task.name},pluck='assigned_to',limit_page_length=101))
-        if len(candidates)>100:frappe.throw('负责医护接收人过多，请先核对任务委派。')
-        receivers=[dict(value=user,label=execution.workstation.staff_name(user)) for user in sorted(candidates-{None,''}) if receiver_ok(task,order,user)]
+        receivers=[dict(value=user,label=execution.workstation.staff_name(user))
+                   for user in sorted(responsible_receivers(task, order)) if receiver_ok(task,order,user)]
     return dict(task={key:task.get(key) for key in ('name','patient','patient_name','company','therapy_type','status','assigned_to')},
         execution=execution.public(run),handoff=public_handoff(handoff),events=[public_event(row) for row in rows],
         review=public_event(review) if review else None,receivers=receivers,units=execution.UNITS,time_zone=get_system_timezone(),
@@ -128,7 +144,8 @@ def register(name,expected_modified,receiver,reason,handling,request_id,amount=N
     if handoff:
         if handoff.request_key!=key or handoff.request_digest!=payload:frappe.throw('原中断交接已经保存，请核对原结果，不能覆盖接收人或已发生事实。')
         return dict(handoff=public_handoff(handoff),execution=execution.public(run),recovered=True,billing_created=False)
-    if not receiver_ok(task,order,receiver):frappe.throw('接收人须为启用的负责医护，具备原患者、机构、医嘱及所需字段的当前读取权限。')
+    if receiver not in responsible_receivers(task, order) or not receiver_ok(task,order,receiver):
+        frappe.throw('接收人须为本任务的负责医护，并具备原患者、机构、医嘱及所需字段的当前读取权限。')
     if run.status=='Running':
         execution.finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=1,time_mode=time_mode,actual_end=actual_end,entry_reason=entry_reason)
         run.reload()

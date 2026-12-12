@@ -50,9 +50,15 @@ def options(patient='',encounter='',episode=''):
 
 @business_whitelist(methods=['POST'])
 def directory(company,search='',selected=''):
+    from itertools import islice
+
+    return list(islice(_directory_rows(company, search, selected), 30))
+
+
+def _directory_rows(company,search='',selected=''):
     S.access()
     if not S._visible_link('Company',company):S.deny()
-    search=S.rule(S.text,search,'姓名检索',False,80);result=[]
+    search=S.rule(S.text,search,'姓名检索',False,80)
     users=frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},or_filters=[['full_name','like',S.V.P.literal(search)],['name','like',S.V.P.literal(search)]],fields=['name','full_name'],limit_page_length=501)
     if selected:
         extra=frappe.db.get_value('User',{'name':S.V.ident(selected),'enabled':1,'user_type':'System User'},['name','full_name'],as_dict=True)
@@ -60,9 +66,8 @@ def directory(company,search='',selected=''):
     for user in users:
         if not S._visible_link('Company',company,user.name):continue
         roles=S.V.live_roles(user.name)&{'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse','Rehab Manager'}
-        if roles:result.append(dict(value=user.name,label=user.full_name or '未登记姓名',roles=sorted(roles)))
-        if len(result)>=30:break
-    return result
+        if roles:
+            yield dict(value=user.name,label=user.full_name or '未登记姓名',roles=sorted(roles))
 
 
 @business_whitelist(methods=['POST'])
