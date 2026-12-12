@@ -47,7 +47,10 @@ def get_options(name):
         responsible_name=person(task.assigned_to),episodes=[row for row in linked_episodes(order.name,task.patient,order_encounter(order)) if row['status']=='Active'],encounter_key=order_encounter(order),timezone=get_system_timezone())
 def basic(task,user=None):
     user=user or frappe.session.user
-    return bool(staff(user) and all(_visible_link(dt,task.get(key),user) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and fields_allowed('Patient',{'patient_name'},user) and
+    return bool(staff(user) and readable_sources(task,user))
+
+def readable_sources(task,user):
+    return bool(all(_visible_link(dt,task.get(key),user) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and fields_allowed('Patient',{'patient_name'},user) and
         fields_allowed(scheduling.TASK,READ_TASK,user) and fields_allowed('Rehab Order',READ_ORDER,user))
 def persisted(doc,kind):
     content=request_digest(doc) if kind==REQUEST else decision_digest(doc)

@@ -1,4 +1,5 @@
 """Read only completed treatment sources inside the named collection endpoints."""
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 
@@ -10,36 +11,42 @@ ROLE = "Rehab Billing Clerk"
 _scope = ContextVar("rehab_execution_collection_scope", default=None)
 
 
+@contextmanager
+def _collection_scope(rpc):
+    """Limit temporary billing reads to this actor and the exact calling RPC."""
+    user = frappe.session.user
+    if _scope.get() is not None or user in ("Guest", "Administrator") or ROLE not in frappe.get_roles(user):
+        yield
+        return
+    from rehab import charge_access as access
+    if ROLE not in access.roles():
+        yield
+        return
+    request = getattr(frappe.local, "request", None)
+    if request and (request.path.rstrip("/") not in {
+            prefix + rpc for prefix in ("/api/method/", "/api/v1/method/", "/api/v2/method/")
+    } or (frappe.form_dict or {}).get("cmd") not in (None, rpc)):
+        frappe.throw("请从治疗收费入口办理。", frappe.PermissionError)
+    grants = frappe.get_all("User Permission", filters={"user": user, "allow": "Company"},
+                            fields=["for_value", "applicable_for", "apply_to_all_doctypes"])
+    names = sorted({r.for_value for r in grants if r.apply_to_all_doctypes or r.applicable_for == "Sales Invoice"})
+    companies = {r.name for r in access.query("Company", fields=["name"],
+                 filters={"name": ["in", names]}, limit=None)} if names else set()
+    if not companies:
+        frappe.throw("请为收费员设置可办理收费的机构用户权限。", frappe.PermissionError)
+    token = _scope.set((user, tuple(sorted(companies))))
+    try:
+        yield
+    finally:
+        _scope.reset(token)
+
+
 def collection_endpoint(**options):
     def decorate(fn):
         @wraps(fn)
         def scoped(*args, **kwargs):
-            if _scope.get() is not None:
+            with _collection_scope(fn.__module__ + "." + fn.__name__):
                 return fn(*args, **kwargs)
-            user = frappe.session.user
-            if user in ("Guest", "Administrator") or ROLE not in frappe.get_roles(user):
-                return fn(*args, **kwargs)
-            from rehab import charge_access as access
-            if ROLE not in access.roles():
-                return fn(*args, **kwargs)
-            request = getattr(frappe.local, "request", None)
-            rpc = fn.__module__ + "." + fn.__name__
-            if request and (request.path.rstrip("/") not in {
-                    prefix + rpc for prefix in ("/api/method/", "/api/v1/method/", "/api/v2/method/")
-            } or (frappe.form_dict or {}).get("cmd") not in (None, rpc)):
-                frappe.throw("请从治疗收费入口办理。", frappe.PermissionError)
-            grants = frappe.get_all("User Permission", filters={"user": user, "allow": "Company"},
-                                    fields=["for_value", "applicable_for", "apply_to_all_doctypes"])
-            names = sorted({r.for_value for r in grants if r.apply_to_all_doctypes or r.applicable_for == "Sales Invoice"})
-            companies = {r.name for r in access.query("Company", fields=["name"],
-                         filters={"name": ["in", names]}, limit=None)} if names else set()
-            if not companies:
-                frappe.throw("请为收费员设置可办理收费的机构用户权限。", frappe.PermissionError)
-            token = _scope.set((user, tuple(sorted(companies))))
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                _scope.reset(token)
         return business_whitelist(**options)(scoped)
     return decorate
 

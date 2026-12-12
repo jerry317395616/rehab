@@ -86,14 +86,24 @@ def query(fields, filters, search='', **kwargs):
     return result.run(as_dict=True)
 
 
+def _count(base, view, search=''):
+    rows = query([{'COUNT': 'name', 'as': 'total'}], {**base, **view_filters(view)}, search,
+                 order_by=None, limit_page_length=0)
+    return int(rows[0].total) if rows else 0
+
+
+def _my_pending_count():
+    access()
+    return _count(base_filters(scope='mine'), 'pending')
+
+
 @business_whitelist()
 def get_queue(search='', view='pending', scope='visible', patient='', company='', department='', stage='', page=1):
     access(); page = page_number(page); search = text(search, '检索词', 100)
     base = base_filters(scope, patient, company, department, stage)
     counts = {}
     for key in ('pending', 'today', 'progress', 'overdue', 'completed'):
-        rows = query([{'COUNT': 'name', 'as': 'total'}], {**base, **view_filters(key)}, search, order_by=None, limit_page_length=0)
-        counts[key] = int(rows[0].total) if rows else 0
+        counts[key] = _count(base, key, search)
     filters = {**base, **view_filters(view)}
     group_fields = ['patient', {'COUNT': 'name', 'as': 'task_count'}, {'MIN': 'due_date', 'as': 'first_due'}]
     if view in ('results', 'completed'): group_fields.append({'MAX': 'submitted_at', 'as': 'last_submitted'})

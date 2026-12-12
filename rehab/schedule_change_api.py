@@ -16,9 +16,23 @@ PUBLIC_TASK=tuple(k for k in SOURCE if k not in ('native_appointment','native_ap
 def schema():
  if any(not frappe.db.table_exists(dt) for dt in (BOOKING,CHANGE,NOTICE)):frappe.throw('预约影响确认结构尚未完成迁移。')
 
+def booking_operator():
+ from rehab import booking_console, charge_access, schedule_workbench_api
+ from rehab.role_catalog import BOOKING as registration
+ if registration not in charge_access.roles() or not booking_console.can_book():return False
+ schedule_workbench_api.access()
+ return True
+
+def can_read(task):
+ return T.basic(task) or (booking_operator() and T.readable_sources(task,frappe.session.user))
+
+def can_manage():
+ from rehab.medical_staff import lead_calendar_only
+ return S._planner() and not lead_calendar_only()
+
 def source(name):
  schema();t=S._read(name)
- if not T.basic(t):T.deny()
+ if not can_read(t):S._deny('当前账号无权读取预约变更所需的患者、任务或医嘱来源。')
  o=S._order(t.rehab_order)
  if (t.patient,t.company,t.therapy_type)!=(o.patient,o.company,o.therapy_type):T.deny()
  return t,o
@@ -32,11 +46,12 @@ def get_options(name):
  t,o=source(name)
  from rehab.treatment_workstation_api import linked_episodes
  from rehab.treatment_hold_rules import order_encounter
- episodes=linked_episodes(o.name,t.patient,order_encounter(o))
- values=S.get_planning_options(o.name) if S._planner() and t.status in ('Scheduled','Accepted','Cancelled') and o.status in ('Pending Review','Awaiting Signature','Authorized') else None
+ episodes=linked_episodes(o.name,t.patient,order_encounter(o),booking_task=t if not T.staff() else None)
+ manage=can_manage()
+ values=S.get_planning_options(o.name) if manage and t.status in ('Scheduled','Accepted','Cancelled') and o.status in ('Pending Review','Awaiting Signature','Authorized') else None
  bookings=B.history(t)
  return dict(task={**freeze(t,PUBLIC_TASK),'patient_name':t.patient_name,'assigned_name':T.person(t.assigned_to)},episodes=episodes,encounter=order_encounter(o),planning=values,
-  can_manage=S._planner(),bookings=[booking_view(d,bookings[i+1] if i+1<len(bookings) else None) for i,d in enumerate(bookings)],timezone=get_system_timezone(),external_delivery='NotConfigured')
+  can_manage=manage,bookings=[booking_view(d,bookings[i+1] if i+1<len(bookings) else None) for i,d in enumerate(bookings)],timezone=get_system_timezone(),external_delivery='NotConfigured')
 
 def targets(task,order):
  result=[];seen=set()
@@ -83,15 +98,34 @@ def values(action,name,expected_modified,episode,starts_at=None,ends_at=None,roo
  if assigned_to is not None:result['assigned_to']=T.text(assigned_to,'拟执行人',140)
  return result
 
+def _reschedule_changed(task, order, proposal, team):
+ # Compare what scheduling_api.reschedule actually persists, before resetting acceptance.
+ if any(get_datetime(proposal[k]) != get_datetime(task.get(k)) for k in ('starts_at','ends_at')):
+  return True
+ if any((proposal[k] or None) != (task.get(k) or None) for k in ('room','equipment')):
+  return True
+ if (team or None) != (task.get('therapy_team') or None):
+  return True
+ # Historical single-device tasks do not write a resource plan on reschedule.
+ if not task.get('rehab_resource_snapshot'):
+  return False
+ from rehab.therapy_resources import checked, devices, slot_selection
+ from rehab.therapy_resource_rules import identifiers
+ _,staff,names,mode=slot_selection(order,task.assigned_to,proposal['equipment'],exclude=task.name,
+  collaborators=proposal.get('collaborators'),equipment_list=proposal.get('equipment_list'),
+  booking_mode=proposal.get('booking_mode'))
+ previous=checked(identifiers,[row.therapist for row in task.get('rehab_collaborators') or []],'协作治疗师')
+ return (staff,names,mode) != (previous,devices(task),task.get('rehab_booking_mode') or 'Advance')
+
 def prepare(v):
  t,o=source(v['name'])
- if not S._planner():T.deny()
+ if not can_manage():S._deny()
  if v['action']!='Replan' and v.get('assigned_to') and v['assigned_to']!=t.assigned_to:frappe.throw('原任务更换执行人须走本人接收的转派流程。')
  if v['action']=='Replan' and v.get('assigned_to') and v['assigned_to']!=t.assigned_to:
   S._order(o.name,lock=True);S._lock_people(t.patient,[t.assigned_to,v['assigned_to']])
  t,o=S._locked_task(t.name,v['expected_modified'])
  from rehab.onsite_api import _scope
- t,o,parent,scope=_scope(t.name,v['episode'],expected_modified=v['expected_modified'],lock=True)
+ t,o,parent,scope=_scope(t.name,v['episode'],expected_modified=v['expected_modified'],lock=True,booking_task=t if not T.staff() else None)
  follow=None
  if v['action']=='Replan':
   if not v['followup_of']:frappe.throw('重新排程须明确原取消记录。')
@@ -115,8 +149,11 @@ def prepare(v):
   S._order(o.name,planning=True)
   if parent.status in ('Ended','Closed'):frappe.throw('已结束疗程不能创建新的预约安排。')
   S._planning_payload(o.name,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],'',1)
-  if v['action']=='Reschedule' and not any(key in v for key in ('collaborators','equipment_list','booking_mode')) and all(str(v[k] or '')==str(t.get(k) or '') for k in ('starts_at','ends_at','room','equipment','therapy_team')):frappe.throw('新安排与原预约相同，请先调整时间或资源。')
-  S._slot(o,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],exclude=t.name if v['action']=='Reschedule' else None,therapy_team=v['therapy_team'],collaborators=v.get('collaborators'),equipment_list=v.get('equipment_list'),booking_mode=v.get('booking_mode'))
+  team=v['therapy_team']
+  if v['action']=='Reschedule':
+   if team is None:team=t.get('therapy_team')
+   if not _reschedule_changed(t,o,v,team):frappe.throw('新安排与原预约相同，请先调整时间或资源。')
+  S._slot(o,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],exclude=t.name if v['action']=='Reschedule' else None,therapy_team=team,collaborators=v.get('collaborators'),equipment_list=v.get('equipment_list'),booking_mode=v.get('booking_mode'))
  return t,o,parent,value
 
 @business_whitelist(methods=['POST'])
@@ -129,8 +166,10 @@ def preview(action,name,expected_modified,episode,starts_at=None,ends_at=None,ro
   external_notifications_sent=False,clinical_execution_authorized=False,billing_created=False)
 
 def read_change(name):
- if not T.staff():T.deny()
+ staff=T.staff()
+ if not (staff or booking_operator()):T.deny()
  schema();d=B.checked(frappe.get_doc(CHANGE,T.text(name,'预约变更',140)));t,o=source(d.treatment_task)
+ if not staff and d.actor!=frappe.session.user:T.deny()
  if (d.patient,d.company,d.rehab_order)!=(t.patient,t.company,t.rehab_order):T.deny()
  if d.result_task!=t.name:
   result,other=source(d.result_task)
@@ -177,7 +216,11 @@ def safe_receipt(fn):
    if not own and isinstance(error,frappe.TimestampMismatchError):raise
    frappe.db.rollback()
    if own:
-    args=signature(fn).bind(*a,**kw);args.apply_defaults();args=dict(args.arguments);rid=args.pop('request_id');v=values(**{k:args[k] for k in ('action','name','expected_modified','episode','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of','assigned_to')});p=request_payload(v,args['preview_token'],args['reason'],args['notice_text'],args['acknowledged'],args['targets_confirmed']);r=recover_payload(request_key('schedule-change',rid),p)
+    bound=signature(fn).bind(*a,**kw);bound.apply_defaults();args=bound.arguments
+    # Rebuild the full request, including explicit empty resource lists, for digest matching.
+    v=values(**{key:args[key] for key in signature(values).parameters})
+    p=request_payload(v,args['preview_token'],args['reason'],args['notice_text'],args['acknowledged'],args['targets_confirmed'])
+    r=recover_payload(request_key('schedule-change',args['request_id']),p)
     if r:return r
    if isinstance(error,frappe.TimestampMismatchError):raise
    frappe.local.response['rehab_keep_request']=True;frappe.throw('预约来源正在更新，本次整笔回滚。请查询原结果或使用同一请求编号重试。')
@@ -187,7 +230,7 @@ def safe_receipt(fn):
 @atomic
 @safe_receipt
 def confirm(action,name,expected_modified,episode,preview_token,reason,request_id,notice_text='',acknowledged=0,targets_confirmed=0,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None,collaborators=None,equipment_list=None,booking_mode=None):
- if not T.staff():T.deny()
+ if not (T.staff() or booking_operator()):T.deny()
  v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of,assigned_to,collaborators,equipment_list,booking_mode);payload=request_payload(v,preview_token,reason,notice_text,acknowledged,targets_confirmed);key=request_key('schedule-change',request_id)
  old=recover_payload(key,payload)
  if old:return old
@@ -213,7 +256,7 @@ def confirm(action,name,expected_modified,episode,preview_token,reason,request_i
 
 @business_whitelist(methods=['POST'])
 def recover(request_id):
- if not T.staff():T.deny()
+ if not (T.staff() or booking_operator()):T.deny()
  schema();key=request_key('schedule-change',request_id);row=frappe.db.get_value(CHANGE,{'request_key':key},'name')
  if not row:return dict(found=False)
  d,_,_=read_change(row)

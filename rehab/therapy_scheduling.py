@@ -9,11 +9,17 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
 
+def _can_plan():
+    from rehab.medical_staff import lead_calendar_only
+
+    return S._planner() and not lead_calendar_only()
+
+
 @business_whitelist()
 def get_context(therapy_type):
     A.checked("Therapy Type", therapy_type)
     return A.no_store(
-        dict(can_read=Q.native_right("read"), can_plan=Q.native_right("read") and S._planner())
+        dict(can_read=Q.native_right("read"), can_plan=Q.native_right("read") and _can_plan())
     )
 
 
@@ -26,10 +32,19 @@ def access(therapy_type):
 
 @business_whitelist()
 def get_tasks(therapy_type, current=1, page_size=20, status=None, rehab_order=None):
+    from rehab.medical_staff import lead_calendar_scope
+
     access(therapy_type)
     filters = dict(therapy_type=therapy_type)
+    scope = lead_calendar_scope()
+    if scope == ():
+        return A.no_store(dict(data=[], total=0, success=True))
+    if scope:
+        filters.update(company=scope[0], department=scope[1])
     if rehab_order:
         source = A.checked("Rehab Order", rehab_order)
+        if scope and scope != (source.company, source.clinical_department):
+            A.fail("当前医嘱不在本人的机构和科室范围内。", frappe.PermissionError)
         if source.therapy_type != therapy_type:
             A.fail("医嘱与治疗项目不一致。")
         filters["rehab_order"] = source.name
@@ -55,7 +70,7 @@ def get_tasks(therapy_type, current=1, page_size=20, status=None, rehab_order=No
 @business_whitelist()
 def search_orders(therapy_type, keyword=""):
     access(therapy_type)
-    if not S._planner():
+    if not _can_plan():
         S._deny()
     A.require("Rehab Order", "read")
     keyword = A.text(keyword, 100, empty=True)
@@ -80,6 +95,8 @@ def search_orders(therapy_type, keyword=""):
 
 @business_whitelist()
 def get_planning(rehab_order):
+    if not _can_plan():
+        S._deny()
     result = S.get_planning_options(rehab_order)
     A.checked("Therapy Type", result["order"]["therapy_type"])
     required = (
@@ -103,6 +120,8 @@ def get_planning(rehab_order):
 
 @business_whitelist(methods=["POST"])
 def schedule(data):
+    if not _can_plan():
+        S._deny()
     value = A.payload(
         data,
         (
@@ -130,8 +149,13 @@ def schedule(data):
 
 @business_whitelist()
 def get_task(name):
-    result = S.get_task(name)
+    from rehab.medical_staff import lead_calendar_scope
+
     task = S._read(name)
+    scope = lead_calendar_scope()
+    if scope is not None and scope != (task.company, task.department):
+        A.fail("当前预约不在本人的机构和科室范围内。", frappe.PermissionError)
+    result = S.get_task(name)
     from rehab.execution_charging import task_status
 
     result["billing"] = task_status(task)
@@ -140,9 +164,9 @@ def get_task(name):
         None,
     )
     participant = bool(row and "Rehab Therapist" in business_functions())
-    from rehab.transfer_api import basic
+    from rehab.schedule_change_api import can_manage, can_read
 
-    if not basic(task):
+    if not can_manage() or not can_read(task):
         result["capabilities"].update(can_reschedule=False, can_cancel=False)
     result["user"] = frappe.session.user
     result["capabilities"].update(

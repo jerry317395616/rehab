@@ -9,8 +9,14 @@ from rehab.screening_api import atomic
 from rehab.treatment_workstation_rules import TABS, state, tab_matches, task_context_matches
 
 
-def access():
-    pc.access();board.access()
+def access(*, booking_task=None):
+    if booking_task is None:
+        pc.access()
+    else:
+        from rehab.schedule_change_api import booking_operator, can_read
+        if not (booking_operator() and can_read(booking_task) and scheduling.task_permission(booking_task, "read")):
+            scheduling._deny()
+    board.access()
     if not pc.allowed(scheduling.TASK, set(scheduling.FIELDS)):
         frappe.throw('未获授权读取治疗任务所需字段。', frappe.PermissionError)
 
@@ -53,7 +59,7 @@ def visit_identity(task, order):
         bed_notice=(selected.get('bed') or {}).get('message') if selected else '就诊位置未获授权或待核对。')
 
 
-def linked_episodes(order, patient, encounter):
+def linked_episodes(order, patient, encounter, *, booking_task=None):
     """Only explicit, readable and still-current links are projected."""
     if not order or not encounter:return []
     from rehab import patient_episode_api as episodes
@@ -64,7 +70,7 @@ def linked_episodes(order, patient, encounter):
     for name in names:
         messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
-            link,parent,current=episodes.read_link(name,allow_stale=True)
+            link,parent,current=episodes.read_link(name,allow_stale=True,booking_task=booking_task)
             if current and parent.patient==patient and parent.encounter_key==encounter:
                 result.append(dict(name=parent.name,title=parent.title,status=parent.status))
         except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):continue

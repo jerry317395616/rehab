@@ -112,13 +112,38 @@ def _identity_account(user):
         frappe.db.exists("User", {"name": user, **common}))
 
 
+LEAD_PROFILE_NOTICE = "请在人员管理中核对负责人唯一启用的医务人员档案、所属机构和医疗科室，以及本人的机构和科室访问权限。"
+
+
+def lead_calendar_only():
+    """An additional registration and booking job keeps its own authorized work area."""
+    from rehab.role_catalog import BOOKING, LEAD, workstation_jobs
+
+    jobs = workstation_jobs(A.roles())
+    return LEAD in jobs and BOOKING not in jobs
+
+
+def lead_calendar_scope():
+    return department_lead_scope() if lead_calendar_only() else None
+
+
+def lead_choices(scope):
+    from rehab.team_console import options_for
+
+    return dict(
+        companies=options_for("Company") if scope is None else [dict(value=s, label=s) for s in scope[:1]],
+        departments=options_for("Medical Department") if scope is None else [dict(value=s, label=s) for s in scope[1:]],
+        scope_notice=LEAD_PROFILE_NOTICE if scope == () else "",
+    )
+
+
 def department_lead_scope():
-    """Resolve the lead's business scope when no native User read grant applies."""
+    """Directory lookup rights do not widen the lead's operational department."""
     from rehab.assessment_api import _visible_link
-    from rehab.job_permissions import LEAD
+    from rehab.role_catalog import LEAD, workstation_jobs
 
     user = frappe.session.user
-    if user in ("Guest", "Administrator") or LEAD not in A.roles() or A.can("User", "read"):
+    if user in ("Guest", "Administrator") or LEAD not in workstation_jobs(A.roles()):
         return None
     if not ready() or not _identity_account(user):
         return ()

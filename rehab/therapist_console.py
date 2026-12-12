@@ -89,6 +89,15 @@ def command(action, request, data):
     return A.no_store(treatment_v9_api.command(action, request, data))
 
 
+def _daily_counts(date):
+    access()
+    from rehab.treatment_v9_execution import all_tasks
+
+    # Neither total nor Review depends on the arrival state. Avoid reading check-in ledgers.
+    tasks, _ = all_tasks(dict(date=date, scope="mine"))
+    return {"tasks": len(tasks), "Review": sum(phase(row, None) == "Review" for row in tasks)}
+
+
 @business_whitelist(methods=["GET"])
 def queue(date=None, tab="", keyword="", scope="", current=1, page_size=20):
     access()

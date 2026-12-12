@@ -62,10 +62,19 @@ def locked_visit(person,key,company):
     return selected
 
 
-def read_episode(name,lock=False):
-    pc.access();name=checked(identifier,name,'康复诊疗过程')
+def read_episode(name,lock=False,*,booking_task=None):
+    if booking_task is None:
+        pc.access()
+    else:
+        # Private scheduling lookup only. Never grant access to the general patient centre.
+        from rehab.treatment_workstation_api import access
+        access(booking_task=booking_task)
+    name=checked(identifier,name,'康复诊疗过程')
     try:doc=frappe.get_doc(EPISODE,name,for_update=lock)
     except frappe.DoesNotExistError:deny()
+    if booking_task is not None:
+        if (doc.patient,doc.company)!=(booking_task.patient,booking_task.company):deny()
+        if not frappe.db.exists(LINK,dict(episode=doc.name,section='orders',source_name=booking_task.rehab_order,status='Active')):deny()
     person=pc.patient_doc(doc.patient)
     if not _visible_link('Company',doc.company):deny()
     selected=visit(person,doc.encounter_key,doc.company)
@@ -121,14 +130,14 @@ def source(section,name,lock=False):
     return doc,checked(source_identity,section,doc)
 
 
-def read_link(name,episode=None,lock=False,allow_stale=False):
+def read_link(name,episode=None,lock=False,allow_stale=False,*,booking_task=None):
     name=checked(identifier,name,'来源关联')
     try:doc=frappe.get_doc(LINK,name,for_update=lock)
     except frappe.DoesNotExistError:deny()
     if episode:
         if doc.episode!=episode.name:deny()
         parent=episode
-    else:parent,_,_=read_episode(doc.episode)
+    else:parent,_,_=read_episode(doc.episode,booking_task=booking_task)
     if doc.status!='Active' and not manage():deny()
     try:original=json.loads(doc.source_json)
     except (ValueError,TypeError):deny()

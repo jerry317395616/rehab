@@ -6,7 +6,7 @@ from rehab import charge_access as A, assignment_api as R, team_dispatch as Q
 from rehab import dispatch_permissions as P, staff_project_scope as S
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
-from rehab.medical_staff import department_lead_scope
+from rehab.medical_staff import department_lead_scope, lead_choices
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 from rehab import treatment_execution_role as execution
 from rehab.dispatch_availability import estimates, priority
@@ -30,8 +30,12 @@ def access():
         A.fail("缺少治疗组成员字段读取权限。",frappe.PermissionError)
 
 
-def order(name, lock=False):
+def order(name, lock=False, *, scope=...):
     access(); doc = A.checked(P.ORDER, name, lock=lock)
+    if scope is ...:
+        scope = department_lead_scope()
+    if scope is not None and scope != (doc.company, doc.clinical_department):
+        A.fail("当前医嘱不在本人的机构和科室分派范围内。", frappe.PermissionError)
     for dt, field in (("Patient", "patient"), ("Company", "company"), ("Medical Department", "clinical_department"), ("Therapy Type", "therapy_type")):
         A.checked(dt, doc.get(field))
     return doc
@@ -207,14 +211,13 @@ def display(doc, lock=False, scope=None):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     access()
-    from rehab.team_console import options_for
+    scope = department_lead_scope()
     return A.no_store(dict(
-        companies=options_for("Company"),
-        departments=options_for("Medical Department"),
+        **lead_choices(scope),
         timezone=frappe.get_system_settings("time_zone"),
         site_now=str(now_datetime()),
-        can_write=P.native("write") and P.native("create", P.RULE),
-        can_filter_therapist=A.can("User", "read") and "full_name" in A.fields("User", ("full_name",)),
+        can_write=scope != () and P.native("write") and P.native("create", P.RULE),
+        can_filter_therapist=scope is None and A.can("User", "read") and "full_name" in A.fields("User", ("full_name",)),
     ))
 
 
@@ -225,12 +228,22 @@ def references(kind,keyword=""):
     if not isinstance(kind,str) or kind not in choices:A.fail("筛选类型无效。")
     dt,label=choices[kind];A.require(dt,"read")
     if label!="name" and label not in A.fields(dt,(label,)):A.fail("缺少筛选名称字段权限。",frappe.PermissionError)
-    return A.no_store([dict(value=r.name,label=r.get(label) or r.name) for r in A.query(dt,fields=list(set(("name",label))),or_filters={"name":["like",A.like(A.text(keyword,120,empty=True))],label:["like",A.like(A.text(keyword,120,empty=True))]},limit=50,order_by=label)])
+    scope = department_lead_scope()
+    if scope == () or (scope and kind == "person"):
+        return A.no_store([])
+    filters = dict(company=scope[0], department=scope[1]) if scope and kind == "team" else {}
+    return A.no_store([dict(value=r.name,label=r.get(label) or r.name) for r in A.query(dt,fields=list(set(("name",label))),filters=filters,or_filters={"name":["like",A.like(A.text(keyword,120,empty=True))],label:["like",A.like(A.text(keyword,120,empty=True))]},limit=50,order_by=label)])
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_orders(keyword="", company="", department="", care_setting="", therapy_type="", team="", therapist="", view="pending", current=1, page_size=20):
+def _classified_orders(keyword="", company="", department="", care_setting="", therapy_type="", team="", therapist="", view="all"):
     access(); filters={}
+    scope = department_lead_scope()
+    if scope == ():
+        return []
+    if scope:
+        if (company and company != scope[0]) or (department and department != scope[1]):
+            A.fail("仅可查询本人所属机构和医疗科室的分派。", frappe.PermissionError)
+        company, department = scope
     # Restrict native sources before classifying or paginating. Count and
     # appointment details are loaded only for the selected page, not every order.
     for dt,field,value in (("Patient","patient",""),("Company","company",company),("Medical Department","clinical_department",department),("Therapy Type","therapy_type",therapy_type)):
@@ -243,7 +256,7 @@ def get_orders(keyword="", company="", department="", care_setting="", therapy_t
     keyword=A.text(keyword,120,empty=True)
     rows=A.query(P.ORDER,fields=["name","company","clinical_department","patient","therapy_type","status"],filters=filters,or_filters={"name":["like",A.like(keyword)],"patient_name":["like",A.like(keyword)],"patient":["like",A.like(keyword)]} if keyword else None,order_by="modified desc,name",limit=10001)
     if len(rows)>10000:A.fail("医嘱超过10000条，请按机构、科室或患者缩小范围。")
-    if not rows:return A.no_store(dict(data=[],total=0,success=True))
+    if not rows:return []
     names=tuple(r.name for r in rows)
     latest={r.rehab_order:r for r in frappe.db.sql("select r.* from `tabRehab Assignment Rule` r join (select rehab_order,max(revision) revision from `tabRehab Assignment Rule` where rehab_order in %s group by rehab_order) last on last.rehab_order=r.rehab_order and last.revision=r.revision",(names,),as_dict=True)}
     pending={r.open_order:r for r in frappe.get_all(P.ITEM,filters={"open_order":["in",names]},fields=["name","open_order","origin_team","status"])}
@@ -256,14 +269,29 @@ def get_orders(keyword="", company="", department="", care_setting="", therapy_t
         invalid=invalid_assignment(row,rule) if rule else ""
         if item and not frappe.db.get_value(Q.TEAM,item.origin_team,"enabled"):invalid="停用治疗组"
         state="Returned" if invalid or item and item.status=="Returned" else "Pending" if item else "Assigned" if rule else "Unassigned"
-        if view=="pending" and (state not in ("Unassigned","Pending") or row.status not in ("Pending Review","Awaiting Signature","Authorized")):continue
-        if view=="assigned" and state!="Assigned" or view=="returned" and state!="Returned":continue
+        category = "returned" if state == "Returned" else "assigned" if state == "Assigned" else (
+            "pending" if row.status in ("Pending Review", "Awaiting Signature", "Authorized") else None
+        )
+        if view != "all" and category != view:continue
         if team and (rule.therapy_team if rule else item.origin_team if item else None)!=team:continue
         if therapist and (not rule or rule.assigned_to!=therapist or not _visible_link("User",rule.assigned_to)):continue
-        selected.append(row.name)
+        selected.append((row.name, category))
+    return selected
+
+
+def _handoff_counts():
+    orders = _classified_orders()
+    return {key: sum(category == view for _, category in orders)
+            for key, view in (("dispatch", "pending"), ("returned", "returned"))}
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_orders(keyword="", company="", department="", care_setting="", therapy_type="", team="", therapist="", view="pending", current=1, page_size=20):
+    selected = _classified_orders(keyword, company, department, care_setting, therapy_type, team, therapist, view)
+    if not selected:return A.no_store(dict(data=[],total=0,success=True))
     size=A.integer(page_size);offset=(A.integer(current,1,100000)-1)*size
     scope = department_lead_scope()
-    data=[display(order(name),scope=scope) for name in selected[offset:offset+size]]
+    data=[display(order(name, scope=scope),scope=scope) for name, _ in selected[offset:offset+size]]
     return A.no_store(dict(data=data,total=len(selected),success=True))
 
 

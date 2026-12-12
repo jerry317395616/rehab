@@ -378,13 +378,18 @@ def get_board(date=None, patient=None, status=None, group_by="assigned_to", page
 @business_whitelist()
 def get_task(name):
     doc = _read(name)
+    from rehab.protocol_permissions import fields_allowed
+
+    event_fields = ["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"]
+    event_access = bool(frappe.has_permission(EVENT, "read") and fields_allowed(EVENT, set(event_fields)))
+    events = frappe.get_list(EVENT, filters={"treatment_task": doc.name}, fields=event_fields,
+                             order_by="creation asc, name asc", limit_page_length=100) if event_access else []
     linked = bool(doc.get('native_appointment'))
     own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in business_functions()
     active = doc.status in ACTIVE
     pending_signature = frappe.db.get_value("Rehab Order", doc.rehab_order, "status") == "Awaiting Signature"
-    return {"task": _public(doc), "pending_signature": pending_signature, "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
-        fields=["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"],
-        order_by="creation asc, name asc", limit_page_length=100), "capabilities": {
+    return {"task": _public(doc), "pending_signature": pending_signature,
+        "events": events, "can_read_events": event_access, "capabilities": {
         "can_accept": own and doc.status == "Scheduled" and not pending_signature, "can_complete": own and doc.status == "Accepted",
         "can_not_complete": own and active, "can_reschedule": active and not linked and not doc.get('rehab_group_session') and _planner(),
         "can_cancel": active and _planner(), "can_transfer": active and not linked and (own or _planner())}}

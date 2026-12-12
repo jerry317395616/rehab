@@ -56,11 +56,15 @@ def rpc(endpoint, **args):
 
 
 def post(method, **payload):
+    return post_fields(method, data=payload)
+
+
+def post_fields(method, **fields):
     name = "rehab." + method
     request = Request(EnvironBuilder(path="/api/method/" + name, method="POST").get_environ())
     with (
         patch.object(frappe.local, "request", request, create=True),
-        patch.object(frappe.local, "form_dict", frappe._dict(data=payload), create=True),
+        patch.object(frappe.local, "form_dict", frappe._dict(fields), create=True),
     ):
         return execute_cmd(name)
 
@@ -123,6 +127,80 @@ class WorkstationTests(unittest.TestCase):
         self.account(BILLING)
         with self.assertRaises(frappe.PermissionError):
             rpc("execution_charging.get_queue")
+        summary = rpc("workstation_summary.get_summary")
+        self.assertTrue(summary["cards"])
+        self.assertTrue(all(r["state"] == "restricted" and r["count"] is None for r in summary["cards"]))
+        self.assertTrue(any(not r["ready"] for r in summary["checks"]))
+
+    def _counts(self):
+        from rehab.execution_charge_scope import companies
+
+        summary = rpc("workstation_summary.get_summary")
+        self.assertEqual(companies(), ())
+        self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
+        result = {}
+        for card in summary["cards"]:
+            self.assertEqual(set(card), {"key", "item_id", "state", "count"})
+            self.assertNotIn(card["key"], result)
+            result[card["key"]] = card["count"]
+        return result
+
+    def test_overview_navigation_and_counts_follow_the_operator(self):
+        fees = {"pending", "Draft", "Unpaid", "PartlyPaid"}
+        therapy = {"tasks", "Review", "assess"}
+        intake = {"visits", "booking"}
+        dispatch = {"dispatch", "returned", "plans"}
+        company = frappe.db.get_value("Company", {}, "name")
+        for roles, keys in [
+            ((BILLING,), fees), ((ADMIN,), fees | intake | dispatch), ((LEAD,), dispatch),
+            ((PHYSICIAN,), {"myVisits"}), ((THERAPIST,), therapy), ((BOOKING,), intake),
+            ((THERAPIST, BOOKING), therapy | intake),
+        ]:
+            with self.subTest(roles=roles):
+                self.account(*roles, company=company if BILLING in roles else None)
+                counts = self._counts()
+                self.assertEqual(set(counts), keys)
+                menu = rpc("personnel_directory.get_console_application")
+                allowed = {i["id"] for m in menu["modules"] if m["name"] == "Rehab" for i in m["items"]}
+                summary = rpc("workstation_summary.get_summary")
+                self.assertTrue(all(c["item_id"] in allowed for c in summary["cards"]))
+                if PHYSICIAN in roles:
+                    # No practitioner is attached to this temporary user.
+                    self.assertIsNone(counts["myVisits"])
+                    self.assertFalse(summary["checks"][0]["ready"])
+                elif LEAD in roles:
+                    self.assertTrue(all(n is None for n in counts.values()))
+                    self.assertTrue(all(c["state"] == "restricted" for c in summary["cards"]))
+                    self.assertTrue(rpc("dispatch_console.get_options")["scope_notice"])
+                    self.assertEqual(rpc("dispatch_console.get_orders")["total"], 0)
+                    self.assertTrue(rpc("booking_console.options")["scope_notice"])
+                    self.assertEqual(rpc("booking_console.day")["records"], [])
+                else:
+                    self.assertTrue(all(isinstance(n, int) for n in counts.values()))
+                if BILLING in roles:
+                    for key in fees:
+                        filters = {} if key == "pending" else {"view": "Billed", "settlement": key}
+                        self.assertEqual(counts[key], rpc("execution_charging.get_queue", **filters)["total"])
+
+    def test_department_profile_cannot_be_replaced_by_directory_permissions(self):
+        from rehab import charge_access, medical_staff
+
+        self.account(LEAD, BOOKING)
+        self.assertTrue(rpc("dispatch_console.get_options")["scope_notice"])
+        booking = rpc("booking_console.options")
+        self.assertTrue(booking["can_book"])
+        self.assertFalse(booking["scope_notice"])
+        self.assertIsNone(self._counts()["dispatch"])
+        self.assertIsInstance(self._counts()["booking"], int)
+        self.account(LEAD, PHYSICIAN)
+        self.assertFalse(rpc("booking_console.options")["can_book"])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("booking_console.pending_orders")
+        with patch.object(charge_access, "can", return_value=True):
+            self.assertEqual(medical_staff.department_lead_scope(), ())
+        self.account(LEAD, ADMIN)
+        self.assertIsNone(medical_staff.department_lead_scope())
+        self.assertFalse(rpc("dispatch_console.get_options")["scope_notice"])
 
     def test_cashier_cycle_with_individual_refund_authorization(self):
         # Never let the invoice, payments or temporary authorization survive this test.
@@ -138,6 +216,7 @@ class WorkstationTests(unittest.TestCase):
         if not source:
             self.skipTest("Provide a completed, billable synthetic session with valid pricing")
         self.account(BILLING, company=source["company"])
+        before = self._counts() if only_session else {}
         session = source["name"]
         items = rpc("execution_charging.get_queue", keyword=session)["data"]
         self.assertTrue(any(row["name"] == session and row["can_review"] for row in items))
@@ -182,10 +261,14 @@ class WorkstationTests(unittest.TestCase):
             return result
 
         check("Draft")
+        if only_session:
+            self.assertEqual(self._counts(), {**before, "pending": before["pending"] - 1, "Draft": before["Draft"] + 1})
         draft = detail()
         self.assertIn("submit", draft["actions"])
         apply("submit", draft)
         check("Unpaid")
+        if only_session:
+            self.assertEqual(self._counts(), {**before, "pending": before["pending"] - 1, "Unpaid": before["Unpaid"] + 1})
         invoice = detail()
         self.assertIn("receive", invoice["actions"])
         self.assertNotIn("credit", invoice["actions"])
@@ -208,6 +291,8 @@ class WorkstationTests(unittest.TestCase):
                 request_id=uuid4().hex,
             )
         check("Settled")
+        if only_session:
+            self.assertEqual(self._counts(), {**before, "pending": before["pending"] - 1})
         paid = detail()
         self.assertNotIn("refund", paid["actions"])
         with self.assertRaises(frappe.PermissionError):
@@ -299,6 +384,7 @@ class WorkstationTests(unittest.TestCase):
         if other:
             self.account(BILLING, company=other)
             self.assertFalse(rpc("execution_charging.get_queue", view="Billed", keyword=name)["data"])
+            self.assertEqual(self._counts()["pending"], rpc("execution_charging.get_queue")["total"])
             with self.assertRaises(frappe.PermissionError):
                 detail()
 
@@ -328,10 +414,11 @@ class WorkstationTests(unittest.TestCase):
             return frappe.get_doc(dict(doctype=doctype, **fields)).insert()
 
         dept = create("Medical Department", department=label)
+        other_dept = create("Medical Department", department=label + "Alt")
         appointment = create("Appointment Type", appointment_type=label, default_duration=20)
         gender = frappe.db.get_value("Gender", {}, "name")
 
-        def practitioner(job, kind):
+        def practitioner(job, kind, department=dept.name):
             self.account(job)
             account = frappe.session.user
             frappe.set_user("Administrator")
@@ -342,7 +429,7 @@ class WorkstationTests(unittest.TestCase):
                 rehab_staff_kind=kind,
                 rehab_staff_company=company,
                 user_id=account,
-                department=dept.name,
+                department=department,
                 enable_free_follow_ups=0,
             )
 
@@ -426,6 +513,7 @@ class WorkstationTests(unittest.TestCase):
         current = rpc("doctor_workstation.get_context", key=key)
 
         self.assertTrue(current["can_open"])
+        self.assertEqual(self._counts()["myVisits"], 1)
         self.assertEqual(current["context"]["key"], key)
 
         catalog = rpc(
@@ -501,6 +589,7 @@ class WorkstationTests(unittest.TestCase):
         order = orders[0].name
         therapist = practitioner(THERAPIST, "Therapist").user_id
         lead = practitioner(LEAD, "Other").user_id
+        other_lead = practitioner(LEAD, "Other", other_dept.name).user_id
         self.account(ADMIN)
         room = post(
             "resource_console.save_room",
@@ -570,6 +659,7 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(completed["key"], key)
 
         frappe.set_user(lead)
+        self.assertEqual(self._counts()["dispatch"], 1)
         plan = post(
             "roster_console.save_plan",
             plan_title=label,
@@ -646,12 +736,72 @@ class WorkstationTests(unittest.TestCase):
             risk_acknowledged=1,
             request_id=str(uuid4()),
         )
+        awaiting = self._counts()["booking"]
         booking = post("booking_console.create", **values)
         task = booking["task"]["name"]
         self.assertFalse(booking["reused"])
         retry = post("booking_console.create", **values)
         self.assertTrue(retry["reused"])
         self.assertEqual(task, retry["task"]["name"])
+        self.assertEqual(self._counts()["booking"], awaiting - 1)
+
+        self.assertEqual([r["name"] for r in rpc("booking_console.day", date=str(day), department=dept.name)["records"]], [task])
+        appointment_detail = rpc("therapy_scheduling.get_task", name=task)
+        self.assertTrue(appointment_detail["capabilities"]["can_reschedule"])
+        self.assertFalse(appointment_detail["can_read_events"])
+        self.assertEqual(appointment_detail["events"], [])
+        original = post_fields("schedule_change_api.get_options", name=task)
+        self.assertEqual([e["name"] for e in original["episodes"]], [episode["name"]])
+        self.assertTrue(original["can_manage"])
+        proposal = dict(
+            action="Reschedule", name=task, expected_modified=str(original["task"]["modified"]),
+            episode=episode["name"], starts_at=selected["starts_at"], ends_at=selected["ends_at"],
+            room=room, therapy_team=team, equipment_list=[], collaborators=[], booking_mode="Advance",
+        )
+        with self.assertRaisesRegex(frappe.ValidationError, "原预约相同"):
+            post_fields("schedule_change_api.preview", **proposal)
+        selected = slots["slots"][-1]
+        proposal.update(starts_at=selected["starts_at"], ends_at=selected["ends_at"])
+        move = post_fields("schedule_change_api.preview", **proposal)
+        confirm = dict(**proposal, preview_token=move["preview_token"], request_id=str(uuid4()),
+                       reason="隔离站改约验收", acknowledged=1, targets_confirmed=1)
+        moved = post_fields("schedule_change_api.confirm", **confirm)
+        self.assertEqual(moved["task"], task)
+        self.assertFalse(moved["billing_created"])
+        self.assertTrue(post_fields("schedule_change_api.confirm", **confirm)["recovered"])
+        receipt = post_fields("schedule_change_api.recover", request_id=confirm["request_id"])
+        self.assertEqual(receipt["change"], moved["change"])
+        with self.assertRaises(frappe.PermissionError):
+            post_fields("patient_episode_api.get_episode", name=episode["name"])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("therapist_console.detail", name=task)
+        with self.assertRaises(frappe.PermissionError):
+            post_fields("transfer_api.get_options", name=task)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            post_fields("schedule_change_api.confirm", **{**confirm, "request_id": str(uuid4())})
+        with self.assertRaisesRegex(frappe.ValidationError, "不同变更内容"):
+            post_fields("schedule_change_api.confirm", **{**confirm, "reason": "另一项申请"})
+        self.assertEqual(str(frappe.db.get_value("Rehab Treatment Task", task, "starts_at")), selected["starts_at"])
+        changed_slots = post("booking_console.slots", name=order, date=str(day), room=room, task=task)
+        self.assertIn(values["starts_at"], [s["starts_at"] for s in changed_slots["slots"]])
+        self.assertEqual(self._counts()["booking"], awaiting - 1)
+        frappe.set_user(lead)
+        self.assertEqual(self._counts()["dispatch"], 0)
+        own_day = rpc("booking_console.day", date=str(day))
+        self.assertEqual([r["key"] for r in own_day["rows"]], [therapist])
+        self.assertEqual(own_day["records"], [])  # Shift visibility does not grant native patient task access.
+        frappe.set_user(other_lead)
+        self.assertEqual(self._counts()["dispatch"], 0)
+        self.assertEqual(rpc("dispatch_console.get_orders", keyword=order, view="all")["total"], 0)
+        self.assertEqual(rpc("booking_console.day", date=str(day))["rows"], [])
+        for endpoint, args in (
+            ("dispatch_console.get_detail", dict(name=order)),
+            ("dispatch_console.get_orders", dict(department=dept.name)),
+            ("booking_console.day", dict(date=str(day), department=dept.name)),
+            ("therapy_scheduling.get_task", dict(name=task)),
+        ):
+            with self.assertRaises(frappe.PermissionError, msg=endpoint):
+                rpc(endpoint, **args)
 
         frappe.set_user(therapist)
         tasks = rpc("therapist_console.queue", date=str(day), scope="mine")["data"]
@@ -784,6 +934,8 @@ class WorkstationTests(unittest.TestCase):
             draft_revision="",
         )
 
+        counts = self._counts()
+        self.assertEqual((counts["tasks"], counts["Review"]), (1, 1))
         target = "rehab.execution_document_api.register_native"
         args = frappe._dict(
             name=task,
@@ -801,4 +953,5 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(result["status"], "Completed")
 
         self.assertFalse(result["billing_created"])
+        self.assertEqual(self._counts()["Review"], 0)
         return result["therapy_session"]

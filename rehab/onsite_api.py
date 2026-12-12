@@ -15,8 +15,10 @@ from rehab.protocol_api import request_key
 PUBLIC=('name','kind','method','checked_at','expires_at','parent_check','actor','note')
 
 
-def _scope(name,episode,expected_modified=None,lock=False):
-    workstation.access()
+def _scope(name,episode,expected_modified=None,lock=False,*,booking_task=None):
+    if booking_task is not None and booking_task.name!=name:
+        scheduling._deny()
+    workstation.access(booking_task=booking_task)
     if lock:task,order=scheduling._locked_task(name,expected_modified)
     else:
         task=scheduling._read(name);order=workstation.care_order(task)
@@ -25,7 +27,7 @@ def _scope(name,episode,expected_modified=None,lock=False):
     from rehab.treatment_hold_rules import order_encounter
     episode=workstation.text(episode,'康复疗程')
     if not episode:frappe.throw('请先选择明确关联的康复疗程。')
-    parent,person,_=episodes.read_episode(episode,lock=lock)
+    parent,person,_=episodes.read_episode(episode,lock=lock,booking_task=booking_task)
     encounter=order_encounter(order)
     if (not encounter or parent.patient!=task.patient or parent.company!=task.company or
         parent.encounter_key!=encounter):frappe.throw('患者、就诊、疗程与任务不一致。',frappe.PermissionError)

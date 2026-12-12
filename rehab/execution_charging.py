@@ -168,8 +168,7 @@ def queue_query(view, keyword, from_date, to_date, settlement=None):
     return query
 
 
-@collection.collection_endpoint(methods=["GET"])
-def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=1, page_size=20, settlement=None):
+def _require_queue(view, settlement):
     for doctype in (INVOICE, SESSION, "Rehab Order", "Patient"):
         A.require(doctype, "read")
     if not set(SOURCE).issubset(A.fields(SESSION, SOURCE)) or not A.fields("Patient", ("patient_name",)):
@@ -179,6 +178,23 @@ def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=
     if settlement and (view != "Billed" or settlement not in ("Draft", "Unpaid", "PartlyPaid", "Settled", "RefundDue", "OffsetDue")
                        or len(A.fields(INVOICE, ("status", "outstanding_amount"))) != 2):
         A.fail("当前结算状态筛选不可用。")
+
+
+def _queue_total(base):
+    return frappe.qb.from_(base.as_("sources")).select(Count("*")).run()[0][0]
+
+
+def _handoff_total(settlement=None):
+    """Only aggregate the same sources, constraints and company filters as the billing list."""
+    with collection._collection_scope("rehab.workstation_summary.get_summary"):
+        view = "Billed" if settlement else "Pending"
+        _require_queue(view, settlement)
+        return _queue_total(queue_query(view, "", None, None, settlement))
+
+
+@collection.collection_endpoint(methods=["GET"])
+def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=1, page_size=20, settlement=None):
+    _require_queue(view, settlement)
     current = A.integer(current, 1, 10000)
     size = A.integer(page_size, 1, 50)
     try:
@@ -189,7 +205,7 @@ def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=
     if from_date and to_date and from_date > to_date:
         A.fail("实际治疗结束日期须晚于或等于起始日期。")
     base = queue_query(view, keyword, from_date, to_date, settlement)
-    total = frappe.qb.from_(base.as_("sources")).select(Count("*")).run()[0][0]
+    total = _queue_total(base)
     rows = base.orderby("start_date", "start_time", "name", order=Order.desc).limit(size).offset(
         (current - 1) * size).run(as_dict=True)
     if not rows:

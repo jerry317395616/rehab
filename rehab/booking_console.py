@@ -12,7 +12,7 @@ from rehab import booking_authorization as B
 from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
 from rehab.assignment_rules import selected
 from rehab.scheduling_writes import controlled_write
-from rehab.team_console import labels, options_for
+from rehab.team_console import labels
 from rehab.team_dispatch import assert_no_pending, open_statuses
 
 
@@ -25,7 +25,9 @@ ASSIGNMENT_GAP = "该时段没有匹配所选治疗师的有效责任分派。"
 
 
 def can_book():
-    return A.can(S.TASK, "create") and S._planner()
+    from rehab.medical_staff import lead_calendar_only
+
+    return not lead_calendar_only() and A.can(S.TASK, "create") and S._planner()
 
 
 def planner():
@@ -37,11 +39,12 @@ def planner():
 
 @business_whitelist(methods=["GET"])
 def options():
+    from rehab.medical_staff import lead_choices, lead_calendar_scope
+
     require_workstation(TREATMENT_BOOKING)
     W.access()
     return A.no_store(dict(
-        date=nowdate(), companies=options_for("Company"),
-        departments=options_for("Medical Department"), can_book=can_book(),
+        date=nowdate(), **lead_choices(lead_calendar_scope()), can_book=can_book(),
     ))
 
 
@@ -54,8 +57,20 @@ def visible_task(row, names):
 
 @business_whitelist(methods=["GET"])
 def day(date=None, company="", department="", keyword="", therapist="", status=""):
+    from rehab.medical_staff import lead_calendar_scope
+
     require_workstation(TREATMENT_BOOKING)
     W.access()
+    scope = lead_calendar_scope()
+    if scope == ():
+        now = now_datetime()
+        return A.no_store(dict(date=str(W.day_value(date or nowdate())), today=str(now.date()), now=str(now),
+                               timezone=frappe.get_system_settings("time_zone"), start_minute=480, end_minute=1080,
+                               shifts_available=False, therapists=[], rows=[], records=[]))
+    if scope:
+        if (company and company != scope[0]) or (department and department != scope[1]):
+            A.fail("仅可查阅本人所属机构和医疗科室的治疗日程。", frappe.PermissionError)
+        company, department = scope
     keyword = A.text(keyword, 100, empty=True).casefold()
     therapist = A.text(therapist, empty=True)
     if status and status not in (*S.ACTIVE, *S.CLOSED):
