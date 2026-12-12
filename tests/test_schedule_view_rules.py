@@ -1,5 +1,5 @@
 import unittest
-from rehab.schedule_view_rules import lanes,merged_minutes,minute,reservation_count
+from rehab.schedule_view_rules import lanes,merged_minutes,minute,reservation_count,treatment_progress
 
 
 class ScheduleViewTests(unittest.TestCase):
@@ -46,6 +46,37 @@ class ScheduleViewTests(unittest.TestCase):
 
     def test_legacy_forward_session_reference_deduplicates(self):
         self.assertEqual(reservation_count([self.task(session='S')],[dict(name='S',docstatus=1,rehab_treatment_task=None)],6)['used'],1)
+
+    def test_legacy_forward_reference_does_not_count_a_draft_twice(self):
+        result = treatment_progress([self.task(session='S')], [dict(name='S', docstatus=0)], 3)
+        self.assertEqual(result, dict(planned=3, completed=0, reserved=1, used=1, remaining=2))
+
+    def test_disagreeing_task_links_cannot_create_a_completion(self):
+        with self.assertRaises(ValueError):
+            treatment_progress([self.task(session='D1')], [
+                dict(name='D1', docstatus=0), dict(name='D2', docstatus=0, rehab_treatment_task='a')], 3)
+        with self.assertRaises(ValueError):
+            treatment_progress([self.task(status='Completed', session='S')], [
+                dict(name='S', docstatus=1, rehab_treatment_task='b')], 3)
+
+    def test_one_session_cannot_complete_two_tasks(self):
+        tasks = [self.task(name, status='Completed', session='S') for name in ('a', 'b')]
+        with self.assertRaises(ValueError):
+            treatment_progress(tasks, [dict(name='S', docstatus=1)], 3)
+
+    def test_duplicate_rows_are_not_trusted(self):
+        with self.assertRaises(ValueError):
+            treatment_progress([self.task(), self.task()], [], 2)
+        with self.assertRaises(ValueError):
+            treatment_progress([], [dict(name='S', docstatus=1)] * 2, 2)
+
+    def test_mixed_reservations_completed_and_cancelled_records(self):
+        tasks = [self.task(status='Completed', session='S'), self.task('b'), self.task('c', status='Cancelled')]
+        sessions = [dict(name='S', docstatus=1, rehab_treatment_task='a'),
+                    dict(name='B', docstatus=0, rehab_treatment_task='b'),
+                    dict(name='C', docstatus=2), dict(name='D', docstatus=1)]
+        result = treatment_progress(tasks, sessions, 5)
+        self.assertEqual(result, dict(planned=5, completed=2, reserved=1, used=3, remaining=2))
 
 
 if __name__=='__main__':unittest.main()

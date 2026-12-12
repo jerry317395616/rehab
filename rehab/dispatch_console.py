@@ -51,18 +51,15 @@ def routing(doc, lock=False):
 
 
 def counts(doc, lock=False):
-    from rehab.schedule_view_rules import reservation_count
+    from rehab.schedule_view_rules import treatment_progress
     tasks = frappe.db.sql("select name,status,therapy_session from `tabRehab Treatment Task` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') order by name limit 20001 for update",doc.name,as_dict=True) if lock else frappe.get_all("Rehab Treatment Task", filters={"rehab_order": doc.name, "status": ["in", ["Scheduled", "Accepted", "Completed"]]}, fields=["name", "status", "therapy_session"], limit_page_length=20001)
     sessions = frappe.db.sql("select name,docstatus,rehab_treatment_task from `tabTherapy Session` where rehab_order=%s and docstatus!=2 order by name limit 20001 for update",doc.name,as_dict=True) if lock else frappe.get_all("Therapy Session", filters={"rehab_order": doc.name, "docstatus": ["!=", 2]}, fields=["name", "docstatus", "rehab_treatment_task"], limit_page_length=20001)
     if max(len(tasks), len(sessions)) > 20000:
         A.fail("医嘱治疗记录过多，请缩小业务范围核对。")
     try:
-        result = reservation_count(tasks, sessions, doc.sessions_planned)
+        return treatment_progress(tasks, sessions, doc.sessions_planned)
     except ValueError as error:
         A.fail(str(error))
-    linked = {r.name for r in tasks}
-    reserved = sum(r.status in ("Scheduled", "Accepted") for r in tasks) + sum(not r.docstatus and r.rehab_treatment_task not in linked for r in sessions)
-    return dict(result, reserved=reserved, completed=result["used"]-reserved)
 
 
 def source_error(doc, lock=False):

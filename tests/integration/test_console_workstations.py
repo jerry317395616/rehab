@@ -697,6 +697,8 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual([r.status for r in orders], ["Authorized"])
         self.assertEqual(len(current["records"]), 1)
         order = orders[0].name
+        self.assertIn("progress", current["records"][0])
+        self._verify_progress(key, order, reserved=0, completed=0)
         therapist = practitioner(THERAPIST, "Therapist").user_id
         lead = practitioner(LEAD, "Other").user_id
         other_lead = practitioner(LEAD, "Other", other_dept.name).user_id
@@ -857,6 +859,7 @@ class WorkstationTests(unittest.TestCase):
         self.assertTrue(retry["reused"])
         self.assertEqual(task, retry["task"]["name"])
         self.assertEqual(self._counts()["booking"], awaiting - 1)
+        self._verify_progress(key, order, reserved=1, completed=0, physician=doctor.user_id)
         frappe.set_user(lead)
         occupied, = rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
         self.assertIsNone(occupied["first_gap"])
@@ -941,6 +944,7 @@ class WorkstationTests(unittest.TestCase):
 
         self.assertFalse(detail["can_arrive"])
         session = self._execute_appointment(task, patient, episode, key, label, selected, doctor.user_id)
+        self._verify_progress(key, order, reserved=0, completed=1, physician=doctor.user_id)
         self._operations_grant()
         stats = rpc("workstation_summary.get_operations", company=company, department=dept.name, days="7")
         self.assertEqual(set(stats), {
@@ -959,6 +963,46 @@ class WorkstationTests(unittest.TestCase):
             rpc("workstation_summary.get_operations", company=company, department=other_dept.name)
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
+
+    def _verify_progress(self, key, order, reserved, completed, physician=None):
+        from rehab import charge_access as access
+        from rehab import doctor_workstation as station
+
+        actor = frappe.session.user
+        try:
+            frappe.set_user("Administrator")
+            def progress():
+                rows = rpc("doctor_workstation.get_context", key=key)["records"]
+                return next(row["progress"] for row in rows if row["name"] == order)
+
+            with patch.object(station, "identities", wraps=station.identities) as lookups:
+                self.assertEqual(progress(), dict(planned=1, reserved=reserved, completed=completed,
+                                                  remaining=1-reserved-completed))
+                self.assertEqual([call.args for call in lookups.call_args_list].count(()), 1)
+            query = access.query
+            def hide_source(doctype, **kwargs):
+                if doctype == hidden:
+                    return []
+                return query(doctype, **kwargs)
+
+            if physician:
+                for hidden in (["Rehab Treatment Task", "Therapy Session"] if completed else ["Rehab Treatment Task"]):
+                    with patch.object(access, "query", hide_source):
+                        self.assertIsNone(progress())
+                frappe.set_user(physician)
+                # A nurse booked another practitioner's task. Read access to the order alone
+                # must not disclose that task or present an incorrect zero.
+                self.assertIsNone(progress())
+            else:
+                fields = access.fields
+                def restricted(doctype, names, *args, **kwargs):
+                    if doctype == "Therapy Session":
+                        return []
+                    return fields(doctype, names, *args, **kwargs)
+                with patch.object(access, "fields", restricted):
+                    self.assertIsNone(progress())
+        finally:
+            frappe.set_user(actor)
 
     def _fixed_slots(self, project, company, department, order, day, team, room, lead, effective, duration):
         from datetime import datetime, time, timedelta

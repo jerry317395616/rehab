@@ -64,8 +64,10 @@ def current_context(doc):
                 department=doc.medical_department)
 
 
-def author_allowed(doc):
-    return bool(identities() and S.doctor() and doc.author == frappe.session.user)
+def author_allowed(doc, has_identity=None):
+    if has_identity is None:
+        has_identity = bool(identities())
+    return bool(has_identity and S.doctor() and doc.author == frappe.session.user)
 
 
 @business_whitelist(methods=["GET"])
@@ -177,7 +179,9 @@ def quiet(fn, validation=False):
     finally:frappe.local.message_log=messages
 
 
-def native_row(doc):
+def native_row(doc, has_identity=None):
+    if has_identity is None:
+        has_identity = bool(identities())
     A.require("Rehab Order","read",doc)
     if not set(NATIVE_FIELDS).issubset(A.fields("Rehab Order",NATIVE_FIELDS)):A.fail("缺少医嘱临床字段读取权限。",frappe.PermissionError)
     return dict(name=doc.name,doctype="Rehab Order",kind="Treatment",title=doc.get("rehab_order_item") or doc.therapy_type,
@@ -186,10 +190,10 @@ def native_row(doc):
         order_items=[dict(kind="Treatment", order_item=doc.get("rehab_order_item"), therapy_type=doc.therapy_type,
                           start_date=str(doc.start_date) if doc.start_date else None,
                           end_date=str(doc.end_date) if doc.end_date else None, sessions=doc.sessions_planned)],
-        can_review=bool(identities() and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
-        can_cancel=bool(identities() and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
-        can_edit=bool(identities() and S.doctor() and doc.requested_by==frappe.session.user and doc.status in ("Draft","Rejected") and A.can("Rehab Order","write",doc)),
-        can_stop=bool(identities() and doc.status in ("Pending Review","Awaiting Signature","Authorized") and __import__('rehab.treatment_hold_api',fromlist=['can_stop']).can_stop()))
+        can_review=bool(has_identity and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
+        can_cancel=bool(has_identity and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
+        can_edit=bool(has_identity and S.doctor() and doc.requested_by==frappe.session.user and doc.status in ("Draft","Rejected") and A.can("Rehab Order","write",doc)),
+        can_stop=bool(has_identity and doc.status in ("Pending Review","Awaiting Signature","Authorized") and __import__('rehab.treatment_hold_api',fromlist=['can_stop']).can_stop()))
 
 
 def treatment_order_links(content):
@@ -211,15 +215,17 @@ def treatment_order_links(content):
     return links
 
 
-def workspace_row(doc, visible_orders=None, visible_assessments=None):
+def workspace_row(doc, visible_orders=None, visible_assessments=None, has_identity=None):
+    if has_identity is None:
+        has_identity = bool(identities())
     row=S.public(doc)
     direct = doc.kind == "AssessmentOrder" and row.get("content", {}).get("issue_method") == "Direct" and doc.author == frappe.session.user
     row.update(doctype=S.RECORD,
         title=(row.get("content",{}).get("item",{}).get("template") or doc.title),
-        can_edit=bool(author_allowed(doc) and doc.status in ("Draft","Returned")),
-        can_review=bool(identities() and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
-        can_cancel=bool(author_allowed(doc) and doc.status in (("Pending Review","Returned") if doc.kind=="AssessmentOrder" else ("Draft",))),
-        can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and (S.clinical() or direct and S.doctor()) and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
+        can_edit=bool(author_allowed(doc, has_identity) and doc.status in ("Draft","Returned")),
+        can_review=bool(has_identity and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
+        can_cancel=bool(author_allowed(doc, has_identity) and doc.status in (("Pending Review","Returned") if doc.kind=="AssessmentOrder" else ("Draft",))),
+        can_stop=bool(has_identity and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and (S.clinical() or direct and S.doctor()) and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
     content = row.pop("content", {})
     items = content.get("items", []) if doc.kind == "OrderDraft" else [content.get("item", {})]
     if doc.kind == "OrderDraft" and doc.status in SUBMITTED_ORDER_DRAFTS:
@@ -244,14 +250,68 @@ def workspace_row(doc, visible_orders=None, visible_assessments=None):
     return row
 
 
-def records(doc):
+def _progress_sources(doctype, names, visit, statuses, extra):
+    from collections import defaultdict
+
+    fields = ["rehab_order", "patient", "company", "therapy_type", *extra]
+    A.require(doctype, "read")
+    if set(A.fields(doctype, fields)) != set(fields):
+        A.fail("医嘱进度所需的来源字段不可读。", frappe.PermissionError)
+    filters = {"rehab_order": ["in", names], **statuses}
+    visible = A.query(doctype, fields=["name", "docstatus", *fields], filters=filters, limit=20001)
+    if len(visible) > 20000:
+        return None, None
+    # A filtered list must not make a partly visible order appear unbooked or completed.
+    # These totals are completeness checks only. Never publish counts from an unfiltered query.
+    totals = frappe.get_all(doctype, filters=filters, fields=["rehab_order", {"COUNT": "name", "as": "total"}],
+                            group_by="rehab_order", order_by=None, limit_page_length=len(names))
+    grouped = defaultdict(list)
+    for row in visible:
+        if (row.patient, row.company) == (visit.patient, visit.company):
+            grouped[row.rehab_order].append(row)
+    return grouped, {r.rehab_order: r.total for r in totals}
+
+
+def _add_progress(visit, rows):
+    from rehab.schedule_view_rules import OCCUPIED, treatment_progress
+
+    orders = {r["name"]: r for r in rows if r["status"] == "Authorized"}
+    if not orders:
+        return
+    for row in orders.values():
+        row["progress"] = None
+    names = list(orders)
+    tasks, task_counts = _progress_sources("Rehab Treatment Task", names, visit,
+                                          {"status": ["in", sorted(OCCUPIED)]}, ["status", "therapy_session"])
+    sessions, session_counts = _progress_sources("Therapy Session", names, visit,
+                                                {"docstatus": ["!=", 2]}, ["rehab_treatment_task"])
+    if tasks is None or sessions is None:
+        return
+    for name, row in orders.items():
+        bookings, treatments = tasks.get(name, []), sessions.get(name, [])
+        if len(bookings) != task_counts.get(name, 0) or len(treatments) != session_counts.get(name, 0):
+            continue
+        if any(r.therapy_type != row["order_items"][0]["therapy_type"] for r in (*bookings, *treatments)):
+            continue
+        try:
+            progress = treatment_progress(bookings, treatments, row["sessions"])
+        except (TypeError, ValueError):
+            continue
+        if progress["used"] <= progress["planned"]:
+            row["progress"] = {k: progress[k] for k in ("completed", "planned", "reserved", "remaining")}
+
+
+def records(doc, has_identity=None):
+    if has_identity is None:
+        has_identity = bool(identities())
     key=current_context(doc)["key"];field="patient_encounter" if doc.doctype==V.PE else "inpatient_record";rows=[]
     if A.can("Rehab Order","read"):
         for r in A.query("Rehab Order",fields=["name"],filters={"patient":doc.patient,"company":doc.company,field:doc.name},order_by="creation desc",limit=201):
-            value=quiet(lambda:native_row(A.checked("Rehab Order",r.name)))
+            value=quiet(lambda:native_row(A.checked("Rehab Order",r.name), has_identity))
             if value:rows.append(value)
     visible_orders = {row["name"] for row in rows}
     if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
+    quiet(lambda: _add_progress(doc, rows), validation=True)
     if quiet(lambda:S.context(doc.patient,key)) is not None:
         sources = frappe.get_all(S.RECORD, filters={"patient":doc.patient,"company":doc.company,
             "encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},
@@ -265,7 +325,7 @@ def records(doc):
                 # A shared clinical source is not an authorization to edit or
                 # expose another doctor's unsubmitted personal draft.
                 if item.kind=="OrderDraft" and item.status=="Draft" and item.author!=frappe.session.user:return None
-                return workspace_row(item, visible_orders, visible_assessments)
+                return workspace_row(item, visible_orders, visible_assessments, has_identity)
             value=quiet(read)
             if value:
                 projected[entry.name] = value
@@ -279,14 +339,15 @@ def records(doc):
 @business_whitelist(allow_guest=True, methods=["GET"])
 def get_context(key):
     access();doc=source(key);details=V.get_detail(key)
-    can_open=bool(identities() and S.doctor() and quiet(lambda:source(key,active=True),validation=True))
+    has_identity = bool(identities())
+    can_open=bool(has_identity and S.doctor() and quiet(lambda:source(key,active=True),validation=True))
     history=[]
     if A.can("Rehab Assessment Task","read"):
         from rehab.assessment_api import _read_task,_public_task
         for row in A.query("Rehab Assessment Task",fields=["name"],filters={"patient":doc.patient,"company":doc.company,"status":"Completed"},order_by="creation desc",limit=21):
             task=quiet(lambda:_public_task(_read_task(row.name)))
             if task:history.append({k:task.get(k) for k in ("name","assessment_template","stage","status","assessed_at","inpatient_record","patient_encounter")})
-    return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
+    return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc, has_identity),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
 
 
 def _interruption_visit(key):
