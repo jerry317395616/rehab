@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,6 +46,7 @@ class IndependentOrderItemTest(unittest.TestCase):
         self.access.integer = integer
         self.access.fail = fail
         self.access.checked = Mock()
+        self.access.checked.return_value = Doc(disabled=0, order_type="TYPE")
         self.mapping = types.ModuleType("rehab.therapy_catalog")
         self.mappings = set()
         def assert_mapping(order, therapy):
@@ -73,6 +74,8 @@ class IndependentOrderItemTest(unittest.TestCase):
         spec.loader.exec_module(self.module)
         self.doc = Doc(
             code="INDEPENDENT",
+            order_type="TYPE",
+            order_category="CATEGORY",
             item_name="Independent",
             default_sessions=1,
             order_term="",
@@ -87,8 +90,16 @@ class IndependentOrderItemTest(unittest.TestCase):
 
     def test_master_validation_needs_no_treatment_link_or_treatment_read(self):
         self.module.RehabOrderItem.validate(self.doc)
-        self.access.checked.assert_not_called()
+        self.assertEqual(self.access.checked.call_args_list, [
+            call("Rehab Order Type", "TYPE", lock=True),
+            call("Rehab Order Category", "CATEGORY", lock=True),
+        ])
         self.assertNotIn("therapy_type", self.module.FIELDS)
+
+    def test_classification_required_even_without_therapy(self):
+        self.doc.order_category = ""
+        with self.assertRaisesRegex(InvalidItem, "医嘱类型和医嘱分类"):
+            self.module.RehabOrderItem.validate(self.doc)
 
     def test_explicit_zero_default_sessions_is_rejected(self):
         self.doc.default_sessions = 0

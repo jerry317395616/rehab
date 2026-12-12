@@ -19,11 +19,10 @@
    "type": "Link",
    "label": "我的工作台",
    "link_type": "Page",
-   "link_to": "rehab-menu-guide",
+   "link_to": "rehab-workbench",
    "icon": "layout-dashboard",
    "child": 1,
-   "is_default_module": 1,
-   "route": "v3-01-01"
+   "is_default_module": 1
   },
   {
    "type": "Link",
@@ -542,6 +541,7 @@
    "label": "设备类型",
    "link_type": "DocType",
    "link_to": "Rehab Equipment Type",
+   "icon": "layers",
    "child": 1,
    "is_default_module": 1
   },
@@ -550,6 +550,7 @@
    "label": "巡检计划",
    "link_type": "DocType",
    "link_to": "Rehab Equipment Plan",
+   "icon": "calendar",
    "child": 1,
    "is_default_module": 1
   },
@@ -558,6 +559,7 @@
    "label": "巡检记录",
    "link_type": "DocType",
    "link_to": "Rehab Equipment Inspection",
+   "icon": "clipboard-list",
    "child": 1,
    "is_default_module": 1
   },

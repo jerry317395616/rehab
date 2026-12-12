@@ -25,6 +25,9 @@ class LoginHomePageTests(unittest.TestCase):
         modules = patch.dict(sys.modules, {'frappe': self.frappe,
                     'rehab.patient_portal_rules': rules, 'rehab.kiosk_guard': self.kiosk})
         modules.start(); self.addCleanup(modules.stop)
+        # Reload against this test's Frappe session even when another test
+        # has already imported the access module with a different fake.
+        sys.modules.pop('rehab.function_access', None)
         spec = importlib.util.spec_from_file_location('_login_home_under_test',
                     Path(__file__).parents[1] / 'rehab' / 'patient_portal_guard.py')
         self.guard = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.guard)

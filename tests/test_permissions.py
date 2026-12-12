@@ -76,7 +76,19 @@ class PermissionPolicyTests(unittest.TestCase):
         transfer.reading = lambda *args: None
         dispatch = types.ModuleType('rehab.team_dispatch')
         dispatch.can_read_source = lambda *args: False
+        # Explicitly model a user outside both additional read scopes. The
+        # controller imports these lazily, after its own module was loaded.
+        dispatch_scope = types.ModuleType('rehab.dispatch_permissions')
+        dispatch_scope.order_scope = lambda table, user: "1=0"
+        dispatch_scope.allows_order = lambda doc, user: False
+        billing_scope = types.ModuleType('rehab.execution_charge_scope')
+        billing_scope.companies = lambda user: ()
+        billing_scope.completed_source = lambda dt: "1=0"
+        billing_scope.readable = lambda doc, user: False
+        self.billing_scope = billing_scope
+        self.dispatch_scope = dispatch_scope
         patcher = patch.dict(sys.modules, {'rehab.order_encounter': context,
+            'rehab.dispatch_permissions': dispatch_scope, 'rehab.execution_charge_scope': billing_scope,
             'rehab.therapy_resources': resources, 'rehab.team_lead_scope': team,
             'rehab.transfer_rules': transfer, 'rehab.team_dispatch': dispatch})
         patcher.start(); self.addCleanup(patcher.stop)
@@ -157,6 +169,26 @@ class PermissionPolicyTests(unittest.TestCase):
         self.assertTrue(self.permissions.order_permission(self.order, ptype="read", user="unrelated"))
         self.assertFalse(self.permissions.order_permission(self.order, ptype="write", user="unrelated"))
         self.assertIn("rt.assigned_to='unrelated'", self.permissions.order_query("unrelated"))
+
+    def test_dispatch_and_charging_are_separate_read_only_scopes(self):
+        self.roles["lead"] = ["康复科负责人"]
+        self.roles["clerk"] = ["Rehab Billing Clerk"]
+        self.dispatch_scope.allows_order = lambda doc, user: user == "lead"
+        self.dispatch_scope.order_scope = lambda table, user: "lead_scope" if user == "lead" else "1=0"
+        self.billing_scope.companies = lambda user: ("Hospital",) if user == "clerk" else ()
+        self.billing_scope.completed_source = lambda dt: "completed_only"
+        self.billing_scope.readable = lambda doc, user: doc.get("completed") is True
+        for user, scope in (("lead", "lead_scope"), ("clerk", "completed_only")):
+            self.assertIn(scope, self.permissions.order_query(user))
+            self.assertFalse(self.permissions.order_permission(self.order, ptype="write", user=user))
+        self.assertTrue(self.permissions.order_permission(self.order, user="lead"))
+        self.assertFalse(self.permissions.order_permission(self.order, user="clerk"))
+        self.order["completed"] = True
+        self.assertTrue(self.permissions.order_permission(self.order, user="clerk"))
+        self.order["patient_encounter"] = "PE"
+        self.context_allowed = False
+        for user in ("lead", "clerk"):
+            self.assertFalse(self.permissions.order_permission(self.order, user=user))
 
     def test_collaborator_has_only_source_read_and_select_access(self):
         self.collaborating.add('unrelated')

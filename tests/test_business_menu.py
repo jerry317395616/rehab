@@ -17,6 +17,9 @@ class BusinessMenuTest(unittest.TestCase):
             ('Report', 'Rehab Charge Catalog', ''),
             ('DocType', 'Rehab Order Item', ''),
             ('DocType', 'Sales Invoice', ''),
+            ('DocType', 'Rehab Equipment Type', ''),
+            ('DocType', 'Rehab Equipment Plan', ''),
+            ('DocType', 'Rehab Equipment Inspection', ''),
         }
         self.assertTrue(additions.issubset(keys))
         original_links = [link for link, key in zip(links, keys) if key not in additions]
@@ -32,6 +35,7 @@ class BusinessMenuTest(unittest.TestCase):
             if item['status']=='partial':self.assertTrue(item['related'])
             elif item['status']=='unavailable':self.assertFalse(item['related'])
         self.assertIn(('Page','rehab-patient-list',''),keys)
+        self.assertIn(('Page','rehab-workbench',''),keys)
         self.assertIn(('Page','rehab-patients','section-courses'),keys)
         self.assertIn(('Page','rehab-assessments','menu-results'),keys)
         self.assertEqual(len(manifest['states']),614)
