@@ -126,74 +126,50 @@ class RehabOrderItem(Document):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_order_items(current=1, page_size=20, keyword="", disabled=None, order_type="", order_category=""):
-    A.require("Rehab Order Item", "read")
-    readable = A.fields("Rehab Order Item", [f for f in FIELDS if f != "charge_items"])
-    filters = {}
-    if disabled not in (None, ""):
-        filters["disabled"] = A.integer(disabled, 0, 1)
-    for field, value in (("order_type", order_type), ("order_category", order_category)):
-        if value:
-            if field not in readable:
-                A.fail("无权按医嘱类型或分类筛选。", frappe.PermissionError)
-            filters[field] = ["is", "not set"] if value == "__unset__" else A.text(value)
-    criteria = {"filters": filters}
-    if keyword:
-        criteria["or_filters"] = {
-            field: ["like", A.like(keyword)]
-            for field in ("name", "item_name")
-            if field == "name" or field in readable
-        }
-    rows = A.query(
-        "Rehab Order Item",
-        fields=["name", "modified", *readable],
-        order_by="modified desc,name",
-        offset=(A.integer(current, 1, 1000000) - 1) * A.integer(page_size),
-        limit=A.integer(page_size),
-        **criteria,
-    )
-    from rehab.order_classification import present_item_labels
+def get_order_items(
+    current=1,
+    page_size=20,
+    keyword="",
+    disabled=None,
+    order_type="",
+    order_category="",
+    needs_attention=0,
+    price_list="",
+    on_date=None,
+):
+    from rehab.order_item_directory import directory
 
-    present_item_labels(rows, readable)
-    if "charge_items" in A.fields("Rehab Order Item", FIELDS) and "enabled" in A.fields(
-        C.CHILD, ["enabled"], parent="Rehab Order Item"
-    ):
-        summary = C.counts([row.name for row in rows])
-        for row in rows:
-            row["charge_count"] = summary[row.name]
-    for row in rows:
-        doc = frappe.get_lazy_doc("Rehab Order Item", row.name)
-        row["can_edit"] = A.can("Rehab Order Item", "write", doc)
-    counts = A.query(
-        "Rehab Order Item",
-        fields=[{"COUNT": "name", "as": "total"}],
-        limit=1,
-        order_by=None,
-        **criteria,
-    )
-    return A.no_store(
-        {
-            "data": rows,
-            "total": int(counts[0].total) if counts else 0,
-            "success": True,
-            "read_fields": readable,
-            "can_create": A.can("Rehab Order Item", "create"),
-        }
+    return directory(
+        FIELDS,
+        current,
+        page_size,
+        keyword,
+        disabled,
+        order_type,
+        order_category,
+        needs_attention,
+        price_list,
+        on_date,
     )
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_order_item(name):
+def get_order_item(name, price_list="", on_date=None):
+    from rehab.order_item_directory import annotate
+
     doc = A.checked("Rehab Order Item", name)
     readable = A.fields("Rehab Order Item", FIELDS)
     editable = A.can("Rehab Order Item", "write", doc)
+    item = {
+        field: doc.get(field)
+        for field in ["name", "modified", *readable]
+        if field != "charge_items"
+    }
+    item["use_direct_charges"] = bool(doc.use_direct_charges)
+    annotate([item], readable, price_list, on_date)
     return A.no_store(
         {
-            "item": {
-                field: doc.get(field)
-                for field in ["name", "modified", *readable]
-                if field != "charge_items"
-            },
+            "item": item,
             "charge_items": C.present(doc) if "charge_items" in readable else [],
             "use_direct_charges": bool(doc.use_direct_charges),
             **C.permissions(),
@@ -205,46 +181,124 @@ def get_order_item(name):
     )
 
 
+def _history_rows(rows, minimum):
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, list) and len(row) >= minimum and isinstance(row[0], str):
+                yield row
+
+
+def _history_changes(raw, readable, charge_fields):
+    """Project only recognized, readable field names. Never return raw Version values."""
+    try:
+        data = json.loads(raw or "{}")
+    except ValueError, TypeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    changed = set()
+    action = "修改"
+    for field, before, after, *_ in _history_rows(data.get("changed"), 3):
+        if field not in readable or field == "charge_items":
+            continue
+        changed.add(field)
+        if field == "disabled":
+            if before in (0, "0") and after in (1, "1"):
+                action = "停用"
+            elif before in (1, "1") and after in (0, "0"):
+                action = "启用"
+    if charge_fields:
+        for kind in ("added", "removed"):
+            for field, values, *_ in _history_rows(data.get(kind), 2):
+                if (
+                    field == "charge_items"
+                    and isinstance(values, dict)
+                    and charge_fields.intersection(values)
+                ):
+                    changed.add(field)
+        for field, _, _, changes, *_ in _history_rows(data.get("row_changed"), 4):
+            if field == "charge_items" and any(
+                row[0] in charge_fields for row in _history_rows(changes, 3)
+            ):
+                changed.add(field)
+    if changed:
+        return {"action": action, "fields": sorted(changed)}
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_history(name):
     doc = A.checked("Rehab Order Item", name)
     readable = set(A.fields("Rehab Order Item", FIELDS))
+    charge_fields = (
+        set(A.fields(C.CHILD, C.FIELDS, parent="Rehab Order Item"))
+        if "charge_items" in readable
+        else set()
+    )
+    if not charge_fields and not readable.difference({"charge_items"}):
+        return A.no_store({"data": [], "success": True, "total": 0})
     versions = frappe.get_all(
         "Version",
-        filters={"ref_doctype": doc.doctype, "docname": doc.name},
+        filters={"ref_doctype": doc.doctype, "docname": doc.name, "creation": [">=", doc.creation]},
         fields=["name", "creation", "owner", "data"],
-        order_by="creation desc",
+        order_by="creation desc, name desc",
         limit=50,
     )
     result = []
     for version in versions:
-        data = json.loads(version.data or "{}")
-        changed = {row[0] for row in data.get("changed", [])}
-        for kind in ("added", "removed", "row_changed"):
-            changed.update(row[0] for row in data.get(kind, []))
-        visible = sorted(changed & readable)
+        visible = _history_changes(version.data, readable, charge_fields)
         if visible:
             result.append(
                 dict(
                     name=version.name,
                     creation=str(version.creation),
                     actor=version.owner,
-                    fields=visible,
+                    **visible,
                 )
             )
+    # Frappe normally creates no Version on initial insert.
+    result.append(
+        dict(
+            name="created:" + doc.name,
+            creation=str(doc.creation),
+            actor=doc.owner,
+            action="创建",
+            fields=[],
+        )
+    )
     return A.no_store({"data": result, "success": True, "total": len(result)})
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
-def save_order_item(data):
-    data = A.payload(data, {"name", "modified", "values", "confirm_name"})
+def _next_order_code(doc):
+    from frappe.model.naming import NamingSeries
+
+    from rehab.admin_policy import RECORD
+
+    series = NamingSeries("YZ-.######")
+    while True:
+        code = series.generate_next_name(doc)
+        if len(code) != len("YZ-000001"):
+            A.fail("医嘱项目六位编号已用尽，请联系管理员。")
+        # Imported identifiers and legacy-only templates can predate this series.
+        # Use current, locking reads after the series lock, not an earlier snapshot.
+        if not any(
+            frappe.db.get_value(doctype, filters, "name", for_update=True, order_by="name")
+            for doctype, filters in (
+                ("Rehab Order Item", code),
+                ("Rehab Order Item", {"code": code}),
+                (RECORD, "ORDER-ITEM-" + code),
+            )
+        ):
+            return code
+
+
+def _prepare_order_item(data):
     if data.get("name"):
         doc = A.checked("Rehab Order Item", data["name"], "write", True)
         A.version(doc, data.get("modified"))
     else:
         A.require("Rehab Order Item", "create")
         doc = frappe.new_doc("Rehab Order Item")
-    values = A.payload(data.get("values"), A.fields("Rehab Order Item", FIELDS, "write"))
+    values = A.payload(data.get("values"), A.fields("Rehab Order Item", FIELDS, "write")).copy()
     if not doc.is_new() and "code" in values and values["code"] != doc.code:
         A.fail("编码创建后保持不变。")
     if "disabled" in values:
@@ -260,6 +314,33 @@ def save_order_item(data):
     if "charge_items" in values:
         C.set_rows(doc, values.pop("charge_items"))
     doc.update(values)
+    return doc
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_order_item(data):
+    data = A.payload(data, {"name", "modified", "values", "confirm_name"})
+    for attempt in range(3):
+        doc = _prepare_order_item(data)
+        if not doc.is_new() or doc.code not in (None, ""):
+            break
+        may_restart = not frappe.db.transaction_writes
+        try:
+            doc.code = _next_order_code(doc)
+            break
+        except Exception as exc:
+            # Two first-time allocations may race to initialize the Series row.
+            # Only restart this clean allocation, never a save or caller's writes.
+            if (
+                not may_restart
+                or attempt == 2
+                or not (
+                    isinstance(exc, frappe.QueryDeadlockError)
+                    or frappe.db.is_primary_key_violation(exc)
+                )
+            ):
+                raise
+            frappe.db.rollback()
     doc.save()
     A.audit(doc, "维护康复医嘱项目")
     return A.no_store({"name": doc.name, "modified": str(doc.modified)})

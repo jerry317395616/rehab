@@ -72,6 +72,47 @@ class ClassificationTests(unittest.TestCase):
             order_category=(self.assessment_category if assessment else self.category).name,
         ).insert()
 
+    def test_console_numbering_skips_imports_and_records_changes(self):
+        from frappe.model.naming import NamingSeries
+
+        series = NamingSeries("YZ-.######")
+        number = series.get_current_value() + 1
+        while (
+            frappe.db.exists(C.ITEM, f"YZ-{number:06d}")
+            or frappe.db.exists(C.ITEM, {"code": f"YZ-{number:06d}"})
+            or frappe.db.exists("Rehab Admin Record", f"ORDER-ITEM-YZ-{number:06d}")
+        ):
+            number += 1
+        imported = f"YZ-{number:06d}"
+        values = dict(
+            item_name=self.prefix + "-自动编号",
+            order_type=self.type.name,
+            order_category=self.category.name,
+        )
+        existing = I.save_order_item(
+            dict(values=dict(values, code=imported, item_name=self.prefix + "-导入"))
+        )
+        self.assertEqual(existing["name"], imported)
+        created = I.save_order_item(dict(values=values))
+        name = created["name"]
+        self.assertRegex(name, r"^YZ-[0-9]{6}$")
+        self.assertGreater(int(name[3:]), number)
+        self.assertEqual(frappe.db.get_value(C.ITEM, name, "code"), name)
+        self.assertEqual(frappe.db.get_value(C.ITEM, imported, "item_name"), self.prefix + "-导入")
+        initial = I.get_history(name)
+        self.assertEqual([row["action"] for row in initial["data"]], ["创建"])
+
+        updated = created
+        for change in ({"description": "不可回显原始内容"}, {"disabled": 1}, {"disabled": 0}):
+            updated = I.save_order_item(dict(**updated, values=change, confirm_name=name))
+            self.assertEqual(updated["name"], name)
+        history = I.get_history(name)
+        self.assertEqual(
+            [row["action"] for row in history["data"]], ["启用", "停用", "修改", "创建"]
+        )
+        self.assertNotIn("不可回显原始内容", str(history))
+        self.assertEqual(history["data"][2]["fields"], ["description"])
+
     def test_new_required_native_and_api(self):
         with self.assertRaisesRegex(frappe.ValidationError, "同时选择"):
             self.item().insert()
@@ -210,6 +251,64 @@ class ClassificationTests(unittest.TestCase):
             self.assertRaisesRegex(frappe.ValidationError, "评估类"),
         ):
             validate_order(doc)
+
+    def test_directory_scope_attention_filter_and_zero_count_dictionaries(self):
+        treatment = self.classified()
+        assessment = self.classified("ASSESS", assessment=True)
+        extra = self.make_category("ZZ", self.type.name)
+        treatment.disabled = 1
+        treatment.save()
+        query = dict(keyword=self.prefix, order_type=self.type.name, page_size=1)
+        enabled = I.get_order_items(disabled="0", **query)
+        self.assertEqual(enabled["total"], 0)
+        self.assertEqual(
+            enabled["summary"],
+            dict(total=1, enabled=0, disabled=1, needs_attention=1, unknown=0),
+        )
+        tree = {node["value"]: node for node in enabled["tree"]}
+        self.assertEqual(tree[self.assessment.name]["count"], 1)
+        self.assertEqual(tree[self.type.name]["count"], 0)
+        counts = {node["value"]: node["count"] for node in tree[self.type.name]["children"]}
+        self.assertEqual(counts[extra.name], 0)
+        result = I.get_order_items(needs_attention="1", **query)
+        self.assertEqual(result["total"], 1)
+        row = result["data"][0]
+        self.assertEqual(row["name"], treatment.name)
+        self.assertEqual(row["therapy_count"], 0)
+        self.assertEqual(row["charge_count"], 0)
+        self.assertIn("未关联治疗项目", row["issues"])
+        self.assertNotIn("未关联收费项目", row["issues"])
+        detail = I.get_order_item(treatment.name)["item"]
+        self.assertEqual(detail["issues"], row["issues"])
+        self.assertEqual(I.get_order_item(assessment.name)["item"]["issues"], [])
+
+    def test_directory_only_requires_charges_for_execution_billing(self):
+        treatment = self.classified()
+        name = self.prefix + "TX"
+        therapy = frappe.get_doc(
+            dict(
+                doctype="Therapy Type",
+                therapy_type=name,
+                item_code=name,
+                item_name=name,
+                item_group=frappe.get_all(
+                    "Item Group", filters={"is_group": 0}, pluck="name", limit=1
+                )[0],
+                default_duration=30,
+                is_billable=0,
+                rehab_project_kind="Treatment",
+                rehab_requires_therapist=0,
+                rehab_requires_equipment=0,
+                rehab_charge_on_execution=0,
+                rehab_order_items=[dict(order_item=treatment.name)],
+            )
+        ).insert()
+        self.assertEqual(I.get_order_item(treatment.name)["item"]["issues"], [])
+        therapy.rehab_charge_on_execution = 1
+        therapy.save()
+        result = I.get_order_items(keyword=treatment.name, needs_attention=1)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["data"][0]["issues"], ["未关联收费项目"])
 
     def test_dictionary_api_roundtrip_and_labels(self):
         result = C.save_entry(
