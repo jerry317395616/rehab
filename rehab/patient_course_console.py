@@ -18,6 +18,18 @@ PLAN = "Therapy Plan"
 ORDER = "Rehab Order"
 
 
+def _plan_permissions(editable):
+    required = ["read", "create"]
+    if frappe.get_meta(PLAN).is_submittable:
+        required.append("submit")
+    missing = [right for right in required if not access.can(PLAN, right)]
+    return dict(
+        can_read_plan="read" not in missing,
+        can_create_plan=bool(editable and not missing),
+        plan_missing_permissions=missing if editable else [],
+    )
+
+
 def _visit(patient, encounter_key, write=False):
     doctors.access()
     if write:
@@ -84,11 +96,8 @@ def workspace(patient, encounter_key):
             content = json.loads(doc.content_json)
             goals.append(dict(name=doc.name, title=doc.title, episode=doc.patient_episode,
                               target=content.get("target"), due_on=content.get("due_on")))
-    can_read_plan = access.can(PLAN, "read")
     return access.no_store(dict(episodes=courses, orders=_orders(visit, [e["name"] for e in courses]),
-        goals=goals, teams=teams, editable=editable, can_read_plan=can_read_plan,
-        can_create_plan=bool(editable and can_read_plan and access.can(PLAN, "create")
-            and (not frappe.get_meta(PLAN).is_submittable or access.can(PLAN, "submit")))))
+        goals=goals, teams=teams, editable=editable, **_plan_permissions(editable)))
 
 
 @frappe.whitelist(methods=["GET"])

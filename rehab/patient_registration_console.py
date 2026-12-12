@@ -216,7 +216,10 @@ def actor_lock():
 
 
 def billing_ready(doc):
-    if not frappe.db.get_single_value("Healthcare Settings","link_customer_to_patient"):return
+    if not frappe.db.get_single_value("Healthcare Settings","link_customer_to_patient"):
+        if doc.is_new():
+            return "本站未开启自动关联收费客户。可以继续建档，请在收费前联系医院管理员关联客户，并核对医疗设置中的患者与客户关联选项。"
+        return
     if doc.customer:return
     from frappe.utils.nestedset import get_root_of
     group=frappe.db.get_single_value("Selling Settings","customer_group") or frappe.db.exists("Customer Group","Individual")
@@ -229,11 +232,13 @@ def billing_ready(doc):
 @controlled_write
 def preview_save(data):
     data=A.payload(data,("name","modified","values","reason","request_id"));data["request_id"]=A.text(data.get("request_id"),80);data["reason"]=A.text(data.get("reason"),1000)
-    doc,before,new=prepare(data);report,dupes=duplicates(doc);billing_ready(doc)
+    doc,before,new=prepare(data);report,dupes=duplicates(doc)
+    billing_notice = billing_ready(doc)
     changes=[dict(field=k,label=LABELS[k],before=masked(before[k],k) if k in SENSITIVE else str(before[k] or ""),after=masked(doc.get(k),k) if k in SENSITIVE else str(doc.get(k) or "")) for k in data["values"] if str(before[k] or "")!=str(doc.get(k) or "")]
     token=frappe.generate_hash(length=40)
     frappe.cache.set_value("rehab_registration:"+token,dict(user=frappe.session.user,sid=frappe.session.sid,intent=data,duplicates=dupes),expires_in_sec=300)
-    return A.no_store(dict(token=token,**report,changes=changes,can_confirm=not report["blocked"],action="患者建档" if new else "资料修改"))
+    return A.no_store(dict(token=token,**report,changes=changes,can_confirm=not report["blocked"],
+                           billing_notice=billing_notice,action="患者建档" if new else "资料修改"))
 
 
 @frappe.whitelist(allow_guest=True,methods=["POST"])

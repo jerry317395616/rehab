@@ -139,7 +139,12 @@ def public(doc,person=None):
     for k in BASE:
         if k in fields:row[k]=str(doc.get(k)) if doc.get(k) is not None else None
     row["can_edit"] = doc.doctype == PE and not row["limitation"] and source_dictionaries() and P.can_access_encounter(doc, "write") and bool(writable(doc))
-    row["can_complete"] = bool(row["can_edit"] and occurred(doc) and clinical_actor(doc) and A.can(PE, "submit", doc))
+    ready = bool(row["can_edit"] and occurred(doc) and clinical_actor(doc))
+    row["can_complete"] = bool(ready and A.can(PE, "submit", doc))
+    if ready and not row["can_complete"]:
+        row["completion_blocker"] = (
+            "完成接诊需要门诊接诊（Patient Encounter）的提交权限。请联系医院管理员核对本次接诊的授权。"
+        )
     row["can_cancel"] = bool(doc.doctype==PE and doc.docstatus==1 and clinical_actor(doc) and A.can(PE,"cancel",doc) and not has_rehab_links(doc.name) and not any(doc.get(k) for k in PRESCRIPTIONS) and not doc.invoiced and medical_index_cancellable(doc))
     return row
 

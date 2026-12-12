@@ -32,6 +32,23 @@ class CoursePlanTest(TestCase):
         self.native = MagicMock()
         frappe.get_doc.return_value = self.native
 
+    def test_plan_requirements_report_only_missing_native_rights(self):
+        rights = set()
+        self.api.access.can.side_effect = lambda dt, right: dt == "Therapy Plan" and right in rights
+        self.assertEqual(self.api._plan_permissions(True), dict(
+            can_read_plan=False, can_create_plan=False, plan_missing_permissions=["read", "create"]))
+        rights.add("read")
+        self.assertEqual(self.api._plan_permissions(True)["plan_missing_permissions"], ["create"])
+        rights.add("create")
+        self.assertTrue(self.api._plan_permissions(True)["can_create_plan"])
+        self.frappe.get_meta.return_value.is_submittable = 1
+        self.assertEqual(self.api._plan_permissions(True), dict(
+            can_read_plan=True, can_create_plan=False, plan_missing_permissions=["submit"]))
+        self.assertFalse(self.api._plan_permissions(False)["plan_missing_permissions"])
+        rights.add("submit")
+        self.assertTrue(self.api._plan_permissions(True)["can_create_plan"])
+        self.assertFalse(self.api._plan_permissions(False)["can_create_plan"])
+
     def test_new_plan_uses_order_including_project_and_quantity(self):
         self.frappe.db.sql.return_value = []
         self.assertIs(self.api._execution_plan(self.order, "physician"), self.native)
