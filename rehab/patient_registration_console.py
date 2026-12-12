@@ -31,6 +31,9 @@ def creation_fields():
 
 
 def access():
+    from rehab.console_menu import INTAKE_PROFILES, require_workstation
+
+    require_workstation(INTAKE_PROFILES[0])
     A.require(PATIENT,"read")
     if "patient_name" not in A.fields(PATIENT,("patient_name",)):
         A.fail("缺少患者姓名读取权限。",frappe.PermissionError)

@@ -21,6 +21,9 @@ _projection = ContextVar("rehab_roster_console_projection", default=None)
 
 
 def access(write=False, doctype=R.PLAN):
+    from rehab.console_menu import ROSTER_PLAN, ROSTER_SLOT, require_workstation
+
+    require_workstation(ROSTER_PLAN if doctype == R.PLAN else ROSTER_SLOT)
     A.require(doctype, "read")
     fields = FIELDS if doctype == R.PLAN else SLOT_FIELDS
     if not set(fields).issubset(A.fields(doctype, fields)):

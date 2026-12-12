@@ -2,16 +2,48 @@
 import json
 from pathlib import Path
 
-from rehab.role_catalog import BOOKING, PHYSICIAN
+from rehab.role_catalog import BILLING, BOOKING, LEAD, PHYSICIAN, THERAPIST, workstation_jobs
 
 INTAKE_VISITS = (("Report", "Rehab Patient Visits"), ("DocType", "Patient Encounter"))
 INTAKE_PROFILES = (("Report", "Rehab Patient Registration"), ("DocType", "Patient"))
 DOCTOR_WORKSTATION = ("Report", "Rehab Doctor Workstation")
 TREATMENT_BOOKING = ("DocType", "Rehab Treatment Task")
+THERAPIST_STATION = ("Page", "rehab-treatment-workstation")
+ASSESSMENT = ("Page", "rehab-assessments")
+ROSTER_PLAN = ("DocType", "Rehab Staff Roster Plan")
+ROSTER_SLOT = ("DocType", "Rehab Staff Roster Slot")
+DISPATCH = ("DocType", "Rehab Team Dispatch Item")
+CHARGING = ("DocType", "Sales Invoice")
 WORKSTATION_TARGETS = {
     PHYSICIAN: (DOCTOR_WORKSTATION, *INTAKE_VISITS, *INTAKE_PROFILES),
     BOOKING: (*INTAKE_VISITS, *INTAKE_PROFILES, TREATMENT_BOOKING),
+    THERAPIST: (THERAPIST_STATION, ASSESSMENT),
+    BILLING: (CHARGING,),
+    LEAD: (DISPATCH, ROSTER_PLAN, ROSTER_SLOT, TREATMENT_BOOKING,
+           ("DocType", "Rehab Therapy Team"), ("DocType", "Rehab Resource")),
 }
+
+
+def require_workstation(target):
+    """Narrow dedicated console entry points. Native access is checked separately."""
+    import frappe
+    from rehab.charge_access import roles
+
+    if frappe.session.user == "Administrator":
+        return
+    # A dispatch list may call order access once per row. Only reuse the
+    # job projection within this HTTP request and for this actor.
+    request = getattr(getattr(frappe, "local", None), "request", None)
+    cached = getattr(request, "_rehab_workstation_jobs", None)
+    if cached and cached[0] == frappe.session.user:
+        jobs = cached[1]
+    else:
+        jobs = workstation_jobs(roles())
+        if request is not None:
+            request._rehab_workstation_jobs = (frappe.session.user, jobs)
+    if jobs and not any(target in WORKSTATION_TARGETS[job] for job in jobs):
+        frappe.throw("当前岗位无权使用此康复工作台。", frappe.PermissionError)
+
 
 def definition():
     return json.loads(Path(__file__).with_name('setup_defaults').joinpath('console_menu.json').read_text(encoding='utf-8'))
@@ -62,9 +94,9 @@ def filter_doctor_navigation(module, show_workstation):
     remove_entries(module, excluded)
 
 
-def workstation_navigation(module, job):
+def workstation_navigation(module, job, *other_jobs):
     """Keep authorized workstation targets and both underlying intake forms."""
-    priorities = WORKSTATION_TARGETS[job]
+    priorities = tuple(target for role in (job, *other_jobs) for target in WORKSTATION_TARGETS[role])
     excluded = set()
     allowed_ids = {}
     for item in module["items"]:
@@ -78,6 +110,8 @@ def workstation_navigation(module, job):
     default = next((allowed_ids[key] for key in priorities if key in allowed_ids), None)
     if default:
         module["default_item_id"] = default
+    else:
+        module.pop("default_item_id", None)
 
 
 def remove_entries(module, excluded):

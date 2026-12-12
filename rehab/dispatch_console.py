@@ -16,6 +16,9 @@ ACTIONS = {"assign": "分派", "adjust": "调整分派", "clear": "解除分派"
 
 
 def access():
+    from rehab.console_menu import DISPATCH, require_workstation
+
+    require_workstation(DISPATCH)
     for dt, fields in ((P.ITEM, ITEM_FIELDS), (P.RULE, R.FIELDS[1:]), (P.ORDER, ORDER_FIELDS), (Q.TEAM,("team_name","company","department","enabled","team_lead","members"))):
         A.require(dt, "read")
         required = set(fields) - {"revision", "content_digest"} if dt == P.RULE else set(fields)
@@ -163,7 +166,7 @@ def managed(doc, item, context, scope=None):
 
 
 def display(doc, lock=False, scope=None):
-    from rehab import booking_authorization
+    from rehab import booking_authorization, booking_console
 
     context, item = routing(doc, lock); latest = context["history"][-1] if context["history"] else None
     assigned = latest if latest and latest.action == "Set" else None
@@ -182,7 +185,7 @@ def display(doc, lock=False, scope=None):
     can_book = bool(
         assigned and not item and not reason and not issue and total["remaining"]
         and doc.status == "Authorized"
-        and A.can("Rehab Treatment Task", "create") and not booking_authorization.error(doc, lock)
+        and booking_console.can_book() and not booking_authorization.error(doc, lock)
     )
     value = {k: doc.get(k) for k in ORDER_FIELDS if k != "clinical_notes"}
     value.update(name=doc.name, modified=str(doc.modified), starts_on=str(doc.start_date), ends_on=str(doc.end_date) if doc.end_date else None,

@@ -2,15 +2,18 @@
 
 PHYSICIAN = "Rehab Physician"
 BOOKING = "登记与预约员"
+THERAPIST = "Rehab Therapist"
+BILLING = "Rehab Billing Clerk"
+LEAD = "康复科负责人"
 TREATMENT_EXECUTION_ROLES = ("Rehab Therapist", PHYSICIAN, "Rehab Nurse")
 
 JOBS = {
     "康复系统管理员": "康复系统管理员",
-    "康复科负责人": "康复科负责人",
+    LEAD: "康复科负责人",
     PHYSICIAN: "开单医师",
-    "Rehab Therapist": "康复治疗师",
+    THERAPIST: "康复治疗师",
     BOOKING: "登记与预约员",
-    "Rehab Billing Clerk": "康复收费员",
+    BILLING: "康复收费员",
 }
 
 FUNCTIONS = {
@@ -58,11 +61,18 @@ FUNCTIONS = {
 }
 WEBSITE_IDENTITIES = frozenset(("Rehab Patient Portal", "Rehab Checkin Terminal"))
 
+def workstation_jobs(roles):
+    """In a stable landing order, narrow only operational Rehab jobs."""
+    active = set(roles)
+    if active.intersection({"System Manager", "康复系统管理员"}):
+        return ()
+    return tuple(job for job in (PHYSICIAN, THERAPIST, BOOKING, LEAD, BILLING) if job in active)
+
+
 def workstation_job(roles):
     """Return the focused workstation for staff with a single dedicated job."""
-    jobs = set(roles).intersection(JOBS)
-    if "System Manager" not in roles and len(jobs) == 1:
-        return next(iter(jobs & {PHYSICIAN, BOOKING}), None)
+    jobs = workstation_jobs(roles)
+    return jobs[0] if len(jobs) == 1 else None
 
 
 def physician_only(roles):

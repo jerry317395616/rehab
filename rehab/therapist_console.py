@@ -1,5 +1,6 @@
 """Treatment progression for the console, using the same workflow commands as Desk."""
-from rehab.function_access import business_whitelist, require_nonphysician_workstation
+from rehab.function_access import business_whitelist
+from rehab.console_menu import THERAPIST_STATION, require_workstation
 
 import frappe
 from frappe.utils import get_system_timezone, now_datetime, nowdate
@@ -24,7 +25,7 @@ def safe_read(operation, fallback):
 
 
 def access():
-    require_nonphysician_workstation()
+    require_workstation(THERAPIST_STATION)
     S.access()
 
 

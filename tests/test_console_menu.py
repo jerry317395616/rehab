@@ -9,6 +9,95 @@ def link(name, kind='DocType', **fields):
 
 
 class ConsoleMenuTests(unittest.TestCase):
+    def test_dedicated_roles_keep_authorized_targets_and_never_invent_links(self):
+        from rehab.console_menu import (
+            CHARGING, DISPATCH, ROSTER_PLAN, ROSTER_SLOT, THERAPIST_STATION,
+            TREATMENT_BOOKING, WORKSTATION_TARGETS, workstation_navigation,
+        )
+        from rehab.role_catalog import BILLING, LEAD, THERAPIST, workstation_job
+
+        expected = {
+            BILLING: (CHARGING,),
+            THERAPIST: (THERAPIST_STATION, ("Page", "rehab-assessments")),
+            LEAD: (DISPATCH, ROSTER_PLAN, ROSTER_SLOT, TREATMENT_BOOKING,
+                   ("DocType", "Rehab Therapy Team"), ("DocType", "Rehab Resource")),
+        }
+        catalog = [(i["link_type"], i["link_to"]) for s in definition()["sections"] for i in s["items"]]
+        for role, targets in expected.items():
+            self.assertEqual(workstation_job({role, "Suite User"}), role)
+            for extra in ("System Manager", "康复系统管理员", "Rehab Physician"):
+                self.assertIsNone(workstation_job({role, extra}))
+            self.assertEqual(WORKSTATION_TARGETS[role], targets)
+            for count in range(len(targets) + 1):
+                with self.subTest(role=role, removed=count):
+                    items = [dict(id=name, target=dict(type=t, name=name)) for t, name in catalog
+                             if (t, name) not in targets[:count]]
+                    nodes = [dict(id=i["id"], type="item") for i in items]
+                    module = dict(items=items, navigation=[dict(type="section", children=nodes)],
+                                  default_item_id="Company")
+                    workstation_navigation(module, role)
+                    visible = {n for _, n in targets[count:]}
+                    self.assertEqual({i["id"] for i in module["items"]}, visible)
+                    self.assertEqual({i["id"] for s in module["navigation"] for i in s["children"]}, visible)
+                    self.assertEqual(module.get("default_item_id"), targets[count][1] if visible else None)
+
+    def test_single_job_api_entry_checks_follow_menu_policy(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from rehab.console_menu import (
+            CHARGING, DISPATCH, DOCTOR_WORKSTATION, INTAKE_PROFILES, ROSTER_SLOT,
+            THERAPIST_STATION, TREATMENT_BOOKING, require_workstation,
+        )
+        from rehab.role_catalog import BILLING, BOOKING, LEAD, PHYSICIAN, THERAPIST
+
+        def deny(message, error):
+            raise error(message)
+
+        fake = SimpleNamespace(session=SimpleNamespace(user="user"), throw=deny, PermissionError=PermissionError)
+        permissions = SimpleNamespace(roles=lambda: jobs)
+        allowed = {
+            BOOKING: {INTAKE_PROFILES[0], TREATMENT_BOOKING},
+            PHYSICIAN: {INTAKE_PROFILES[0], DOCTOR_WORKSTATION},
+            THERAPIST: {THERAPIST_STATION},
+            BILLING: {CHARGING},
+            LEAD: {DISPATCH, ROSTER_SLOT, TREATMENT_BOOKING},
+        }
+        with patch.dict(sys.modules, {"frappe": fake, "rehab.charge_access": permissions}):
+            for job, targets in allowed.items():
+                jobs = {job}
+                for target in set.union(*allowed.values()):
+                    with self.subTest(job=job, target=target):
+                        if target in targets:
+                            require_workstation(target)
+                        else:
+                            with self.assertRaises(PermissionError):
+                                require_workstation(target)
+            jobs = {PHYSICIAN, BOOKING}
+            require_workstation(DOCTOR_WORKSTATION)
+            require_workstation(TREATMENT_BOOKING)
+            with self.assertRaises(PermissionError):
+                require_workstation(DISPATCH)
+            jobs = {BILLING, "康复系统管理员"}
+            require_workstation(DOCTOR_WORKSTATION)
+            jobs = {BILLING}
+            fake.session.user = "Administrator"
+            require_workstation(DOCTOR_WORKSTATION)
+
+    def test_multiple_jobs_union_never_adds_unrelated_or_ungranted_targets(self):
+        from rehab.role_catalog import BOOKING, THERAPIST, workstation_jobs
+        from rehab.console_menu import workstation_navigation
+
+        jobs = workstation_jobs({BOOKING, THERAPIST})
+        targets = [("Page", "rehab-treatment-workstation"), ("DocType", "Rehab Treatment Task"),
+                   ("DocType", "Patient"), ("DocType", "Sales Invoice")]
+        items = [dict(id=n, type="item", target=dict(name=n, type=t)) for t, n in targets]
+        module = dict(items=items, navigation=items)
+        workstation_navigation(module, *jobs)
+        self.assertEqual(module["items"], items[:3])
+        self.assertEqual(module["navigation"], items[:3])
+        self.assertEqual(module["default_item_id"], "rehab-treatment-workstation")
+
     def test_single_physician_menu_limits_bookmarks_and_retains_intake_sources(self):
         from rehab.console_menu import workstation_navigation
         from rehab.role_catalog import PHYSICIAN, physician_only

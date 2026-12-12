@@ -22,6 +22,9 @@ NATIVE_FIELDS = ("patient", "company", "clinical_department", "therapy_type", "r
 
 
 def access():
+    from rehab.console_menu import DOCTOR_WORKSTATION, require_workstation
+
+    require_workstation(DOCTOR_WORKSTATION)
     V.access()
     if not (A.can("Rehab Order", "read") or S.doctor()):
         A.fail("缺少康复医嘅读取或临床开立权限。", frappe.PermissionError)
