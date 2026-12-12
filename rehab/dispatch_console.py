@@ -9,6 +9,7 @@ from rehab.assessment_rules import digest
 from rehab.medical_staff import department_lead_scope
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 from rehab import treatment_execution_role as execution
+from rehab.dispatch_availability import estimates, priority
 
 ORDER_FIELDS = ("patient", "patient_name", "company", "clinical_department", "care_setting", "therapy_type", "sessions_planned", "start_date", "end_date", "frequency", "clinical_notes", "status", "patient_encounter", "inpatient_record")
 ITEM_FIELDS = ("rehab_order", "company", "department", "patient", "origin_team", "status", "returned_to", "returned_at", "assigned_to", "assigned_team", "assignment_rule", "action_by", "reason")
@@ -328,17 +329,6 @@ def teams(name,keyword=""):
     return A.no_store(sorted(options, key=lambda option: not option["recommended"]))
 
 
-def workload(doc, user):
-    result=dict(has_shift=None,visible_booked_minutes=None)
-    end=now_datetime()+timedelta(days=7)
-    if A.can("Rehab Staff Shift","read") and set(("starts_at","ends_at","therapist")).issubset(A.fields("Rehab Staff Shift",("starts_at","ends_at","therapist"))):
-        result["has_shift"]=bool(A.query("Rehab Staff Shift",fields=["name"],filters=dict(company=doc.company,department=doc.clinical_department,therapy_type=doc.therapy_type,therapist=user,enabled=1,ends_at=[">",now_datetime()],starts_at=["<",end]),limit=1))
-    if A.can("Rehab Treatment Task","read") and set(("starts_at","ends_at","assigned_to","status")).issubset(A.fields("Rehab Treatment Task",("starts_at","ends_at","assigned_to","status"))):
-        rows=A.query("Rehab Treatment Task",fields=["starts_at","ends_at"],filters=dict(company=doc.company,assigned_to=user,status=["in",["Scheduled","Accepted"]],starts_at=["between",[now_datetime(),end]]),limit=1001)
-        if len(rows)<=1000:result["visible_booked_minutes"]=int(sum((get_datetime(r.ends_at)-get_datetime(r.starts_at)).total_seconds()/60 for r in rows))
-    return result
-
-
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def people(name,team,effective_from,keyword=""):
     from rehab.team_mentoring import active_member
@@ -368,11 +358,14 @@ def people(name,team,effective_from,keyword=""):
         messages = list(frappe.local.message_log or [])
         try:
             target(doc, user, team, at, scope=scope)
-            result.append(dict(value=user,label=label,**workload(doc,user)))
+            result.append(dict(value=user, label=label))
         except (frappe.ValidationError,frappe.PermissionError):pass
         finally:frappe.local.message_log=messages
         if len(result)==50:break
-    return A.no_store(result)
+    hints = estimates(doc, team, [row["value"] for row in result], at)
+    for row in result:
+        row.update(hints[row["value"]])
+    return A.no_store(sorted(result, key=priority))
 
 
 def compile_change(data,lock=False):
@@ -406,8 +399,10 @@ def compile_change(data,lock=False):
                 if team.name!=original:A.fail("组长只能在本组分派，跨组办理需要完整分派权限。",frappe.PermissionError)
             if assigned and assigned.assigned_to==user and assigned.therapy_team==team.name and get_datetime(assigned.effective_from)==at:A.fail("分派内容未变化。")
             after=dict(team=team.name,team_label=team.team_name,therapist=user,responsibility=person_labels(doc,[user],scope).get(user,user),effective_from=str(at))
-            load=workload(doc,user);after.update(load)
-            if load["has_shift"] is not True:messages.append("未来7天尚未核实可预约班次；本次仅指定责任人，预约时重新检查排班和冲突。")
+            load = estimates(doc, team, [user], at)[user]
+            after.update(load)
+            if load["availability"] not in ("gap", "no_staff"):
+                messages.append("医嘱有效期内的近期班次尚未查到完整空档。本次仅指定责任人，预约时需重新核对排班和冲突。")
     elif action=="clear":
         if not assigned:A.fail("当前没有可解除的分派。")
         after=dict(responsibility="未分派",effective_from=str(min(get_datetime(r.effective_from) for r in context["history"])))
