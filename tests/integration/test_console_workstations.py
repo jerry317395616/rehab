@@ -1158,6 +1158,11 @@ class WorkstationTests(unittest.TestCase):
                 rpc(workstation + "get_interruption", **target)
             frappe.set_user(doctor)
             self.assertNotIn("Healthcare Administrator", frappe.get_roles())
+            self.assertNotIn("Physician", frappe.get_roles())
+            self.assertEqual(set(frappe.get_roles()).intersection(JOBS), {PHYSICIAN})
+            rows = rpc("doctor_workstation.get_context", key=key)["records"]
+            only_order, = [r for r in rows if r["kind"] == "Treatment" and r["status"] == "Authorized"]
+            self.assertIsNone(only_order["progress"])
             queue = rpc(workstation + "get_interruptions", key=key)
             self.assertEqual(queue["total"], 1)
             self.assertEqual([(r["name"], r["status"]) for r in queue["rows"]], [(task, "PendingReview")])
