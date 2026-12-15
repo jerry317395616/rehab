@@ -1,4 +1,4 @@
-"""Three-column physician console over existing visits and clinical commands.
+"""Physician workspace over existing visits and clinical commands.
 
 This module owns no patient, order, task or signature copies. The clinical V8
 commands remain the only writer, including their durable request receipts.
@@ -12,6 +12,7 @@ from frappe.utils import getdate, now_datetime
 from rehab import charge_access as A, patient_visit_console as V
 from rehab import clinical_v8_store as S, clinical_v8_api as C, clinical_v8_orders as O
 from rehab.assessment_rules import digest
+from rehab import doctor_overview as overview
 from rehab.screening_api import atomic
 from rehab.medical_staff import doctor_account
 
@@ -186,10 +187,11 @@ def native_row(doc, has_identity=None):
     if not set(NATIVE_FIELDS).issubset(A.fields("Rehab Order",NATIVE_FIELDS)):A.fail("缺少医嘱临床字段读取权限。",frappe.PermissionError)
     return dict(name=doc.name,doctype="Rehab Order",kind="Treatment",title=doc.get("rehab_order_item") or doc.therapy_type,
         status=doc.status,modified=str(doc.modified),author=doc.requested_by,reviewer=doc.clinical_reviewer,
-        date=str(doc.start_date),order_term=doc.order_term,sessions=doc.sessions_planned,
+        created_at=str(doc.creation),date=str(doc.start_date),order_term=doc.order_term,sessions=doc.sessions_planned,
         order_items=[dict(kind="Treatment", order_item=doc.get("rehab_order_item"), therapy_type=doc.therapy_type,
                           start_date=str(doc.start_date) if doc.start_date else None,
-                          end_date=str(doc.end_date) if doc.end_date else None, sessions=doc.sessions_planned)],
+                          end_date=str(doc.end_date) if doc.end_date else None, sessions=doc.sessions_planned,
+                          **overview.schedule_fields(doc.get("prescription_json")))],
         can_review=bool(has_identity and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
         can_cancel=bool(has_identity and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
         can_edit=bool(has_identity and S.doctor() and doc.requested_by==frappe.session.user and doc.status in ("Draft","Rejected") and A.can("Rehab Order","write",doc)),
@@ -220,7 +222,7 @@ def workspace_row(doc, visible_orders=None, visible_assessments=None, has_identi
         has_identity = bool(identities())
     row=S.public(doc)
     direct = doc.kind == "AssessmentOrder" and row.get("content", {}).get("issue_method") == "Direct" and doc.author == frappe.session.user
-    row.update(doctype=S.RECORD,
+    row.update(doctype=S.RECORD,created_at=str(doc.creation),
         title=(row.get("content",{}).get("item",{}).get("template") or doc.title),
         can_edit=bool(author_allowed(doc, has_identity) and doc.status in ("Draft","Returned")),
         can_review=bool(has_identity and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
@@ -245,7 +247,8 @@ def workspace_row(doc, visible_orders=None, visible_assessments=None, has_identi
                 return None
     summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
                       "template", "stage", "due_date")
-    row["order_items"] = [{key: item.get(key) for key in summary_fields}
+    row["order_items"] = [dict({key: item.get(key) for key in summary_fields},
+                               **overview.schedule_fields(item.get("prescription")))
                           for item in items if isinstance(item, dict) and item.get("kind") in KINDS]
     return row
 
@@ -299,6 +302,9 @@ def _add_progress(visit, rows):
             continue
         if progress["used"] <= progress["planned"]:
             row["progress"] = {k: progress[k] for k in ("completed", "planned", "reserved", "remaining")}
+            row["execution_stage"] = overview.execution_stage(bookings, progress)
+    quiet(lambda: overview.live_stages(visit, orders.values(), tasks), validation=True)
+    quiet(lambda: overview.routing_stages(orders.values(), now_datetime()), validation=True)
 
 
 def records(doc, has_identity=None):
@@ -344,9 +350,11 @@ def get_context(key):
     history=[]
     if A.can("Rehab Assessment Task","read"):
         from rehab.assessment_api import _read_task,_public_task
-        for row in A.query("Rehab Assessment Task",fields=["name"],filters={"patient":doc.patient,"company":doc.company,"status":"Completed"},order_by="creation desc",limit=21):
+        order_by = "assessed_at desc,creation desc" if A.fields("Rehab Assessment Task", ["assessed_at"]) else "creation desc"
+        for row in A.query("Rehab Assessment Task",fields=["name"],filters={"patient":doc.patient,"company":doc.company,"status":"Completed"},order_by=order_by,limit=21):
             task=quiet(lambda:_public_task(_read_task(row.name)))
-            if task:history.append({k:task.get(k) for k in ("name","assessment_template","stage","status","assessed_at","inpatient_record","patient_encounter")})
+            if task:
+                history.append(overview.assessment_point(task))
     return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc, has_identity),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
 
 

@@ -973,7 +973,14 @@ class WorkstationTests(unittest.TestCase):
             frappe.set_user("Administrator")
             def progress():
                 rows = rpc("doctor_workstation.get_context", key=key)["records"]
-                return next(row["progress"] for row in rows if row["name"] == order)
+                entry = next(row for row in rows if row["name"] == order)
+                if entry["progress"] is None:
+                    self.assertIsNone(entry.get("execution_stage"))
+                elif completed:
+                    self.assertEqual(entry["execution_stage"], "Completed")
+                elif reserved:
+                    self.assertEqual(entry["execution_stage"], "Scheduled")
+                return entry["progress"]
 
             with patch.object(station, "identities", wraps=station.identities) as lookups:
                 self.assertEqual(progress(), dict(planned=1, reserved=reserved, completed=completed,
@@ -1125,6 +1132,9 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user(doctor.user_id)
         history = rpc("doctor_workstation.get_context", key=key)["assessment_history"]
         self.assertEqual([(row["name"], row["patient_encounter"]) for row in history], [(task_id, key[3:])])
+        self.assertEqual(history[0]["total_score"], 2)
+        self.assertTrue(history[0]["series_key"])
+        self.assertNotIn("responses", history[0])
         reviewed = rpc("doctor_workstation.get_assessment", name=task_id)["task"]
         self.assertEqual((reviewed["status"], reviewed["docstatus"], reviewed["total_score"]), ("Completed", 1, 2))
         self.assertEqual((reviewed["submitted_by"], reviewed["assessment_template"]), (therapist, template.name))
