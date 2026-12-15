@@ -1,0 +1,103 @@
+{
+  "doctype": "DocType",
+  "name": "Rehab Physician Note",
+  "module": "Rehab",
+  "custom": 0,
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "allow_rename": 0,
+  "track_changes": 0,
+  "field_order": [
+    "patient",
+    "company",
+    "encounter_key",
+    "author",
+    "note_key",
+    "revision",
+    "revision_key",
+    "status",
+    "payload_json",
+    "payload_digest"
+  ],
+  "fields": [
+    {
+      "fieldname": "patient",
+      "label": "patient",
+      "fieldtype": "Link",
+      "options": "Patient",
+      "read_only": 1,
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "company",
+      "label": "company",
+      "fieldtype": "Link",
+      "options": "Company",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "encounter_key",
+      "label": "encounter_key",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "author",
+      "label": "author",
+      "fieldtype": "Link",
+      "options": "User",
+      "read_only": 1,
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "note_key",
+      "label": "note_key",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "revision",
+      "label": "revision",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "revision_key",
+      "label": "revision_key",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "status",
+      "label": "status",
+      "fieldtype": "Select",
+      "options": "Draft\nCompleted",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "payload_json",
+      "label": "payload_json",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "payload_digest",
+      "label": "payload_digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    }
+  ],
+  "permissions": []
+}

@@ -713,6 +713,54 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(len(current["records"]), 1)
         order = orders[0].name
         self.assertIn(project["value"], rpc("doctor_library.picker", **library_args)["recent"])
+        frappe.set_user("Administrator")
+        category = post_fields("medical_templates.save_category", values={"company":company,"category_title":label})
+        frappe.set_user(doctor.user_id)
+        draft_chart = post_fields("medical_templates.save", values=dict(template_title=label, company=company,
+            scope="Personal", document_kind="Chart", category=category["name"],
+            body="患者 {{patient_name}} · 就诊 {{encounter}}"))
+        published = post_fields("medical_templates.transition", name=draft_chart["name"],
+            expected=str(draft_chart["modified"]), action="publish")
+        chart_args = dict(patient=patient, key=key)
+        rendered = rpc("physician_chart.preview_template", **chart_args, name=published["name"],kind="Chart")
+        self.assertIn(key[3:], rendered["html"])
+        self.assertNotIn("{{", rendered["html"])
+        chart = rpc("physician_chart.workspace", **chart_args)
+        self.assertTrue(chart["writable"])
+        self.assertEqual(chart["identity"]["patient"], patient)
+        self.assertEqual(chart["history"], [])
+        self.assertIn(published["name"], [t["value"] for t in chart["templates"]])
+        refs = rpc("physician_chart.references", **chart_args, kind="order")["rows"]
+        self.assertEqual([r["name"] for r in refs], [order])
+        ref = {field: refs[0][field] for field in ("name", "stamp", "kind")}
+        note = dict(**chart_args, client_id=uuid4().hex, expected=0, title="门诊康复病历", complete=False,
+                    html="<p>初始正文</p>", refs=[ref], template=rendered["template"])
+        saved = post("physician_chart.save", **note)
+        self.assertEqual(saved["revision"], 1)
+        self.assertEqual(post("physician_chart.save", **note)["revision"], 1)
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.save", **{**note, "html":"<p>冲突</p>"})
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.save", **{**note, "expected":1,"refs":[dict(ref, stamp="bad")]})
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.save", **{**note, "expected":1,"html":"<img src=x>"})
+        args = dict(**chart_args, note_key=saved["note_key"])
+        note.update(expected=1,html="<h2>查体</h2><p>第二版</p>")
+        self.assertEqual(post("physician_chart.save", **note)["revision"], 2)
+        first = rpc("physician_chart.detail", **args, revision=1)
+        self.assertEqual(first["html"], "<p>初始正文</p>")
+        self.assertEqual(first["refs"][0]["name"],order)
+        self.assertEqual(len(first["versions"]),2)
+        self.assertEqual(first["client_id"],note["client_id"])
+        frappe.set_user(nurse.user_id)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("physician_chart.detail", **args)
+        frappe.set_user(doctor.user_id)
+        note.update(expected=2,complete=True)
+        self.assertEqual(post("physician_chart.save", **note)["status"], "Completed")
+        self.assertFalse(rpc("physician_chart.detail", **args)["editable"])
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.save", **{**note,"expected":3,"complete":False})
         self.assertEqual(rpc("doctor_library.history", **library_args), [])
         self.assertIn("progress", current["records"][0])
         self._verify_progress(key, order, reserved=0, completed=0)
@@ -796,6 +844,10 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user(doctor.user_id)
         prior = rpc("doctor_library.history", key=followup["key"], care_setting="Outpatient")
         self.assertEqual([r["name"] for r in prior], [order])
+        history = rpc("physician_chart.workspace", key=followup["key"], patient=patient)["history"]
+        self.assertEqual([r["note_key"] for r in history],[saved["note_key"]])
+        self.assertEqual(rpc("physician_chart.older", key=followup["key"], patient=patient,offset="25")["history"],[])
+        self.assertEqual(rpc("physician_chart.references", key=followup["key"], patient=patient, kind="order")["rows"],[])
         self.assertEqual(prior[0]["schedule"]["period_limit"], 1)
         self.assertNotIn("risk", prior[0]["schedule"])
         self.assertNotIn("notes", prior[0])
@@ -974,6 +1026,25 @@ class WorkstationTests(unittest.TestCase):
         self.assertFalse(detail["can_arrive"])
         session = self._execute_appointment(task, patient, episode, key, label, selected, doctor.user_id)
         self._verify_progress(key, order, reserved=0, completed=1, physician=doctor.user_id)
+        previous_actor=frappe.session.user
+        frappe.set_user(doctor.user_id)
+        if "Physician" not in frappe.get_roles():
+            with self.assertRaises(frappe.PermissionError):
+                rpc("physician_chart.references", patient=patient, key=key, kind="session")
+            frappe.set_user("Administrator")
+            frappe.get_doc("User", doctor.user_id).add_roles("Physician")
+            frappe.clear_cache(user=doctor.user_id)
+            frappe.set_user(doctor.user_id)
+        cited_sessions = rpc("physician_chart.references", patient=patient, key=key, kind="session")["rows"]
+        if not cited_sessions:
+            # Native physician access may be owner-only. Share this single synthetic test session.
+            from frappe.share import add as share
+            frappe.set_user("Administrator")
+            share("Therapy Session", session, doctor.user_id, read=1, notify=0)
+            frappe.set_user(doctor.user_id)
+            cited_sessions = rpc("physician_chart.references", patient=patient, key=key, kind="session")["rows"]
+        self.assertIn(session, [r["name"] for r in cited_sessions])
+        frappe.set_user(previous_actor)
         self._operations_grant()
         stats = rpc("workstation_summary.get_operations", company=company, department=dept.name, days="7")
         self.assertEqual(set(stats), {
@@ -1168,6 +1239,9 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual((reviewed["status"], reviewed["docstatus"], reviewed["total_score"]), ("Completed", 1, 2))
         self.assertEqual((reviewed["submitted_by"], reviewed["assessment_template"]), (therapist, template.name))
         self.assertEqual(reviewed["conclusion"], answers["conclusion"])
+        cited = rpc("physician_chart.references", patient=reviewed["patient"],key=key,kind="assessment")["rows"]
+        self.assertIn(task_id,[r["name"] for r in cited])
+        self.assertIn(answers["conclusion"],cited[0]["body"])
         self.assertEqual(reviewed["recommendations"], answers["recommendations"])
 
     def _interruption(self, task, key, doctor, detail, perform, clock):

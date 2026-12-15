@@ -19,8 +19,8 @@ from rehab.system_admin_bootstrap import ROLE as SYSTEM_ADMIN_ROLE
 TEMPLATE = "Rehab Medical Template"
 CATEGORY = "Rehab Medical Template Category"
 SCOPES = ("Personal", "Department")
-KINDS = ("Communication", "Plan", "Consent", "Treatment")
-TEXT_LIMITS = {"Communication": 10000, "Plan": 10000, "Consent": 4000, "Treatment": 4000}
+KINDS = ("Chart", "Communication", "Plan", "Consent", "Treatment")
+TEXT_LIMITS = {"Chart": 10000, "Communication": 10000, "Plan": 10000, "Consent": 4000, "Treatment": 4000}
 KIND_SQL = "COALESCE(NULLIF(document_kind,''),'Communication')"
 STATES = ("Draft", "In Review", "Rejected", "Published", "Superseded", "Withdrawn", "Discarded")
 AUTHORS = {"Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
@@ -393,7 +393,7 @@ def usable(company, department, kind="Communication"):
 def document_options(patient, encounter, episode=None, template=None, kind="Communication"):
     access()
     kind = document_kind(kind)
-    if kind == "Treatment":
+    if kind in ("Treatment","Chart"):
         deny()
     if kind == "Plan":
         from rehab import clinical_v8_store as source
