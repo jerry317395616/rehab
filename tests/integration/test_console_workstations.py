@@ -614,6 +614,8 @@ class WorkstationTests(unittest.TestCase):
         self.assertNotIn("completion_blocker", rows[0])
         with self.assertRaises(frappe.PermissionError):
             rpc("doctor_workstation.get_context", key=key)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("doctor_library.picker", key=key, care_setting="Outpatient")
         frappe.set_user(doctor.user_id)
         choices = rpc("doctor_workstation.get_patient_choices", keyword=patient)["data"]
 
@@ -644,6 +646,19 @@ class WorkstationTests(unittest.TestCase):
         )
 
         selected = linked[0]
+        library_args = dict(key=key, care_setting="Outpatient")
+        library = rpc("doctor_library.picker", **library_args)
+        self.assertIn(project["value"], [p["value"] for p in library["projects"]])
+        self.assertEqual(rpc("doctor_library.history", **library_args), [])
+        self.assertIn("bundles", rpc("doctor_library.packages", **library_args))
+        fav = post("doctor_library.preference", **library_args, action="favorite", version=library["version"], project=project["value"])
+        self.assertIn(project["value"], fav["favorites"])
+        bundle = post("doctor_library.preference", **library_args, action="save", version=fav["version"],
+                      title="验收项目组合", projects=[project["value"]])
+        self.assertEqual(rpc("doctor_library.picker", **library_args)["bundles"], bundle["bundles"])
+        with self.assertRaises(frappe.ValidationError):
+            post("doctor_library.preference", **library_args, action="remove", version=fav["version"], id=bundle["bundles"][0]["id"])
+        post("doctor_library.preference", **library_args, action="remove", version=bundle["version"], id=bundle["bundles"][0]["id"])
         day = now.date() + timedelta(days=1)
         item = dict(
             kind="Treatment",
@@ -697,6 +712,8 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual([r.status for r in orders], ["Authorized"])
         self.assertEqual(len(current["records"]), 1)
         order = orders[0].name
+        self.assertIn(project["value"], rpc("doctor_library.picker", **library_args)["recent"])
+        self.assertEqual(rpc("doctor_library.history", **library_args), [])
         self.assertIn("progress", current["records"][0])
         self._verify_progress(key, order, reserved=0, completed=0)
         therapist = practitioner(THERAPIST, "Therapist").user_id
@@ -770,7 +787,19 @@ class WorkstationTests(unittest.TestCase):
         preview = post("patient_visit_console.preview_complete", **finish)
         completed = post("patient_visit_console.confirm_complete", token=preview["token"])
         self.assertEqual(completed["key"], key)
-
+        frappe.set_user(nurse.user_id)
+        followup, _ = save("patient_visit_console", dict(
+            patient=patient, company=company, practitioner=doctor.name, appointment_type=appointment.name,
+            encounter_date=str(now.date()), encounter_time=str(now.time()), rehab_visit_type="复诊",
+            rehab_visit_reason="隔离站核对历史引用",
+        ))
+        frappe.set_user(doctor.user_id)
+        prior = rpc("doctor_library.history", key=followup["key"], care_setting="Outpatient")
+        self.assertEqual([r["name"] for r in prior], [order])
+        self.assertEqual(prior[0]["schedule"]["period_limit"], 1)
+        self.assertNotIn("risk", prior[0]["schedule"])
+        self.assertNotIn("notes", prior[0])
+        self.assertNotIn("clinical_reviewer", prior[0])
         frappe.set_user(lead)
         self.assertEqual(self._counts()["dispatch"], 1)
         plan = post(

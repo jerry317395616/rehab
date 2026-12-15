@@ -439,7 +439,7 @@ def project_care_field(doc, care_setting):
     return CARE[care_setting]
 
 
-def treatment_project_choices(keyword, care_field, selected):
+def treatment_project_choices(keyword, care_field, selected, *, directory=False):
     from rehab.project_availability import active_filters
     from rehab.prescription_rules import project_duration
     from rehab.therapy_catalog import DURATION_RANGE, TYPE
@@ -449,14 +449,15 @@ def treatment_project_choices(keyword, care_field, selected):
     if not set(filters).issubset(A.fields(TYPE, tuple(filters))):
         A.fail("缺少治疗项目状态或适用场景字段权限。", frappe.PermissionError)
     labels = A.fields(TYPE, ("rehab_display_label", "rehab_treatment_code", "therapy_type"))
+    grouping = A.fields(TYPE, ("rehab_category_ref", "rehab_category", "rehab_search_code")) if directory else []
     duration_fields = ("default_duration", *DURATION_RANGE)
     has_duration = set(duration_fields).issubset(A.fields(TYPE, duration_fields))
-    fields = ["name", *labels, *(duration_fields if has_duration else ())]
+    fields = ["name", *labels, *grouping, *(duration_fields if has_duration else ())]
     pattern = A.like(keyword)
     rows = A.query(
         TYPE, fields=fields, filters=filters,
         or_filters={field: ["like", pattern] for field in ("name", *labels)} if keyword else None,
-        limit=50, order_by="name",
+        limit=None if directory else 50, order_by="name",
     )
     if selected and selected not in {row.name for row in rows}:
         rows.extend(A.query(TYPE, fields=fields, filters={**filters, "name": selected}, limit=1))
@@ -465,6 +466,8 @@ def treatment_project_choices(keyword, care_field, selected):
         label = row.get("rehab_display_label") or row.get("therapy_type") or row.name
         code = row.get("rehab_treatment_code") or row.name
         choice = dict(value=row.name, label=f"{label} · {code}" if code != label else label)
+        if directory:
+            choice.update({field: row.get(field) for field in grouping})
         if has_duration:
             try:
                 choice['duration_defaults'] = project_duration(*(row.get(field) for field in duration_fields))
