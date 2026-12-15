@@ -140,6 +140,39 @@ class AssessmentContextTests(unittest.TestCase):
         self.task.assessed_at='2026-10-25 12:00:00'
         with self.assertRaises(ValueError):self.rules.validate_time(self.task)
 
+    def test_only_current_explicit_reassessment_binding_accepts_another_outpatient_date(self):
+        import json
+        from rehab.patient_episode_rules import EPISODE, LINK, active_key, source_digest, source_identity
+        self.task.update(name='T',stage='Interim',inpatient_record=None,patient_encounter='PE',
+                         care_setting='Outpatient',status='In Progress',docstatus=0)
+        self.pe.encounter_date='2026-10-24'
+        identity=source_identity('assessments',self.task)
+        link=Record(active_key=active_key(identity),status='Active',patient='P',company='C',
+                    section='assessments',match_basis='Matched',source_name='T',source_json=json.dumps(identity),
+                    source_digest=source_digest(identity),episode='E')
+        episode=Record(name='E',status='Active',patient='P',company='C',encounter_key='pe:PE',
+                       starts_on='2026-10-25',ends_on='2026-10-26')
+        def source(dt,filters,fields,as_dict,for_update):
+            self.assertTrue(for_update)
+            row={LINK:link,EPISODE:episode}[dt]
+            if all(row.get(k)==v for k,v in filters.items()):
+                return row
+        self.rules.frappe.db.get_value=source
+        for stage in ('Interim','Final'):
+            self.task.stage=stage
+            self.rules.validate_time(self.task,require=True,writing=True)
+        for row,changes in [
+            (self.task,dict(stage='Initial',patient='other',company='other',name='another',context_schema=None)),
+            (self.pe,dict(encounter_date='2026-10-27',docstatus=2)),
+            (episode,dict(name='OTHER',patient='other',company='other',encounter_key='pe:OTHER',
+                          status='Closed',starts_on='2026-10-27',ends_on='2026-10-25')),
+            (link,dict(episode='OTHER',status='Withdrawn',source_digest='altered',source_json='{}',
+                       active_key=None,match_basis='NeedsReview')),
+        ]:
+            for field,value in changes.items():
+                with self.subTest(field=field,value=value),patch.dict(row,{field:value}),self.assertRaises(ValueError):
+                    self.rules.validate_time(self.task,require=True,writing=True)
+
     def test_invalid_and_offset_datetimes_are_rejected(self):
         for time in ('nonsense','2026-10-26 10:00:00+04:00'):
             self.task.assessed_at=time

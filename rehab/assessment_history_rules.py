@@ -24,7 +24,7 @@ def context(task,native=None):
         raise ValueError('评估关联就诊与原生患者、机构或有效状态不一致。')
     return value
 
-def actual_time(task,native,now):
+def actual_time(task,native,now,*,verify_reassessment=None):
     actual=stamp(task.get('assessed_at'),'实际评估时间',True)
     submitted=stamp(task.get('submitted_at'),'归档时间',True)
     if submitted and submitted>now:raise ValueError('归档时间晚于当前医院时间，请核对来源。')
@@ -35,14 +35,16 @@ def actual_time(task,native,now):
         end=stamp(native.get('discharge_datetime'),'本次实际出院时间',True)
         if actual<start or end and actual>end or native.get('status')=='Discharged' and not end:raise ValueError('实际评估时间超出可核验的本次住院期间。')
     elif task.get('patient_encounter'):
-        if not native.get('encounter_date') or str(actual.date())!=str(native.get('encounter_date'))[:10]:raise ValueError('实际评估时间须属于本次门诊接诊日期。')
+        if not native.get('encounter_date') or str(actual.date())!=str(native.get('encounter_date'))[:10]:
+            if not verify_reassessment or not verify_reassessment(task,native,actual):
+                raise ValueError('实际评估时间须属于本次门诊接诊日期或已核验的复评疗程。')
     return str(actual)
 
-def record(task,native,now,complete=True):
+def record(task,native,now,complete=True,*,verify_reassessment=None):
     if complete and (task.get('status')!='Completed' or task.get('docstatus')!=1 or not task.get('submitted_at') or not task.get('submitted_by')):
         raise ValueError('历史评估及报告只能使用已实际归档的记录。')
     if task.get('stage') not in STAGES:raise ValueError('评估阶段无效。')
-    episode=context(task,native);actual=actual_time(task,native,now)
+    episode=context(task,native);actual=actual_time(task,native,now,verify_reassessment=verify_reassessment)
     snapshot=frozen_snapshot(snapshot_from_task(task))
     answers=[dict(idx=r.get('idx'),answered=r.get('answered'),score=r.get('score') if r.get('answered') else None) for r in task.get('responses') or []]
     ordered,total,details=checked_result(task,answers,complete=task.get('docstatus')==1 if advanced_rules(snapshot) is not None else complete,snapshot=snapshot)

@@ -34,7 +34,8 @@ def read(name,complete=True,mode=None,clock=None):
     access();doc=A._read_task(name)
     if mode and not doc.has_permission(mode):A._deny('当前账号缺少此评估的打印权限。')
     native=episode(doc,mode)
-    value,snapshot=checked(record,doc,native,clock or now_datetime(),complete=complete)
+    from rehab.assessment_context import permits_reassessment
+    value,snapshot=checked(record,doc,native,clock or now_datetime(),complete=complete,verify_reassessment=permits_reassessment)
     if native:
         facts={k:str(native.get(k)) if native.get(k) is not None else None for k in sorted(EPISODE_FIELDS[native.doctype]|{'name','modified','docstatus'})}
         from rehab.assessment_rules import digest

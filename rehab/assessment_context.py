@@ -1,4 +1,5 @@
 """Explicit episode links and actual assessment time; historical records stay unbound."""
+import json
 from rehab.function_access import business_functions
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
@@ -98,7 +99,48 @@ def validate_binding(patient, company, care_setting, inpatient_record=None, pati
             frappe.throw('住院或床旁评估不能关联门诊接诊。')
 
 
-def validate_time(doc, require=False):
+def permits_reassessment(doc, pe, actual, *, writing=False):
+    """Check the task's own verified episode. Never infer membership from a date or patient."""
+    if (not doc.get('name') or doc.get('stage') not in ('Interim','Final')
+            or doc.get('context_schema') != SCHEMA or doc.get('care_setting') != 'Outpatient'
+            or doc.get('inpatient_record') or not doc.get('patient_encounter')
+            or not pe or not pe.get('encounter_date') or pe.get('docstatus') == 2
+            or pe.get('status') == 'Cancelled'
+            or (doc.get('patient_encounter'), doc.get('patient'), doc.get('company')) !=
+               (pe.get('name'),pe.get('patient'),pe.get('company'))
+            or getdate(actual) <= getdate(pe.get('encounter_date'))):
+        return False
+    from rehab.patient_episode_rules import EPISODE, LINK, active_key, source_digest, source_identity
+    identity = source_identity('assessments', doc)
+    digest = source_digest(identity)
+    # A single active_key represents one document. Only inspect its binding,
+    # without exposing the episode or granting the assignee patient-centre access.
+    link = frappe.db.get_value(LINK, {'active_key': active_key(identity), 'status':'Active',
+        'patient':doc.patient,'company':doc.company,'match_basis':'Matched',
+        'section':'assessments','source_name':doc.name,'source_digest':digest},
+        ['episode','source_json'],as_dict=True,for_update=writing)
+    if not link:
+        return False
+    try:
+        if source_digest(json.loads(link.source_json)) != digest:
+            return False
+    except (ValueError,TypeError):
+        return False
+    episode = frappe.db.get_value(EPISODE, {'name':link.episode, 'patient':doc.patient,
+        'company':doc.company,'encounter_key':identity['encounter_key']},
+        ['status','starts_on','ends_on','closed_at'], as_dict=True,for_update=writing)
+    if not episode or not episode.starts_on or not episode.ends_on:
+        return False
+    if episode.status != 'Active':
+        # Already submitted assessments remain readable after normal closure.
+        if (writing or episode.status!='Closed' or not episode.closed_at
+                or doc.get('status')!='Completed' or doc.get('docstatus')!=1
+                or not doc.get('submitted_at') or get_datetime(doc.submitted_at)>get_datetime(episode.closed_at)):
+            return False
+    return getdate(episode.starts_on) <= getdate(actual) <= getdate(episode.ends_on)
+
+
+def validate_time(doc, require=False, *, writing=False):
     value = doc.get('assessed_at')
     if not value:
         if require:
@@ -123,6 +165,10 @@ def validate_time(doc, require=False):
     if doc.get('patient_encounter'):
         pe = frappe.get_doc('Patient Encounter', doc.patient_encounter)
         if not pe.encounter_date or getdate(actual) != getdate(pe.encounter_date):
+            if permits_reassessment(doc, pe, actual, writing=writing):
+                return
+            if doc.get('stage') in ('Interim','Final'):
+                frappe.throw('跨日复评须在原就诊已关联的有效疗程内。请由医师在诊疗概览中核对评估任务的疗程关联和日期。')
             frappe.throw('实际评估日期须与关联门诊接诊日期一致。')
 
 
@@ -134,4 +180,4 @@ def validate_document(doc, operation):
         role = doc.get('assigned_role') if doc.get('assigned_to') == user else None
         validate_binding(doc.patient, doc.company, doc.care_setting, doc.get('inpatient_record'),
                          doc.get('patient_encounter'), user=user, assigning=operation == 'assign', assigned_role=role)
-        validate_time(doc, require=operation == 'submit' and doc.get('context_schema') == SCHEMA)
+        validate_time(doc, writing=True, require=operation == 'submit' and doc.get('context_schema') == SCHEMA)

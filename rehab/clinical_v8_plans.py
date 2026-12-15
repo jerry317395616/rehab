@@ -5,6 +5,7 @@ from frappe.utils import getdate,get_datetime,now_datetime,nowdate
 from rehab import clinical_v8_store as S
 from rehab.clinical_v8_rules import rows,text,interval
 from rehab.protocol_api import version
+from rehab.assessment_rules import digest
 from rehab.project_availability import require_active
 
 
@@ -121,8 +122,8 @@ def preview(action,data):
         doc=S.read(data['name']);value=json.loads(doc.content_json)
         tasks=[]
         if doc.patient:
-            archive=S.V.archive(doc.patient,doc.encounter_key,doc.patient_episode or None,tab='orders')
-            tasks=archive.get('treatments',{})
+            S.V.guard('02')
+            tasks=S.plain(S.V.record_rows(doc.patient,doc.encounter_key,'treatments',doc.patient_episode or None))
         return dict(original=S.public(doc),proposed=data.get('content'),tasks=tasks,
             notice='调整仅生成新版本与待处理清单，已执行记录、原医嘱及原排程不被重写。',token=digest([doc.name,str(doc.modified),data.get('content'),tasks]))
     if action=='templates':

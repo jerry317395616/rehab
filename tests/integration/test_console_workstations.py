@@ -803,6 +803,213 @@ class WorkstationTests(unittest.TestCase):
         )
 
         self._assess(create, label, key, patient, doctor, therapist, day, now)
+        # A plan is a clinical proposal. Only the original order should exist after review and revision.
+        path = dict(patient=patient, key=key, episode=episode["name"])
+        snapshot = rpc("doctor_pathway.workspace", **path)
+        self.assertEqual(snapshot["chart"]["completed"], 1)
+        self.assertEqual(snapshot["focus"], episode["name"])
+        self.assertEqual([a["stage"] for a in snapshot["reports"]], ["Initial"])
+        base = snapshot["reports"][0]["name"]
+        post(
+            "patient_course_console.save_goal",
+            **source,
+            episode=episode["name"],
+            request=str(uuid4()),
+            goal=dict(
+                title="隔离目标",
+                goal_type="Short Term",
+                description="核对基线",
+                baseline=base,
+                method="评估",
+                due_on=str(day),
+                baseline_observation="初评",
+                target="复评",
+            ),
+        )
+        (goal,) = rpc("doctor_pathway.workspace", **path)["goals"]
+        item = dict(
+            therapy_type=project["value"],
+            sessions=1,
+            starts_on=str(now.date()),
+            ends_on=str(day),
+            team=team,
+            responsible_role="Rehab Therapist",
+            purpose="隔离验收",
+            resource="项目资质",
+            frequency="每天一次",
+        )
+        plan = dict(
+            title="隔离方案",
+            goals=[goal["name"]],
+            items=[item],
+            starts_on=str(now.date()),
+            ends_on=str(day),
+            review_on=str(day),
+            assessment=base,
+        )
+        first_args = dict(**path, action="plan_save", plan=plan, request=str(uuid4()))
+        saved_plan = post("doctor_pathway.change", **first_args)
+        self.assertEqual(saved_plan["name"], post("doctor_pathway.change", **first_args)["name"])
+        with self.assertRaises(frappe.ValidationError):
+            post(
+                "doctor_pathway.change",
+                **path,
+                action="plan_submit",
+                name=saved_plan["name"],
+                modified=saved_plan["modified"],
+                reviewer=doctor.user_id,
+                request=str(uuid4()),
+            )
+        second_doctor = practitioner(PHYSICIAN, "Doctor")
+        # The disposable reviewer needs authorized access to this patient's baseline report.
+        frappe.get_doc("User", second_doctor.user_id).add_roles("Physician")
+        frappe.get_doc(
+            dict(
+                doctype="User Permission",
+                user=second_doctor.user_id,
+                allow="Healthcare Practitioner",
+                for_value=doctor.name,
+                apply_to_all_doctypes=1,
+            )
+        ).insert()
+        frappe.get_doc(
+            dict(
+                doctype="Rehab Individual Authorization",
+                account=second_doctor.user_id,
+                function_key="Rehab Clinical Reviewer",
+                enabled=1,
+                reason="隔离验收方案复核",
+            )
+        ).insert()
+        frappe.clear_cache(user=second_doctor.user_id)
+        frappe.set_user(doctor.user_id)
+        self.assertEqual(
+            rpc(
+                "doctor_pathway.reviewers",
+                **path,
+                name=saved_plan["name"],
+                keyword=second_doctor.user_id,
+            ),
+            [],
+        )
+        with self.assertRaises(frappe.PermissionError):
+            post(
+                "doctor_pathway.change",
+                **path,
+                action="plan_submit",
+                name=saved_plan["name"],
+                modified=saved_plan["modified"],
+                reviewer=second_doctor.user_id,
+                request=str(uuid4()),
+            )
+        frappe.set_user("Administrator")
+        frappe.get_doc(
+            dict(
+                doctype="Rehab Individual Authorization",
+                account=second_doctor.user_id,
+                function_key="Rehab Auditor",
+                enabled=1,
+                reason="隔离验收查阅评估",
+            )
+        ).insert()
+        frappe.clear_cache(user=second_doctor.user_id)
+        frappe.set_user(doctor.user_id)
+        self.assertIn(
+            second_doctor.user_id,
+            [
+                r["value"]
+                for r in rpc(
+                    "doctor_pathway.reviewers",
+                    **path,
+                    name=saved_plan["name"],
+                    keyword=second_doctor.user_id,
+                )
+            ],
+        )
+
+        def evaluate_goal(stage):
+            observed = now_datetime()
+            self._assess(create, label + stage, key, patient, doctor, therapist, day, observed, stage, episode["name"])
+            snapshot = rpc("doctor_pathway.workspace", **path)
+            (assessment,) = [r for r in snapshot["reports"] if r["stage"] == stage]
+            post(
+                "doctor_pathway.change",
+                **path,
+                action="goal_evaluate",
+                name=goal["name"],
+                modified=snapshot["goals"][0]["modified"],
+                request=str(uuid4()),
+                evaluation=dict(
+                    assessment=assessment["name"],
+                    observation=stage,
+                    observed_at=str(observed),
+                    outcome="Achieved",
+                    recommendations="隔离复核",
+                ),
+            )
+            self.assertEqual(
+                rpc("doctor_pathway.workspace", **path)["goals"][0]["evaluation"]["observation"],
+                stage,
+            )
+            return assessment
+
+        for turn in range(2):
+            token = None
+            if turn:
+                current = rpc("doctor_pathway.workspace", **path)["plans"][0]
+                self.assertEqual(current["status"], "Effective")
+                self.assertTrue(current["can_revise"])
+                interim = evaluate_goal("Interim")
+                saved_plan = post(
+                    "doctor_pathway.change",
+                    **path,
+                    action="plan_save",
+                    previous=current["name"],
+                    modified=current["modified"],
+                    plan={**plan, "reason": "隔离调整", "title": "新版", "assessment": interim["name"]},
+                    request=str(uuid4()),
+                )
+                token = rpc("doctor_pathway.impact", **path, name=saved_plan["name"])["token"]
+            submitted = post(
+                "doctor_pathway.change",
+                **path,
+                action="plan_submit",
+                name=saved_plan["name"],
+                modified=saved_plan["modified"],
+                token=token,
+                reviewer=second_doctor.user_id,
+                request=str(uuid4()),
+            )
+            frappe.set_user(second_doctor.user_id)
+            pending = rpc("doctor_pathway.workspace", **path)["plans"][0]
+            self.assertTrue(pending["reviewable"])
+            decision = post(
+                "doctor_pathway.change",
+                **path,
+                action="plan_review",
+                decision="approve",
+                note="已核对",
+                name=saved_plan["name"],
+                modified=submitted["modified"],
+                request=str(uuid4()),
+            )
+            self.assertEqual(decision["status"], "Effective")
+            frappe.set_user(doctor.user_id)
+        self.assertEqual(
+            sorted(p["status"] for p in rpc("doctor_pathway.workspace", **path)["plans"]),
+            ["Effective", "Superseded"],
+        )
+        self.assertEqual(frappe.db.count("Rehab Order", filters={"patient": patient}), 1)
+        with self.assertRaises(frappe.ValidationError):
+            post(
+                "doctor_pathway.change",
+                **path,
+                action="goal_evaluate",
+                name=goal["name"],
+                modified=rpc("doctor_pathway.workspace", **path)["goals"][0]["modified"],
+                evaluation={"assessment": base},
+                request=str(uuid4()),
+            )
         arguments = dict(
             **source,
             episode=episode["name"],
@@ -1044,6 +1251,55 @@ class WorkstationTests(unittest.TestCase):
             frappe.set_user(doctor.user_id)
             cited_sessions = rpc("physician_chart.references", patient=patient, key=key, kind="session")["rows"]
         self.assertIn(session, [r["name"] for r in cited_sessions])
+        tracking = rpc("doctor_pathway.tracking", patient=patient, key=key, name=order)
+        self.assertEqual([r["name"] for r in tracking["sessions"]], [session])
+        # Check the final report is associated before closing the same course.
+        self.assertIsNone(tracking["tasks"])
+        frappe.set_user("Administrator")
+        unrestricted = rpc("doctor_pathway.tracking", patient=patient, key=key, name=order)
+        self.assertIn(task, [r["name"] for r in unrestricted["tasks"]])
+        self.assertTrue(unrestricted["assignments"])
+        frappe.set_user(doctor.user_id)
+        scope = dict(patient=patient, encounter=key, episode=episode["name"])
+
+        def outcome(action, **values):
+            return post(
+                "patient_outcome_console.apply",
+                **scope,
+                action=action,
+                confirmed=True,
+                request=str(uuid4()),
+                **values,
+            )
+
+        assessment = evaluate_goal("Final")
+        outcome("link_assessment", name=base)
+        summary = outcome(
+            "save_summary",
+            title="隔离小结",
+            summary={
+                "assessment": "末评",
+                "goals": "目标",
+                "treatment": "经过",
+                "outcome": "疗效",
+                "followup": "门诊安排",
+            },
+        )
+        outcome("archive_summary", name=summary["name"], revision=summary["revision"])
+        latest = rpc("doctor_pathway.workspace", **path)
+        self.assertIn(assessment["name"], latest["closure"]["assessments"])
+        self.assertEqual(latest["closure"]["summaries"][0]["followup"], "门诊安排")
+        outcome("close", reason="隔离结案", expected=latest["episodes"][0]["modified"])
+        closed = rpc("doctor_pathway.workspace", **path)
+        self.assertFalse(closed["editable"])
+        self.assertEqual(closed["episodes"][0]["status"], "Closed")
+        from rehab.assessment_history_sources import read as read_report
+        read_report(assessment["name"])
+        from rehab.assessment_context import validate_time
+        with self.assertRaises(frappe.ValidationError):
+            validate_time(frappe.get_doc("Rehab Assessment Task",assessment["name"]),require=True,writing=True)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("doctor_pathway.tracking", patient=patient, key=followup["key"], name=order)
         frappe.set_user(previous_actor)
         self._operations_grant()
         stats = rpc("workstation_summary.get_operations", company=company, department=dept.name, days="7")
@@ -1146,7 +1402,7 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
 
-    def _assess(self, create, label, key, patient, doctor, therapist, day, now):
+    def _assess(self, create, label, key, patient, doctor, therapist, day, now, stage="Initial", episode=None):
         # Only the isolated fixture uses Administrator. Exercise the two standalone jobs via RPC.
         frappe.set_user("Administrator")
         parameter = create("Patient Assessment Parameter", assessment_parameter=label + "Question")
@@ -1169,7 +1425,7 @@ class WorkstationTests(unittest.TestCase):
         rule = rpc("doctor_workstation.get_review_requirement", key=key, kind="Assessment", template=template.name)
         self.assertFalse(rule["required"], rule["reason"])
         assessment = dict(
-            kind="Assessment", template=template.name, stage="Initial", due_date=str(day),
+            kind="Assessment", template=template.name, stage=stage, due_date=str(day),
             assignee=therapist, role=THERAPIST, notes="隔离验收初评",
         )
         context = rpc("doctor_workstation.get_context", key=key)["context"]
@@ -1188,15 +1444,28 @@ class WorkstationTests(unittest.TestCase):
         assessment_order, = issued["results"]
         self.assertEqual(assessment_order["status"], "Effective")
         visible = rpc("doctor_workstation.get_context", key=key)["records"]
-        self.assertEqual(
+        expected_count = {"Initial": 1, "Interim": 2, "Final": 3}[stage]
+        self.assertIn(assessment_order["name"],
             [row["name"] for row in visible if any(item["kind"] == "Assessment"
                                                    for item in row.get("order_items", []))],
-            [assessment_order["name"]],
         )
         task, = rpc(
             "doctor_workstation.get_order", name=assessment_order["name"], doctype=assessment_order["doctype"]
         )["tasks"]
         task_id = task["name"]
+        if episode:
+            params = dict(patient=patient,key=key,episode=episode)
+            current = rpc("doctor_pathway.workspace", **params)
+            self.assertIn(task_id, [r["name"] for r in current["reports"] if r["status"]=="Assigned"])
+            if stage=="Final":
+                from rehab.assessment_context import validate_time
+                pending = frappe.get_doc("Rehab Assessment Task",task_id)
+                pending.assessed_at = now
+                with self.assertRaises(frappe.ValidationError):
+                    validate_time(pending, require=True, writing=True)
+            request = dict(**params, name=task_id,request=str(uuid4()),confirmed=True)
+            link = post("doctor_pathway.link_reassessment", **request)
+            self.assertEqual(link,post("doctor_pathway.link_reassessment", **request))
         self.assertEqual((task["assigned_by"], task["assigned_to"]), (doctor.user_id, therapist))
         self.assertEqual((task["patient"], task["patient_encounter"]), (patient, key[3:]))
 
@@ -1227,11 +1496,13 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(self._counts()["assess"], 0)
         self.assertEqual(rpc(workbench + "get_tasks", **mine)["tasks"], [])
         results = rpc(workbench + "get_tasks", **mine, view="results")["tasks"]
-        self.assertEqual([(row["name"], row["status"]) for row in results], [(task_id, "Completed")])
+        self.assertEqual(len(results), expected_count)
+        self.assertIn((task_id, "Completed"), [(row["name"], row["status"]) for row in results])
 
         frappe.set_user(doctor.user_id)
         history = rpc("doctor_workstation.get_context", key=key)["assessment_history"]
-        self.assertEqual([(row["name"], row["patient_encounter"]) for row in history], [(task_id, key[3:])])
+        self.assertEqual(len(history), expected_count)
+        self.assertIn((task_id, key[3:]), [(row["name"], row["patient_encounter"]) for row in history])
         self.assertEqual(history[0]["total_score"], 2)
         self.assertTrue(history[0]["series_key"])
         self.assertNotIn("responses", history[0])
@@ -1446,4 +1717,6 @@ class WorkstationTests(unittest.TestCase):
 
         self.assertFalse(result["billing_created"])
         self.assertEqual(self._counts()["Review"], 0)
+        # Start a separate post-treatment instant for the physician's final assessment.
+        Clock.instant += timedelta(seconds=1, microseconds=123456)
         return result["therapy_session"]
