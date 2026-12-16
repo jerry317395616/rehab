@@ -349,6 +349,10 @@ def save_permissions(data):
 		fail("确认已过期或权限发生变化，请重新预览。", frappe.TimestampMismatchError)
 	for change in changes:
 		persist(change["doctype"], role.name, change["after"])
+	from rehab.role_catalog import JOBS
+	if role.name in JOBS:
+		from rehab.role_workspace import record
+		record(role.name, "业务权限", changes)
 	from frappe.core.doctype.doctype.doctype import clear_permissions_cache
 
 	def clear():

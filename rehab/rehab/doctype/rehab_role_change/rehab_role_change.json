@@ -1,0 +1,50 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Role Change",
+ "module": "Rehab",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "fields": [
+  {
+   "fieldname": "job",
+   "label": "岗位",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "event",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "account",
+   "label": "账号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot",
+   "label": "变更前后",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "job",
+  "event",
+  "account",
+  "reason",
+  "snapshot"
+ ],
+ "permissions": []
+}

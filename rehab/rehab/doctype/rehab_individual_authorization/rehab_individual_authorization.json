@@ -9,7 +9,8 @@
   "account",
   "function_key",
   "enabled",
-  "reason"
+  "reason",
+  "valid_until"
  ],
  "fields": [
   {
@@ -43,6 +44,11 @@
    "label": "授权或撤销原因",
    "fieldtype": "Small Text",
    "reqd": 1
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "授权截止日期",
+   "fieldtype": "Date"
   }
  ],
  "permissions": [

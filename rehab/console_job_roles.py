@@ -77,6 +77,8 @@ def get_role(role):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     options = management.get_options()
+    options["job_workspace"] = _restricted() or frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
+    options["jobs_only"] = _restricted()
     if _restricted() and options["can_create"]:
         options["can_create"] = frappe.db.count("Role", {"name": ["in", list(JOBS)]}) < len(JOBS)
     return options
@@ -95,10 +97,15 @@ def get_context(role):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_catalog(role):
-    if not _restricted():
-        return permissions.get_catalog(role)
-    _check(role)
+    if _restricted():
+        _check(role)
     catalog = permissions.get_catalog(role)
+    if role in JOBS:
+        from rehab.role_templates import template
+
+        catalog.update(template=template(role), label=JOBS[role])
+    if not _restricted():
+        return catalog
     return {**catalog, "label": JOBS[role],
             "objects": [row for row in catalog["objects"] if row["app"] in PERMISSION_APPS]}
 

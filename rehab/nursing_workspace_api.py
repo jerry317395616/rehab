@@ -108,7 +108,7 @@ def directory(task,kind='recipient'):
     elif kind=='recipient':N._own(doc);roles=['Rehab Physician','Rehab Clinical Reviewer']
     else:frappe.throw('人员类别无效。')
     members=frappe.get_all('Has Role',filters={'parenttype':'User','role':['in',roles]},pluck='parent',limit_page_length=5001)
-    delegated=frappe.get_all('Rehab Individual Authorization',filters={'function_key':['in',roles],'enabled':1},pluck='account',limit_page_length=5001)
+    delegated=frappe.get_all('Rehab Individual Authorization',filters={'function_key':['in',roles],'enabled':1},or_filters=[['valid_until','is','not set'],['valid_until','>=',frappe.utils.today()]],pluck='account',limit_page_length=5001)
     members=set(members).union(delegated)
     if len(members)>5000:frappe.throw('候选人员过多，请限定机构权限。')
     people=frappe.get_all('User',filters={'name':['in',members or ['__none__']],'enabled':1,'user_type':'System User'},fields=['name','full_name'],order_by='full_name,name',limit_page_length=1001)

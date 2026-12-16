@@ -11,6 +11,7 @@ import frappe
 from rehab.console.console_roles import RoleReadQuery, get_readable_role, get_role, present, require_reader
 from rehab.console.console_roles import get_roles as read_roles
 from rehab.console.navigation import NavigationPolicy
+from rehab.role_catalog import JOBS
 
 FIELDS = ("role_name", "disabled", "desk_access", "home_page", "restrict_to_domain", "two_factor_auth")
 MUTABLE = set(FIELDS) - {"role_name"}
@@ -66,9 +67,9 @@ def actions(doc, permissions):
 	return {
 		"can_edit": bool(can_edit),
 		"can_delete": bool(
-			not reserved and not self_protected and permissions["can_delete"] and doc.has_permission("delete")
+			doc.name not in JOBS and not reserved and not self_protected and permissions["can_delete"] and doc.has_permission("delete")
 		),
-		"can_rename": bool(can_edit and not self_protected and "role_name" in permissions["write_fields"]),
+		"can_rename": bool(doc.name not in JOBS and can_edit and not self_protected and "role_name" in permissions["write_fields"]),
 		"self_protected": self_protected,
 	}
 
@@ -218,6 +219,8 @@ def checked_target(data, permissions, action="can_edit"):
 
 
 def check_self(doc, values):
+	if doc.name in JOBS and values.get("disabled", doc.disabled) and associations(doc):
+		fail("该岗位仍有成员或其他关联，停用会清除授权。请先办理交接并解除关联。")
 	if current_role(doc.name) and (
 		(values.get("disabled") and not doc.disabled)
 		or (doc.desk_access and "desk_access" in values and not values["desk_access"])
@@ -358,8 +361,12 @@ def save_role(data):
 			!= intent(doc, values, associations(doc))
 		):
 			fail("请重新预览并确认本次修改；角色或关联状态可能已变化。")
+	before = {key: doc.get(key) for key in values}
 	doc.update(values)
 	doc.save()
+	if doc.name in JOBS and before != values:
+		from rehab.role_workspace import record
+		record(doc.name, "岗位设置", {"before": before, "after": values})
 	clear_permissions()
 	if token:
 		frappe.cache.delete_value(token_key(token))

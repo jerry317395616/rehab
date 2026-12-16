@@ -3,6 +3,7 @@ import hashlib
 
 import frappe
 from frappe.model.document import Document
+from frappe.utils import getdate, today
 
 from rehab.role_catalog import FUNCTIONS, WEBSITE_IDENTITIES
 
@@ -18,7 +19,9 @@ def assigned_functions(user):
     permitted = WEBSITE_IDENTITIES if identity.user_type == "Website User" else (
         FUNCTIONS.keys() - WEBSITE_IDENTITIES if identity.user_type == "System User" else set()
     )
-    active = permitted.intersection(frappe.get_all(GRANT, filters={"account": user, "enabled": 1}, pluck="function_key"))
+    rows = frappe.get_all(GRANT, filters={"account": user, "enabled": 1}, fields=["function_key", "valid_until"])
+    day = getdate(today())
+    active = permitted.intersection(r.function_key for r in rows if not r.valid_until or getdate(r.valid_until) >= day)
     if "Rehab Clinical Reviewer" in active and not physician(user):
         active.remove("Rehab Clinical Reviewer")
     return active
@@ -46,6 +49,10 @@ class RehabIndividualAuthorization(Document):
             frappe.throw("请撤销原授权，再为新的账号或功能建立授权。")
         if not self.enabled:
             return
+        if self.valid_until and getdate(self.valid_until) < getdate(today()):
+            frappe.throw("授权截止日期不能早于今天。")
+        if self.valid_until and self.function_key in WEBSITE_IDENTITIES:
+            frappe.throw("门户和终端身份请通过独立认证维护。")
         # Serialize competing grants and account type changes against the same user.
         rows = frappe.db.sql("select enabled, user_type from tabUser where name=%s for update", (self.account,), as_dict=True)
         if not rows or not rows[0].enabled:
