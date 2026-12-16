@@ -60,6 +60,18 @@ class FollowupRulesTests(unittest.TestCase):
     def test_new_key_cannot_piggyback_on_a_completed_same_day_node(self):
         with self.assertRaises(ValueError): revision_nodes(normalize(rules()), '2026-02-01', ['f002'])
 
+    def test_revisit_is_optional_and_only_for_recorded_follow_through(self):
+        schema = normalize(rules())['questions']
+        self.assertNotIn('revisit_on', record(values(), schema, complete=True))
+        form = values(needs_action='Yes', action_plan='复诊核对', revisit_on='2026-10-25')
+        self.assertEqual(record(form, schema, complete=True)['revisit_on'], '2026-10-25')
+        for change in ({'revisit_on': '2026-10-24'}, {'revisit_on': '2026-02-30'},
+                       {'outcome': 'NoAnswer'}, {'needs_action': 'No'}, {'revisit_on': None}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                record(form | change, schema)
+        with self.assertRaises(ValueError):
+            record(form | {'action_plan': ''}, schema, complete=True)
+
     def test_negative_boolean_is_an_answer_and_blank_is_not(self):
         schema = normalize(rules())['questions']
         self.assertIs(record(values(), schema, complete=True)['answers']['q01'], False)

@@ -8,7 +8,8 @@ import frappe
 from rehab import followup_api as F
 from rehab import followup_bank_api as B
 from rehab.assessment_rules import digest
-from rehab.followup_rules import canonical, followup_operation, parsed
+from rehab.assessment_api import _query_for
+from rehab.followup_rules import followup_operation, parsed
 from rehab.protocol_api import actor_lock
 from rehab.screening_api import atomic
 
@@ -17,6 +18,7 @@ ACTIONS={
     'create_plan':('plan',F.PLAN),'update_plan':('plan',F.PLAN),
     'activate_plan':('plan',F.PLAN),'close_plan':('plan',F.PLAN),
     'change_task':('task',F.TASK),'save_record':('record',F.RECORD),
+    'resolve_revisit': ('record', F.RECORD),
     'submit_record':('record',F.RECORD),'discard_record':('record',F.RECORD),
     'create_template':('template',F.TEMPLATE),'update_template':('template',F.TEMPLATE),
     'change_template':('template',F.TEMPLATE),
@@ -59,6 +61,10 @@ def target(doctype,name):
         row=value[{F.PLAN:'plan',F.TASK:'task',F.RECORD:'record'}[doctype]]
         patient=frappe.get_doc('Patient',row['patient']);patient.check_permission('read');patient.apply_fieldlevel_read_permissions()
         value['current_patient_name']=patient.get('patient_name') or patient.name
+    if doctype == F.RECORD and value['values'].get('revisit_on'):
+        events = frappe.get_list(F.EVENT, filters={'record': name, 'action': F.REVISIT_EVENT},
+                                 fields=['event_time', 'actor', 'reason'], limit_page_length=1)
+        value['revisit_review'] = events[0] if events else None
     if doctype==F.TASK:value['inpatient_record']=F.read(F.PLAN,value['task']['followup_plan']).inpatient_record
     if doctype==F.TEMPLATE:
         doc=F.read(doctype,name)
@@ -163,12 +169,12 @@ def queue(view='plans',values=None,page=1):
     if view=='commands':
         page=F.rule(F.number,page,'页码',1,10000);clauses=[]
         for dt in READERS:
-            try:scope=F._query_for(dt,frappe.session.user)
+            try:scope=_query_for(dt,frappe.session.user)
             except frappe.PermissionError:continue
             company_scope=(' and target_name in (select name from `tab'+dt+'` where company='+frappe.db.escape(company)+')') if company else ''
             visible='(target_name in ('+scope+')'+company_scope+')'
             if dt in B.PARENTS:
-                event_scope=F._query_for(B.EVENT,frappe.session.user)
+                event_scope=_query_for(B.EVENT,frappe.session.user)
                 event_company=(' and company='+frappe.db.escape(company)) if company else ''
                 visible+=' or target_name in (select target_name from `tab'+B.EVENT+'` where action=\'Deleted\' and target_doctype='+frappe.db.escape(dt)+' and name in ('+event_scope+')'+event_company+')'
             clauses.append('(target_doctype='+frappe.db.escape(dt)+' and ('+visible+'))')
@@ -220,3 +226,71 @@ def queue(view='plans',values=None,page=1):
             row['patient_name']=patient.get('patient_name') or patient.name
     total=query([{'COUNT':'name','as':'total'}])[0].total
     return decorate(dict(rows=rows,total=int(total),page=page,page_size=F.PAGE_SIZE))
+
+
+@business_whitelist()
+def inbox(bucket='all', page=1, summary=0):
+    """Personal work only. A reminder is not a booking or a patient notification."""
+    from rehab.protocol_permissions import fields_allowed
+
+    F.access()
+    page = F.rule(F.number, page, '页码', 1, 10000)
+    today = str(F.getdate())
+    scopes = {'all': '1=1', 'due': 'due_on <= %s', 'future': 'due_on > %s',
+              'revisit': "kind = 'revisit'", 'contact': "kind = 'contact'"}
+    if bucket not in scopes:
+        frappe.throw('随访待办筛选条件无效。')
+    actor = frappe.session.user
+    result = dict(today=today, all=0, total=0, due=0, overdue=0, revisits=0, rows=[],
+                  page=page, page_size=F.PAGE_SIZE)
+    roles = sorted(set(F.ROLES).intersection(business_functions()))
+    if not roles:
+        return result
+    for dt, fields in (
+        (F.PLAN, {'status', 'contact_allowed', 'contact_withdrawn_at', 'patient', 'company', 'inpatient_record'}),
+        (F.TASK, {'followup_plan', 'node_label', 'due_on', 'assigned_to', 'assigned_role', 'patient',
+                  'company', 'inpatient_record', 'status', 'completed_record'}),
+        (F.RECORD, {'record_json', 'recorded_by', 'followup_task', 'followup_plan', 'status', 'outcome'}),
+    ):
+        if not fields_allowed(dt, fields):
+            F.deny()
+    # Use permission-scoped task and record subqueries before counting or paging.
+    # A completed contact can retain an outstanding review after normal plan closure.
+    tasks = _query_for(F.TASK, actor)
+    records = _query_for(F.RECORD, actor)
+    sql = f"""
+        select t.name, t.patient, t.company, t.followup_plan, t.node_label,
+               if(t.status='Pending','contact','revisit') kind, r.name record_name,
+               if(t.status='Pending', cast(t.due_on as char),
+                  json_value(r.record_json,'$.revisit_on')) due_on
+        from `tab{F.TASK}` t
+        join `tab{F.PLAN}` p on p.name=t.followup_plan and t.patient=p.patient
+           and t.company=p.company and t.inpatient_record=p.inpatient_record
+        left join `tab{F.RECORD}` r on r.name=t.completed_record and r.followup_task=t.name
+           and r.followup_plan=p.name and r.recorded_by=t.assigned_to and r.patient=t.patient and r.company=t.company
+        where t.name in ({tasks}) and t.assigned_to=%s and t.assigned_role in %s
+          and t.docstatus=0 and p.docstatus=0 and p.contact_allowed=1 and p.contact_withdrawn_at is null
+          and ((t.status='Pending' and p.status='Active') or
+               (t.status='Completed' and p.status in ('Active','Closed') and r.status='Submitted'
+                and r.outcome='Completed' and r.name in ({records})
+                and json_value(r.record_json,'$.revisit_on') is not null and not exists
+                (select 1 from `tab{F.EVENT}` e where e.record=r.name and e.action=%s)))
+    """
+    params = [actor, tuple(roles), F.REVISIT_EVENT]
+    condition = scopes[bucket]
+    selection = [today] if '%s' in condition else []
+    counts = frappe.db.sql(
+        f"""select count(*), sum(due_on<=%s), sum(due_on<%s), sum(kind='revisit'), sum({condition})
+            from ({sql}) personal""", [today, today, *selection, *params])[0]
+    result.update(zip(('all', 'due', 'overdue', 'revisits', 'total'), (int(n or 0) for n in counts)))
+    if str(summary) == '1' or not result['total']:
+        return result
+    rows = frappe.db.sql(f"""select * from ({sql}) personal where {condition}
+                          order by due_on, name limit %s offset %s""",
+                         [*params, *selection, F.PAGE_SIZE, (page-1)*F.PAGE_SIZE], as_dict=True)
+    for row in rows:
+        patient = frappe.get_doc('Patient', row.patient)
+        patient.check_permission('read')
+        patient.apply_fieldlevel_read_permissions()
+        row['patient_name'] = patient.get('patient_name') or patient.name
+    return dict(result, rows=rows)

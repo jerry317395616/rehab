@@ -6,12 +6,12 @@ import uuid
 from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime, getdate, get_system_timezone, now_datetime
-from rehab.assessment_api import _assignee, _query_for, _visible_link
+from rehab.assessment_api import _assignee, _visible_link
 from rehab.assessment_rules import digest
 from rehab.care_catalog import check_version
-from rehab.followup_permissions import PLAN, TASK, TEMPLATE, NATIVE_FIELDS, permission, source_fields_allowed
+from rehab.followup_permissions import PLAN, TASK, TEMPLATE, permission, source_fields_allowed
 from rehab.followup_rules import (CLINICAL_ROLES, ROLES, canonical, day, expand, followup_operation, normalize,
-                                  number, parsed, record, record_digest, revision_nodes, text, timestamp)
+                                  number, record, record_digest, revision_nodes, text, timestamp)
 from rehab.permissions import has_app_permission, is_manager
 from rehab.scheduling_writes import controlled_write
 
@@ -132,7 +132,7 @@ def locked(name, expected_modified=None, verify_source=True):
     original = read(PLAN, name)
     # Native episode first, then plan, then task/record. All writers use this order.
     if verify_source:
-        current = episode(original.inpatient_record, lock=True)
+        episode(original.inpatient_record, lock=True)
     else:
         frappe.db.sql('select name from `tabInpatient Record` where name=%s for update', (original.inpatient_record,))
     doc = read(PLAN, name, lock=True)
@@ -456,6 +456,29 @@ def submit_record(name, expected_modified, request_id):
         save(task, 'task_complete' if value['outcome'] == 'Completed' else 'task_close')
         event(plan, 'TaskCompleted' if value['outcome'] == 'Completed' else 'TaskNotCompleted', before, task, value['summary'])
     return dict(**public_record(doc), reused=False)
+
+
+REVISIT_EVENT = 'RevisitReviewed'
+
+
+def resolve_revisit(name, expected_modified, reason):
+    """Log an internal review without changing the clinical record or claiming attendance."""
+    initial = read(RECORD, name)
+    plan, task = lock_task(initial.followup_task)
+    doc = read(RECORD, name, lock=True)
+    check_version(doc, expected_modified)
+    if (doc.recorded_by != frappe.session.user or task.assigned_to != frappe.session.user
+            or task.assigned_role not in business_functions() or task.status != 'Completed'
+            or task.completed_record != doc.name or plan.status not in ('Active', 'Closed')
+            or not plan.contact_allowed or plan.contact_withdrawn_at
+            or doc.followup_plan != plan.name or doc.status != 'Submitted' or doc.outcome != 'Completed'
+            or doc.content_digest != record_digest(doc) or not json.loads(doc.record_json).get('revisit_on')):
+        deny()
+    if frappe.db.sql(f"select name from `tab{EVENT}` where `record`=%s and action=%s for update",
+                     (doc.name, REVISIT_EVENT)):
+        frappe.throw('复诊提醒已处理，请刷新待办。')
+    event(plan, REVISIT_EVENT, target=doc, reason=rule(text, reason, '复诊提醒处理说明', 2000))
+    return public_record(doc)
 
 
 def discard(plan, doc, reason):

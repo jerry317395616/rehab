@@ -2102,8 +2102,6 @@ class WorkstationTests(unittest.TestCase):
         historical = rpc("doctor_workstation.get_context", key=key)
         self.assertFalse(historical["can_open"])
         self.assertFalse(rpc("physician_chart.workspace", key=key, patient=patient)["writable"])
-        from rehab import followup_api as followup
-
         rules = dict(
             schema="rehab-followup-v1",
             mode="Fixed",
@@ -2112,12 +2110,18 @@ class WorkstationTests(unittest.TestCase):
             nodes=[],
             questions=[dict(key="q01", label="隔离验收", kind="YesNo", required=True, choices=[])],
         )
-        frappe.set_user("Administrator")
-        template = followup.create_template(company, label, label, rules, "隔离验收", uuid4().hex)[
-            "template"
-        ]
-        followup.change_template(template["name"], str(template["modified"]), "publish", "隔离验收")
-        frappe.set_user(user)
+        opts = post_fields("followup_workspace_api.options")
+        self.assertTrue(opts["can_review"])
+        self.assertTrue(opts["source_read_allowed"])
+        template = post_fields("followup_workspace_api.command", action="create_template", request_id=uuid4().hex,
+            data=dict(company=company, title=label, followup_type=label, rules=rules, reference="隔离验收"))["result"]["template"]
+        self.assertEqual(template["status"], "Draft")
+        self.assertTrue(post_fields("followup_workspace_api.detail", doctype="Rehab Followup Template",
+                                   name=template["name"])["can_publish"])
+        post_fields("followup_workspace_api.command", action="change_template", request_id=uuid4().hex,
+            data=dict(name=template["name"], expected_modified=str(template["modified"]), action="publish", reason="隔离验收"))
+        self.assertIn(template["name"], [item["name"] for item in post_fields(
+            "followup_workspace_api.queue", view="templates", values={"status":"Published", "search":label})["rows"]])
         follow = post_fields("patient_v7_api.followup_context", patient=patient, encounter=key)
         self.assertEqual(follow["source"]["inpatient_record"], admission.name)
         self.assertIn(template["name"], [o["name"] for o in follow["options"]["templates"]])
@@ -2145,8 +2149,88 @@ class WorkstationTests(unittest.TestCase):
             admission.name,
         )
         self.assertFalse(rpc("doctor_pathway.workspace", key=key, patient=patient)["editable"])
+        self._followup_cycle(result["name"], user, now)
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
+
+    def _followup_cycle(self, name, user, now):
+        from frappe.utils import now_datetime
+
+        def command(operation, **values):
+            return post_fields("followup_workspace_api.command", action=operation,
+                               data=values, request_id=uuid4().hex)["result"]
+
+        def inbox(**params):
+            return post_fields("followup_workspace_api.inbox", **params)
+
+        def version(row):
+            return dict(name=row["name"], expected_modified=str(row["modified"]))
+
+        plan = rpc("followup_workspace_api.detail", doctype="Rehab Followup Plan", name=name)
+        self.assertEqual(plan["tasks"], [])
+        self.assertTrue(plan["capabilities"]["can_confirm"])
+        with self.assertRaises(frappe.ValidationError):
+            command("activate_plan", **version(plan["plan"]), confirmation="隔离验证", contact_confirmed=0)
+        activation = dict(action="activate_plan", request_id=uuid4().hex,
+                          data=dict(**version(plan["plan"]), confirmation="隔离验证", contact_confirmed=1))
+        pending = post_fields("followup_workspace_api.command", **activation)["result"]
+        retry = post_fields("followup_workspace_api.command", **activation)
+        self.assertEqual(retry["result"]["tasks"], pending["tasks"])
+        task, = pending["tasks"]
+        self.assertEqual(task["assigned_to"], user)
+        self.assertIn(task["name"], [row["name"] for row in inbox(bucket="due")["rows"]])
+        detail = rpc("followup_workspace_api.detail", doctype="Rehab Followup Task", name=task["name"])
+        self.assertTrue(detail["capabilities"]["can_record"])
+        values = dict(performed_at=str(now_datetime()), method="Telephone", outcome="NoAnswer",
+                      respondent="NotReached", identity_confirmed=False, relationship="", answers={},
+                      summary="隔离验收", needs_action="NotAssessed", action_plan="", early_reason="")
+        record = command("save_record", followup_task=task["name"], values=values)["record"]
+        command("submit_record", **version(record))
+        self.assertEqual(frappe.db.get_value("Rehab Followup Task", task["name"], "status"), "Pending")
+        values.update(outcome="Completed", respondent="Patient", identity_confirmed=True, answers={"q01": False},
+                      needs_action="Yes", action_plan="隔离复诊核对", revisit_on=str(now.date()))
+        record = command("save_record", followup_task=task["name"], values=values)["record"]
+        self.assertNotIn(record["name"], [r["record_name"] for r in inbox(bucket="revisit")["rows"]])
+        saved = command("submit_record", **version(record))
+        self.assertFalse(saved["values"]["answers"]["q01"])
+        self.assertEqual(saved["values"]["revisit_on"], str(now.date()))
+        self.assertEqual(inbox(summary=1)["rows"], [])
+        command("close_plan", **version(pending["plan"]), action="close", reason="隔离闭环")
+        reminders = inbox(bucket="revisit")
+        self.assertGreaterEqual(reminders["due"], 1)
+        self.assertIn(record["name"], [row["record_name"] for row in reminders["rows"]])
+        self.account(PHYSICIAN)
+        if done(MARKER):
+            self.assertNotIn(record["name"], [r["record_name"] for r in inbox()["rows"]])
+        with self.assertRaises(frappe.PermissionError):
+            command("resolve_revisit", **version(saved["record"]), reason="非本人")
+        self.account(THERAPIST)
+        with self.assertRaises(frappe.PermissionError):
+            command("resolve_revisit", **version(saved["record"]), reason="越权")
+        frappe.set_user(user)
+        reviewed = command("resolve_revisit", **version(saved["record"]), reason="已核对")
+        self.assertEqual(reviewed["revisit_review"]["reason"], "已核对")
+        self.assertEqual(saved["record"]["content_digest"], reviewed["record"]["content_digest"])
+        self.assertNotIn(record["name"], [r["record_name"] for r in inbox()["rows"]])
+        with self.assertRaises(frappe.ValidationError):
+            command("resolve_revisit", **version(saved["record"]), reason="重复")
+
+        original = plan["plan"]
+        second = command("create_plan", inpatient_record=original["inpatient_record"],
+                         title=original["title"], followup_type=original["followup_type"],
+                         starts_on=str(original["starts_on"]), assigned_to=user, assigned_role=PHYSICIAN,
+                         rules=plan["policy"]["rules"], reference="隔离核对",
+                         contact_basis="隔离验证", template=plan["policy"]["template"]["name"])
+        second = command("activate_plan", **version(second["plan"]), confirmation="隔离验证", contact_confirmed=1)
+        task, = second["tasks"]
+        values["performed_at"] = str(now_datetime())
+        record = command("save_record", followup_task=task["name"], values=values)["record"]
+        archived = command("submit_record", **version(record))["record"]
+        self.assertIn(archived["name"], [r["record_name"] for r in inbox()["rows"]])
+        command("close_plan", **version(second["plan"]), action="withdraw", reason="停止本次联系")
+        self.assertNotIn(archived["name"], [r["record_name"] for r in inbox()["rows"]])
+        with self.assertRaises(frappe.PermissionError):
+            command("resolve_revisit", **version(archived), reason="已撤回")
 
     def _ward_session(
         self, create, user, doctor, label, company, dept, patient, key, project, order, now, day

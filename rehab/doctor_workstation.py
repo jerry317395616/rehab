@@ -94,6 +94,7 @@ def get_review_requirement(key, kind, therapy_type="", template="", order_item="
 
 @business_whitelist(allow_guest=True, methods=["GET"])
 def get_options():
+    from rehab.followup_api import can_plan, source_fields_allowed
     access(); doctors = identities()
     patient_sources = []
     for kind, dt in (("outpatient", V.PE), ("inpatient", V.IP)):
@@ -102,7 +103,7 @@ def get_options():
             if "status" in fields:
                 patient_sources.append(dict(kind=kind, today=kind == "outpatient" and "encounter_date" in fields))
     return A.no_store(dict(doctor=[dict(value=r.name,label=r.practitioner_name,department=r.department) for r in doctors],
-        patient_sources=patient_sources,
+        patient_sources=patient_sources, followup=can_plan(), followup_inbox=source_fields_allowed(),
         can_open=bool(doctors and S.doctor()), can_review=bool(doctors and S.clinical()),
         notice="" if doctors and S.doctor() else "当前账号可按授权调阅；开立需关联启用医生档案及康复医师岗位。",
         site_now=str(now_datetime()), timezone=frappe.get_system_settings("time_zone")))
