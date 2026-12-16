@@ -25,6 +25,13 @@ def has_rehab_links(name,lock=False):
     return bool(frappe.db.sql("select name from `tabRehab Patient Episode` where encounter_key=%s limit 1"+(" for update" if lock else ""),"pe:"+name))
 
 
+def started(name, lock=False):
+    return bool(frappe.db.sql(
+        "select name from `tabRehab Patient Operation` where target=%s and action='patient_visit_start' limit 1"
+        + (" for update" if lock else ""), name,
+    ))
+
+
 def protect(doc, method=None):
     old = doc.get_doc_before_save()
     if doc.is_new() and doc.patient:
@@ -36,8 +43,8 @@ def protect(doc, method=None):
             from frappe.utils import get_time
             return str(get_time(value))
         return str(value or "")
-    if old and any(comparable(k,doc.get(k)) != comparable(k,old.get(k)) for k in IDENTITY) and has_rehab_links(doc.name,True):
-        frappe.throw("本次接诊已关联康复业务，不能改换患者、机构、医生、科室、预约或就诊时间。")
+    if old and any(comparable(k,doc.get(k)) != comparable(k,old.get(k)) for k in IDENTITY) and (started(doc.name,True) or has_rehab_links(doc.name,True)):
+        frappe.throw("本次接诊已开始或已关联康复业务，不能改换患者、机构、医生、科室、预约或就诊时间。")
 
 
 def protect_cancel(doc, method=None):

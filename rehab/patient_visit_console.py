@@ -7,7 +7,7 @@ from rehab import charge_access as A
 from rehab import patient_registration_console as R
 from rehab import patient_visit_practitioners as P
 from rehab.assessment_rules import digest
-from rehab.patient_visit_guard import operation, has_rehab_links
+from rehab.patient_visit_guard import operation, has_rehab_links, started
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 
 PE = "Patient Encounter"
@@ -104,7 +104,7 @@ def limitation(doc):
 def writable(doc=None):
     fields = A.fields(PE, BASE + CLINICAL, "write")
     if doc and not clinical_actor(doc):fields = [k for k in fields if k not in CLINICAL]
-    if doc and has_rehab_links(doc.name):fields = [k for k in fields if k not in ("patient", "company", "practitioner", "appointment", "encounter_date", "encounter_time")]
+    if doc and (started(doc.name) or has_rehab_links(doc.name)):fields = [k for k in fields if k not in ("patient", "company", "practitioner", "appointment", "encounter_date", "encounter_time")]
     if doc:fields = [k for k in fields if k not in ("patient", "company")]
     return fields
 
@@ -314,7 +314,7 @@ def related(doc):
     else:result["treatments"]=dict(available=False,rows=[])
     # Grouping records use their existing controlled reader; generic grants are not substituted.
     try:
-        from rehab.patient_episode_api import read_episode,PUBLIC_EPISODE
+        from rehab.patient_episode_api import read_episode
         episodes=[]
         for name in frappe.get_all("Rehab Patient Episode",filters={"patient":doc.patient,"company":doc.company,"encounter_key":key},pluck="name",limit_page_length=101):
             try:episode,_,_=read_episode(name)

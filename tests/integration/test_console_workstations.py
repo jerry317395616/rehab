@@ -508,6 +508,50 @@ class WorkstationTests(unittest.TestCase):
             with self.assertRaises(frappe.PermissionError):
                 rpc(method)
 
+    def _reception_checks(self, patient, doctor, key):
+        def queue(**filters):
+            return post("doctor_reception.queue", keyword=key[3:], **filters)
+
+        result = queue()
+        self.assertEqual(result["counts"]["waiting"], 1)
+        row, = result["rows"]
+        self.assertEqual((row["patient"], row["action"], row["visit_type"]), (patient, "start", "初诊"))
+        self.assertFalse(row["started"])
+        self.assertEqual(queue(page=2)["rows"], [])
+        self.assertFalse(queue(view="history")["total"])
+        self.assertFalse(queue(date="2000-01-01")["total"])
+        with self.assertRaises(frappe.ValidationError):
+            queue(date="2026-02-30")
+        start = dict(key=key, patient=patient, modified=str(row["modified"]))
+        with self.assertRaises(frappe.PermissionError):
+            post("doctor_reception.start", **{**start, "patient":"another"})
+        with self.assertRaises(frappe.TimestampMismatchError):
+            post("doctor_reception.start", **{**start, "modified":"stale"})
+        self.account(PHYSICIAN)
+        self.assertFalse(queue(scope="authorized")["total"])
+        with self.assertRaises(frappe.PermissionError):
+            post("doctor_reception.start", **start)
+        frappe.set_user(doctor.user_id)
+        self.assertEqual(queue()["counts"]["waiting"], 1)
+        for _ in range(2):
+            visit = post("doctor_reception.start", **start)
+            self.assertEqual(visit["context"]["key"], key)
+            self.assertEqual(visit["visit"]["row"]["docstatus"], 0)
+        self.assertEqual(frappe.db.count("Rehab Patient Operation",
+            {"action":"patient_visit_start", "actor":doctor.user_id, "target":key[3:]}), 1)
+        self.assertEqual(queue(state="waiting")["total"], 0)
+        row, = queue(view="current", state="active")["rows"]
+        self.assertEqual(row["action"], "continue")
+        self.assertTrue(row["started"])
+        self.assertEqual(row["native_status"], "Open")
+        history = rpc("patient_visit_console.get_detail", key=key)["history"]
+        self.assertEqual([v["actor"] for v in history if v["action"] == "start"], [doctor.user_id])
+        edit = rpc("patient_visit_console.get_edit_context", key=key)
+        self.assertNotIn("practitioner", edit["write_fields"])
+        self.assertNotIn("encounter_date", edit["write_fields"])
+        from rehab.patient_visit_guard import started
+        self.assertTrue(started(key[3:]))
+
     def test_intake_handoff(self):
         with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
             self._handoff()
@@ -612,6 +656,8 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(frappe.db.get_value("Patient Encounter", key[3:], "patient"), patient)
         rows = rpc("patient_visit_console.get_visits", patient=patient)["data"]
         self.assertIn(key, {r["key"] for r in rows})
+        with self.assertRaises(frappe.PermissionError):
+            post("doctor_reception.queue", keyword=patient)
         self.assertFalse(rows[0]["can_complete"])
         self.assertNotIn("completion_blocker", rows[0])
         with self.assertRaises(frappe.PermissionError):
@@ -627,6 +673,7 @@ class WorkstationTests(unittest.TestCase):
         current = rpc("doctor_workstation.get_context", key=key)
 
         self.assertTrue(current["can_open"])
+        self._reception_checks(patient, doctor, key)
         self.assertEqual(self._counts()["myVisits"], 1)
         self.assertEqual(current["context"]["key"], key)
 
@@ -1053,6 +1100,10 @@ class WorkstationTests(unittest.TestCase):
         preview = post("patient_visit_console.preview_complete", **finish)
         completed = post("patient_visit_console.confirm_complete", token=preview["token"])
         self.assertEqual(completed["key"], key)
+        finished, = post("doctor_reception.queue", keyword=key[3:], state="completed")["rows"]
+        self.assertEqual(finished["action"], "view")
+        with self.assertRaises(frappe.PermissionError):
+            post("doctor_reception.start", key=key, patient=patient, modified=str(finished["modified"]))
         frappe.set_user(nurse.user_id)
         followup, _ = save("patient_visit_console", dict(
             patient=patient, company=company, practitioner=doctor.name, appointment_type=appointment.name,
@@ -1805,6 +1856,10 @@ class WorkstationTests(unittest.TestCase):
         )
 
         self.assertIn(patient, {r["patient"] for r in choices["data"]})
+        ward, = post("doctor_reception.queue", keyword=patient, kind="inpatient")["rows"]
+        self.assertEqual((ward["key"], ward["action"]), (key, "enter"))
+        with self.assertRaises(frappe.ValidationError):
+            post("doctor_reception.start", key=key, patient=patient, modified=str(ward["modified"]))
         visits = rpc("doctor_workstation.get_patient_encounters", patient=patient, kind="inpatient")
         self.assertEqual([r["key"] for r in visits["data"]], [key])
         current = rpc("doctor_workstation.get_context", key=key)
