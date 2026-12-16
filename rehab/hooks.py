@@ -583,3 +583,15 @@ has_permission["Inpatient Record"] = [
 ]
 permission_query_conditions["Therapy Plan"] = "rehab.clinical_job_scope.plan_query"
 has_permission["Therapy Plan"] = "rehab.clinical_job_scope.plan_permission"
+
+# Department metadata and change history stay within the rehabilitation app.
+after_install = [*after_install, "rehab.department_profiles.install"]
+after_migrate = [*after_migrate, "rehab.department_profiles.install"]
+doc_events["Department"]["validate"].append("rehab.department_profiles.guard")
+doc_events["Department"].update({
+    "after_insert": "rehab.department_profiles.on_insert",
+    "on_update": "rehab.department_profiles.on_update",
+    "after_rename": "rehab.department_profiles.renamed",
+    "after_delete": "rehab.department_profiles.removed",
+})
+doc_events.setdefault("Rehab Department Mapping", {})["on_update"] = "rehab.department_profiles.mapping_change"

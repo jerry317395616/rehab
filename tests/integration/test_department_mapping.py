@@ -208,7 +208,11 @@ class DepartmentMappingTests(unittest.TestCase):
     def test_disabled_parent_and_reactivation(self):
         doc = self.mapping()
         self.dept.disabled = 1
-        self.dept.save()
+        with self.assertRaisesRegex(frappe.ValidationError, "启用的医疗科室关联"):
+            self.dept.save()
+        # Existing sites may have a disabled parent from before the guard.
+        frappe.db.set_value("Department",self.dept.name,"disabled",1)
+        self.dept.reload()
         self.assertNotIn(self.medical, {r["value"] for r in M.medical_options(self.company)})
         with self.assertRaisesRegex(frappe.ValidationError, "启用的组织部门"):
             self.mapping(medical=self.second)

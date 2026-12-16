@@ -1,0 +1,38 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Department Change",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "department_code",
+   "label": "部门编码",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action_label",
+   "label": "操作",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "summary",
+   "label": "变更内容",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "department_code",
+  "action_label",
+  "summary"
+ ],
+ "permissions": []
+}

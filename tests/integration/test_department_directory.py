@@ -1,0 +1,330 @@
+"""Run on an isolated site with ERPNext, HRMS and Rehab installed."""
+
+import unittest
+from uuid import uuid4
+import frappe
+from rehab import department_directory as api, department_profiles as profiles
+from ione_core import console_departments as native
+
+
+class WorkstationTests(unittest.TestCase):
+    def setUp(self):
+        if not (
+            frappe.local.site.startswith("test_")
+            and frappe.conf.mute_emails
+            and frappe.conf.pause_scheduler
+        ):
+            self.fail("Requires a test site with mail and scheduling disabled")
+        self.original = frappe.session.user
+        frappe.set_user("Administrator")
+        frappe.db.savepoint("department_test")
+        self.addCleanup(self.restore)
+        self.company = frappe.db.get_value("Company", {}, "name")
+
+    def restore(self):
+        frappe.db.rollback(save_point="department_test")
+        frappe.set_user(self.original)
+
+    def new(self, **kw):
+        return api.create(
+            dict(
+                values=dict(
+                    company=self.company,
+                    department_name="QA" + uuid4().hex[:10],
+                    parent_department=None,
+                    is_group=0,
+                    disabled=0,
+                ),
+                **kw,
+            )
+        )
+
+    def test_directory(self):
+        created = self.new(profile=dict(category="行政", short_name="管理"))
+        name = created["name"]
+        result = api.detail(name)
+        code = result["profile"]["code"]
+        self.assertTrue(code.startswith("BM-"))
+        self.assertEqual(api.page_flags(dict(names=[name]))[0].name, name)
+        self.assertEqual(api.members(name)["data"], [])
+        self.assertGreater(api.history(name)["total"], 0)
+        data = dict(
+            department=name,
+            modified=created["modified"],
+            values=dict(disabled=1),
+            profile=dict(category="后勤"),
+        )
+        preview = api.preview(data)
+        self.assertEqual(preview["impact"]["staff"], 0)
+        self.assertFalse(preview["blocked"])
+        api.save(dict(**data, token=preview["token"]))
+        self.assertEqual(api.detail(name)["profile"]["category"], "后勤")
+        with self.assertRaises(frappe.TimestampMismatchError):
+            api.save(dict(**data, token=preview["token"]))
+        current = native.get_department(name)["department"]
+        renamed = native.rename_department(
+            dict(
+                department=name,
+                new_name="QA" + uuid4().hex[:10],
+                modified=str(current["modified"]),
+                confirm_name=name,
+            )
+        )
+        self.assertEqual(api.detail(renamed["name"])["profile"]["code"], code)
+
+    def test_import(self):
+        row = dict(department_name="Import" + uuid4().hex[:8], category="行政")
+        data = dict(company=self.company, rows=[row])
+        self.assertEqual(api.bulk(data)["count"], 1)
+        self.assertFalse(
+            frappe.db.exists("Department", {"department_name": row["department_name"]})
+        )
+        with self.assertRaises(frappe.ValidationError):
+            api.bulk(dict(company=self.company, rows=[row, row], confirm=True))
+        self.assertEqual(api.bulk(dict(**data, confirm=True))["count"], 1)
+        self.assertTrue(
+            any(
+                n.get("department_name") == row["department_name"] for n in api.directory()["nodes"]
+            )
+        )
+
+    def test_admin_transfer_and_guards(self):
+        from ione_core import console_employees as hr
+
+        name = self.new()["name"]
+        target = self.new()["name"]
+        gender = frappe.db.get_value("Gender", {}, "name")
+        person = hr.save(
+            dict(
+                values=dict(
+                    company=self.company,
+                    first_name="QA" + uuid4().hex[:6],
+                    gender=gender,
+                    department=name,
+                    date_of_birth="1990-01-01",
+                    date_of_joining="2025-03-02",
+                )
+            )
+        )
+        account = frappe.get_doc(
+            dict(
+                doctype="User",
+                email=uuid4().hex + "@example.invalid",
+                first_name="QA",
+                user_type="System User",
+                send_welcome_email=0,
+                roles=[{"role": "康复系统管理员"}],
+            )
+        ).insert()
+        frappe.set_user(account.name)
+        staff = api.members(name)
+        self.assertTrue(staff["can_transfer"])
+        employee = staff["data"][0]
+        self.assertEqual(employee.name, person["name"])
+        self.assertTrue(api.staff_options(self.company))
+        self.assertEqual(api.detail(name)["profile"]["direct"], 1)
+        before = api.detail(name)["department"]
+        data = dict(department=name, modified=str(before["modified"]), values=dict(disabled=1))
+        preview = api.preview(data)
+        self.assertIn("在职人员", preview["blocked"])
+        with self.assertRaises(frappe.ValidationError):
+            api.save(dict(**data, token=preview["token"]))
+        task = dict(
+            source=name,
+            destination=target,
+            employee=employee.name,
+            modified=str(employee.modified),
+            reason="QA",
+        )
+        api.transfer(task)
+        self.assertEqual(api.members(target)["data"][0].name, employee.name)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            api.save(dict(**data, token=preview["token"]))
+        with self.assertRaises(frappe.TimestampMismatchError):
+            api.transfer(task)
+
+    def test_medical(self):
+        from rehab import department_mapping, personnel_directory
+
+        choices = api.medical_choices(self.company)["options"]
+        self.assertTrue(choices)
+        medical = choices[0]["value"]
+        name = self.new(
+            profile=dict(category="临床", default_medical=medical),
+            medical=[medical],
+            first_confirmed=True,
+        )["name"]
+        context = api.detail(name)
+        self.assertEqual(context["profile"]["medical"], [medical])
+        self.assertEqual(context["profile"]["default_medical"], medical)
+        matches = personnel_directory.mapped_departments(self.company, name)
+        self.assertTrue(matches[0]["is_default"])
+        mapping = department_mapping.get_mappings(department=name)["data"][0]
+        department_mapping.save_mapping(
+            dict(department=name, name=mapping.name, modified=str(mapping.modified), disabled=1)
+        )
+        self.assertFalse(profiles.default_for(name))
+        self.assertTrue(department_mapping.configured(self.company))
+        self.assertIn("未关联医疗科室", api.detail(name)["profile"]["issues"])
+        with self.assertRaises(frappe.ValidationError):
+            self.new(profile=dict(category="临床", default_medical=medical))
+
+    def test_no_grants(self):
+        name = self.new()["name"]
+        user = frappe.get_doc(
+            dict(
+                doctype="User",
+                email=uuid4().hex + "@example.invalid",
+                first_name="QA",
+                user_type="System User",
+                send_welcome_email=0,
+                roles=[{"role": "康复科负责人"}],
+            )
+        ).insert()
+        frappe.set_user(user.name)
+        for method in (api.detail, api.history, api.members):
+            with self.assertRaises(frappe.PermissionError):
+                method(name)
+
+    def test_company_boundary(self):
+        from frappe.utils.nestedset import get_root_of
+
+        local = self.new()["name"]
+        other = frappe.db.get_value("Company", {"name": ["!=", self.company]}, "name")
+        if not other:
+            # A synthetic company identity suffices for verifying linked access. Never run ERP setup here.
+            other = "QA-" + uuid4().hex[:7]
+            frappe.get_doc(
+                dict(
+                    doctype="Company",
+                    name=other,
+                    company_name=other,
+                    abbr=other[-5:],
+                    default_currency="CNY",
+                    country="China",
+                )
+            ).db_insert()
+        outside = (
+            frappe.get_doc(
+                dict(
+                    doctype="Department",
+                    company=other,
+                    department_name="QA" + uuid4().hex[:6],
+                    parent_department=get_root_of("Department"),
+                )
+            )
+            .insert()
+            .name
+        )
+        with self.assertRaises(frappe.ValidationError):
+            api.transfer(
+                dict(source=local, destination=outside, employee="unavailable", reason="QA")
+            )
+        with self.assertRaises(frappe.ValidationError):
+            self.new(profile=dict(scope="指定部门", managed=[outside]))
+        actor = frappe.get_doc(
+            dict(
+                doctype="User",
+                email=uuid4().hex + "@example.invalid",
+                first_name="QA",
+                user_type="System User",
+                send_welcome_email=0,
+                roles=[{"role": "康复系统管理员"}],
+            )
+        ).insert()
+        frappe.get_doc(
+            dict(
+                doctype="User Permission",
+                user=actor.name,
+                allow="Company",
+                for_value=self.company,
+                apply_to_all_doctypes=1,
+            )
+        ).insert()
+        frappe.set_user(actor.name)
+        visible = {n.name for n in api.directory()["nodes"]}
+        self.assertIn(local, visible)
+        self.assertNotIn(outside, visible)
+        for fn in [api.members, api.history, api.detail]:
+            with self.assertRaises(frappe.PermissionError):
+                fn(outside)
+
+    def test_scope_and_hierarchy(self):
+        first = self.new()
+        group = first["name"]
+        data = dict(department=group, modified=first["modified"], values=dict(is_group=1))
+        api.save(dict(**data, token=api.preview(data)["token"]))
+        sub = api.create(
+            dict(
+                values=dict(
+                    company=self.company,
+                    parent_department=group,
+                    department_name="QAS" + uuid4().hex[:5],
+                )
+            )
+        )
+        current = api.detail(group)
+        data = dict(
+            department=group,
+            modified=str(current["department"]["modified"]),
+            values=dict(disabled=1),
+        )
+        self.assertIn("启用的下级部门", api.preview(data)["blocked"])
+        data["values"] = {"disabled": 0}
+        data["profile"] = dict(scope="指定部门", managed=[sub["name"]])
+        api.save(data)
+        self.assertEqual(api.detail(group)["profile"]["managed"], [sub["name"]])
+        with self.assertRaises(frappe.ValidationError):
+            self.new(profile=dict(category="错误分类"))
+
+    def test_delegated_manager_and_default(self):
+        from ione_core import console_employees as hr
+        from rehab.personnel_directory import mapped_departments
+
+        member = hr.save(
+            dict(
+                values=dict(
+                    company=self.company,
+                    first_name="QA" + uuid4().hex[:6],
+                    gender=frappe.db.get_value("Gender", {}, "name"),
+                    date_of_birth="1990-01-01",
+                    date_of_joining="2025-03-02",
+                )
+            )
+        )
+        actor = frappe.get_doc(
+            dict(
+                doctype="User",
+                email=uuid4().hex + "@example.invalid",
+                first_name="QA",
+                user_type="System User",
+                send_welcome_email=0,
+                roles=[{"role": "康复系统管理员"}],
+            )
+        ).insert()
+        self.assertTrue(api.directory()["staff"])
+        frappe.set_user(actor.name)
+        self.assertTrue(api.directory()["can_manage_scope"])
+        medical = [m["value"] for m in api.medical_choices(self.company)["options"][:2]]
+        self.assertTrue(medical)
+        created = self.new(
+            profile=dict(
+                manager=member["name"], category="临床", default_medical=medical[-1], scope="本人"
+            ),
+            medical=medical,
+            first_confirmed=True,
+        )
+        profile = api.detail(created["name"])["profile"]
+        self.assertEqual(profile["manager"], member["name"])
+        self.assertEqual(profile["scope"], "本人")
+        self.assertEqual(
+            [
+                x["value"]
+                for x in mapped_departments(self.company, created["name"])
+                if x.get("is_default")
+            ],
+            [medical[-1]],
+        )
+        name = created["name"]
+        data = dict(department=name, modified=created["modified"], values=dict(disabled=1))
+        self.assertIn("启用的医疗科室关联", api.preview(data)["blocked"])
