@@ -175,7 +175,7 @@ def compare(role, version=""):
 
 
 def _intent(data, lock=False):
-    data = A.payload(data, {"role", "event", "reason", "version", "rule", "token"})
+    data = A.payload(data, {"role", "event", "reason", "version", "rule", "token", "restore"})
     role = A.text(data.get("role"))
     doc = W._require(role)
     if lock:
@@ -184,6 +184,9 @@ def _intent(data, lock=False):
         A.fail("当前账号无权维护该岗位的范围或模板。", frappe.PermissionError)
     event = A.text(data.get("event"))
     reason = A.text(data.get("reason"), 300)
+    restore = A.text(data.get("restore"), 64, empty=True)
+    if restore and (event != S.EVENT or restore != data.get("version")):
+        A.fail("只能恢复该岗位最近一次数据范围变更。")
     if event == S.EVENT:
         version, old = S.latest(role, lock)
         if data.get("version") != version:
@@ -210,6 +213,13 @@ def _intent(data, lock=False):
         if after == old:
             A.fail("范围未变化。")
         payload = dict(before=old, after=after)
+        if restore:
+            original = frappe.db.get_value(
+                W.LOG, {"name": restore, "job": role, "event": S.EVENT}, "snapshot"
+            )
+            if not original or json.loads(original)["before"] != after:
+                A.fail("恢复内容与原始记录不一致，请重新选择。", frappe.PermissionError)
+            payload["restore"] = restore
         summary = payload
     elif event == VERSION:
         version = _version(role, lock)

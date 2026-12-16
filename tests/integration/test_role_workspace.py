@@ -274,3 +274,96 @@ class RoleWorkspace(unittest.TestCase):
         self.assertNotIn(BOOKING, frappe.get_roles(user))
         self.assertIn(THERAPIST, frappe.get_roles(user))
         self.assertEqual(len(api.history(BOOKING, user)["data"]), 2)
+
+    def test_history_scope_restoration_and_controlled_export(self):
+        from rehab import role_policy as policy, role_history as audit
+        from frappe.utils import today
+
+        user = self.person(PHYSICIAN)
+        before = policy.scope(PHYSICIAN)
+        update = dict(
+            role=PHYSICIAN,
+            event="数据权限",
+            version=before["version"],
+            reason="=SUM(A1:A5)",
+            rule=dict(mode="仅本人"),
+        )
+        policy.save(dict(**update, token=policy.preview(update)["token"]))
+        filters = dict(
+            role=PHYSICIAN, risk="high", actor="Administrator", date_from=today(), date_to=today()
+        )
+        row = api.history(**filters)["data"][0]
+        self.assertTrue(row.can_restore and row.high)
+        self.assertEqual(row.limits["before"], before["rule"])
+        self.assertFalse(api.history(**dict(filters, actor="no-match-here"))["data"])
+        self.assertFalse(api.history(**dict(filters, account="no-match-here"))["data"])
+        with self.assertRaises(frappe.ValidationError):
+            api.history(date_from="2026-02-10", date_to="2026-02-01")
+        export = dict(filters=filters, purpose="岗位审计隔离验收")
+        draft = audit.export(export)
+        self.assertGreaterEqual(draft["high"], 1)
+        self.assertNotIn("csv", draft)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            audit.export(dict(export, purpose="变更用途后重新预览", token=draft["token"]))
+        csv = audit.export(dict(export, token=draft["token"]))["csv"]
+        self.assertIn("'=SUM", csv)
+        self.assertIn("仅本人", csv)
+        self.assertTrue(audit.safe("  ＝1").startswith("'"))
+        self.assertEqual(api.history()["data"][0].event, "审计导出")
+        with self.assertRaises(frappe.TimestampMismatchError):
+            audit.export(dict(export, token=draft["token"]))
+        restore = dict(update, restore=row.name, version=row.name, rule=row.limits["before"])
+        with self.assertRaises(frappe.PermissionError):
+            policy.preview(dict(restore, rule=dict(mode="本机构")))
+        token = policy.preview(restore)["token"]
+        policy.save(dict(restore, token=token))
+        self.assertEqual(policy.scope(PHYSICIAN)["rule"], before["rule"])
+        self.assertEqual(api.history(**filters)["data"][0].restore, row.name)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            policy.save(dict(restore, token=token))
+        with self.assertRaises(frappe.PermissionError):
+            api.diagnose(user, company="not-an-org")
+        frappe.set_user(user)
+        with self.assertRaises(frappe.PermissionError):
+            audit.export(export)
+        with self.assertRaises(frappe.PermissionError):
+            api.history()
+
+    def test_diagnose_all_jobs_and_restricted_exports(self):
+        from rehab import role_history as audit
+
+        for job in JOBS:
+            user = self.person(job)
+            info = api.diagnose(user, relation="other")
+            self.assertTrue(any(a["role"] == job for a in info["actions"]))
+            self.assertEqual(frappe.session.user, "Administrator")
+        manager = self.person("康复系统管理员")
+        frappe.set_user(manager)
+        self.assertFalse(audit.can_export())
+        with self.assertRaises(frappe.PermissionError):
+            audit.export(dict(filters={}, purpose="非授权导出校验"))
+
+    def test_export_requires_live_grant_and_rechecks_it_on_confirm(self):
+        from rehab import role_history as audit
+
+        manager = self.person("康复系统管理员")
+        self.person(PHYSICIAN)
+        args = dict(
+            action="grant",
+            key=audit.EXPORT,
+            user=manager,
+            reason="审核科室权限授权",
+            until=frappe.utils.today(),
+        )
+        api.apply_change(dict(args, token=api.preview(args)["token"]))
+        frappe.set_user(manager)
+        self.assertTrue(api.history()["can_export"])
+        request = dict(filters=dict(role=PHYSICIAN), purpose="岗位授权变更核查")
+        token = audit.export(request)["token"]
+        frappe.set_user("Administrator")
+        args["action"] = "revoke"
+        api.apply_change(dict(args, token=api.preview(args)["token"]))
+        frappe.set_user(manager)
+        self.assertFalse(api.history()["can_export"])
+        with self.assertRaises(frappe.PermissionError):
+            audit.export(dict(request, token=token))

@@ -9,8 +9,7 @@ from frappe.model import get_permitted_fields
 from rehab.knowledge_permissions import staff
 from rehab.permissions import is_manager
 from rehab.protocol_permissions import fields_allowed
-from rehab.protocol_api import checked
-from rehab.insurance_current import current_sources,read_all,read_list,read_doc,source_visible
+from rehab.insurance_current import read_all,read_list,read_doc,source_visible
 from rehab.insurance_case_rules import select_version
 from rehab.patient_portal_rules import canonical,digest
 from rehab.assessment_api import _query_for
@@ -115,9 +114,12 @@ class Policies:
 
 @exact_arithmetic
 def collect(query,financial=False):
-    access(financial);r=Native();company=r.read('Company',query['company'],None if financial else ('name',));start=get_datetime(query['starts_on']);end=get_datetime(query['ends_on'])+timedelta(days=1)
+    from rehab.role_scope import require_report
+    access(financial)
+    require_report(query['company'],(query.get("filters") or {}).get("department"),whole=financial)
+    r=Native();company=r.read('Company',query['company'],None if financial else ('name',));start=get_datetime(query['starts_on']);end=get_datetime(query['ends_on'])+timedelta(days=1)
     frappe.db.sql('select name from tabCompany where name=%s lock in share mode nowait',(query['company'],))
-    tasks={};sessions={};invoices={};items={};ledger={};issues=[];policies=Policies(query['company']) if financial else None
+    tasks={};sessions={};invoices={};items={};issues=[];policies=Policies(query['company']) if financial else None
     data=dict(reservations=[],services=[],charges=[],costs=[],issues=issues,currency=company.get('default_currency'),sources=[],policy_versions=[])
     if financial and not company.get('default_currency'):frappe.throw('本机构缺少明确的本位币，不能合并财务金额。')
     def issue(code,dt,name):issues.append(dict(code=code,source_type=dt,source_name=name))

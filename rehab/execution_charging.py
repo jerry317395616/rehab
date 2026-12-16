@@ -27,6 +27,9 @@ def invoices(sessions):
            order by p.docstatus desc, p.name""",
         (SESSION, tuple(sessions)), as_dict=True,
     )
+    if rows:
+        visible={r.name for r in A.query(INVOICE,fields=["name"],filters={"name":["in",list({row.name for row in rows})]},limit=None)}
+        rows=[r for r in rows if r.name in visible]
     results = {}
     for row in rows:
         if not row.is_return:
@@ -130,9 +133,10 @@ def queue_query(view, keyword, from_date, to_date, settlement=None):
         enabled = frappe.qb.from_(project).select(project.name).where(getattr(project, FLAG) == 1)
         query = query.where(session.therapy_type.isin(enabled) & session.name.notin(charges))
     else:
+        allowed = A.ReadQuery().get_query(table=INVOICE, fields=["name"], ignore_permissions=False,
+                                          db_query_compat=True, order_by=None)
+        charges=charges.where(invoice.name.isin(allowed))
         if settlement:
-            allowed = A.ReadQuery().get_query(table=INVOICE, fields=["name"], ignore_permissions=False,
-                                              db_query_compat=True, order_by=None)
             credit = frappe.qb.DocType(INVOICE).as_("credit_balance")
             credit_invoices = frappe.qb.from_(credit).select(credit.return_against).where(
                 (credit.docstatus == 1) & (credit.is_return == 1)
@@ -150,7 +154,7 @@ def queue_query(view, keyword, from_date, to_date, settlement=None):
                              | ((invoice.outstanding_amount == 0) & has_credit)),
                 "OffsetDue": (invoice.docstatus == 1) & (invoice.outstanding_amount > 0) & has_credit,
             }
-            charges = charges.where(invoice.name.isin(allowed) & filters[settlement])
+            charges = charges.where(filters[settlement])
         query = query.where(session.name.isin(charges))
     if keyword:
         pattern = A.like(A.text(keyword, 100))

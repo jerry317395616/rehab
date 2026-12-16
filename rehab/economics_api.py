@@ -37,6 +37,8 @@ def read(kind,name,lock=False):
     access(True)
     if not (is_manager() or 'Rehab Auditor' in business_functions()):deny()
     name=checked(text,name,'核算版本编号');d=frappe.get_doc(dt(kind),name,for_update=lock)
+    from rehab.role_scope import require_report
+    require_report(d.company,whole=True)
     Native().read('Company',d.company)
     if not own_fields(d.doctype,{f.fieldname for f in d.meta.fields}):deny()
     if digest(json.loads(d.content_json))!=d.content_digest or digest(json.loads(d.source_json))!=d.source_digest:frappe.throw('冻结核算记录的内容或来源摘要不一致。')
@@ -85,6 +87,8 @@ def create(kind,content,request_id):
         if existing.request_digest!=signature:frappe.throw('同一核算请求不能改换原始内容。')
         return projection(read(kind,existing.name))
     with current_sources():
+        from rehab.role_scope import require_report
+        require_report(value['company'],whole=True)
         Native().read('Company',value['company']);company_lock(value['company'])
         if kind=='policy':frozen=checked(policy_sources,value)
         else:
@@ -151,6 +155,8 @@ def get_records(kind,company,page_number=1):
     from rehab.permissions import is_manager
     access(True)
     if not (is_manager() or 'Rehab Auditor' in business_functions()):deny()
+    from rehab.role_scope import require_report
+    require_report(company,whole=True)
     Native().read('Company',checked(text,company,'机构'));p=checked(page,page_number);doctype=dt(kind)
     if not own_fields(doctype,{'name','company','version','status','created_by','reviewer','modified','content_digest'}):deny()
     rows=read_all(doctype,filters={'company':company},fields=['name','company','version','status','created_by','reviewer','modified','content_digest'],order_by='creation desc,name',limit_start=(p-1)*20,limit_page_length=21)
@@ -158,6 +164,8 @@ def get_records(kind,company,page_number=1):
 
 
 def certification(company,starts_on,ends_on,frozen):
+    from rehab.role_scope import require_report
+    require_report(company,whole=True)
     rows=read_all(CLOSE,filters={'company':company,'starts_on':starts_on,'ends_on':ends_on,'status':['in',['Verified','Withdrawn']],'reviewed_at':['is','set']},fields=['name','version','status','source_digest','content_json','content_digest'],order_by='version desc',limit_page_length=1)
     if not rows:return None
     d=rows[0]

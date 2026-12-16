@@ -112,6 +112,9 @@ def other_native_right(doctype, user, right, owner=None):
 def native_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     user = user or frappe.session.user
     right = ptype or permission_type or "read"
+    if right in ("read", "print", "export", "report","select"):
+        from rehab.role_scope import finance_read
+        if not finance_read(doc,user):return False
     if other_native_right(doc.doctype, user, right, doc.get("owner")):
         return True
     if not companies(user):
@@ -135,11 +138,16 @@ def finance_query(doctype, user=None):
 
 
 def invoice_query(user=None, **kwargs):
-    return finance_query("Sales Invoice", user)
+    return _with_scope("Sales Invoice",user)
 
 
 def payment_query(user=None, **kwargs):
-    return finance_query("Payment Entry", user)
+    return _with_scope("Payment Entry",user)
+
+
+def _with_scope(doctype,user):
+    from rehab.role_scope import finance_condition
+    return " and ".join(f"({term})" for term in (finance_query(doctype,user),finance_condition(doctype,user)) if term)
 
 
 def account_query(user=None, **kwargs):

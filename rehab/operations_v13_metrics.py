@@ -185,6 +185,8 @@ def snapshot_body(company, department, args, category='patient'):
 
 
 def authorized_content(doc):
+    from rehab.role_scope import require_report
+    require_report(doc.company,doc.department)
     content = S.value(doc)
     for row in content.get('rows', []):
         run, task = execution(row['name'])

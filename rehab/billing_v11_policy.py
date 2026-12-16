@@ -27,6 +27,9 @@ def can(capability='read',company='',department='',user=None):
     return cached('can',(capability,company,department,user),lambda:_can(capability,company,department,user))
 def _can(capability,company,department,user):
     if not enabled(user):return False
+    if company and capability=='report':
+        from rehab.role_scope import report_allowed
+        if not report_allowed(company,department,user=user):return False
     actual=roles(user)
     if capability=='read':allowed=bool(actual&ALL) or user=='Administrator'
     else:allowed=bool(actual&ROLES.get(capability,set()))
@@ -57,6 +60,8 @@ def _native(doctype,name,fields,lock):
 
 def read_kind(kind,company,department=''):
     require('read',company,department)
+    from rehab.role_scope import require_report
+    require_report(company,department)
     if frappe.session.user=='Administrator':return
     if kind=='Evidence':caps=tuple(ROLES)  # Parent/source authorization still applies in S.read.
     elif kind.startswith(('Catalog','Mapping','Price')):caps=('billing','reconcile','compensation','catalog','catalog_review','catalog_clinical','insurance','insurance_review','report')

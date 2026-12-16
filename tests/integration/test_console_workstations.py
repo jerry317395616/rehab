@@ -406,6 +406,17 @@ class WorkstationTests(unittest.TestCase):
         if only_session:
             self.assertEqual(self._counts(), {**before, "pending": before["pending"] - 1})
         paid = detail()
+        if only_session:
+            from rehab import role_scope as scoped
+            order=frappe.db.get_value("Therapy Session", session,"rehab_order")
+            dept=frappe.db.get_value("Rehab Order",order,"clinical_department")
+            for org,unit,visible in ((source["company"],dept,True),("OTHER",dept,False),(source["company"],"OTHER",False)):
+                with patch.object(scoped,"limits_for",return_value=[dict(company=org,departments=[unit])]):
+                    rows=rpc("execution_charging.get_queue",view="Billed",keyword=name)["data"]
+                    self.assertEqual(bool(rows),visible)
+                    if visible:self.assertEqual(detail()["invoice"]["version"],paid["invoice"]["version"])
+                    else:
+                        with self.assertRaises(frappe.PermissionError):detail()
         self.assertNotIn("refund", paid["actions"])
         with self.assertRaises(frappe.PermissionError):
             post(
@@ -621,7 +632,9 @@ class WorkstationTests(unittest.TestCase):
             self.assertIn("收费客户", draft["billing_notice"])
             self.assertTrue(draft["can_confirm"])
             auto_link = 1
-            enrolled, receipt = save("patient_registration_console", dict(first_name=label, sex=gender))
+            with patch("rehab.role_scope.limits_for",return_value=[dict(company=company,departments=[dept.name])]):
+                enrolled, receipt = save("patient_registration_console", dict(first_name=label, sex=gender))
+                self.assertEqual(rpc("patient_registration_console.get_detail",name=enrolled["name"])["row"]["name"],enrolled["name"])
         self.assertTrue(frappe.db.get_value("Patient", enrolled["name"], "customer"))
         patient = enrolled["name"]
         self.assertEqual(receipt["name"], patient)
@@ -683,12 +696,27 @@ class WorkstationTests(unittest.TestCase):
                           rule=dict(mode="指定部门",company=company,departments=[department]))
             token = post("role_policy.preview", **update)["token"]
             post("role_policy.save", **update,token=token)
+            scenario=rpc("role_workspace.diagnose",user=doctor.user_id,company=company,department=dept.name,relation="other")
+            explanation=next(x["notes"] for x in scenario["actions"] if x["title"]=="完成接诊")
+            self.assertEqual(any("所选科室超出" in m for m in explanation),not expected)
+            self.assertTrue(any("他人接诊" in m for m in explanation))
             frappe.set_user(doctor.user_id)
-            listing = rpc("doctor_workstation.get_patient_encounters",patient=patient)["data"]
-            self.assertEqual(key in {r["key"] for r in listing},expected)
+            patients=rpc("patient_registration_console.get_patients",keyword=patient)["data"]
+            self.assertEqual(patient in {p["name"] for p in patients},expected)
             if expected:
+                self.assertEqual(rpc("patient_registration_console.get_detail",name=patient)["row"]["name"],patient)
+            else:
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("patient_registration_console.get_detail",name=patient)
+            listing=rpc("doctor_workstation.get_patient_choices",keyword=patient)["data"]
+            self.assertEqual(patient in {r["patient"] for r in listing},expected)
+            if expected:
+                records=rpc("doctor_workstation.get_patient_encounters",patient=patient)["data"]
+                self.assertIn(key,{r["key"] for r in records})
                 self.assertTrue(rpc("doctor_workstation.get_context",key=key)["can_open"])
             else:
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("doctor_workstation.get_patient_encounters",patient=patient)
                 with self.assertRaises(frappe.PermissionError):
                     rpc("doctor_workstation.get_context",key=key)
         frappe.db.rollback(save_point="additional_scope_test")
@@ -820,6 +848,14 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(first["refs"][0]["name"],order)
         self.assertEqual(len(first["versions"]),2)
         self.assertEqual(first["client_id"],note["client_id"])
+        with patch("rehab.role_scope.limits_for",return_value=[dict(company=company,departments=[dept.name])]):
+            self.assertEqual(rpc("physician_chart.detail",**args,revision=1)["html"],first["html"])
+        for rule in (dict(company=company,departments=[other_dept.name]),dict(company="OTHER")):
+            with patch("rehab.role_scope.limits_for",return_value=[rule]):
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("physician_chart.detail",**args,revision=1)
+                with self.assertRaises(frappe.PermissionError):
+                    post("physician_chart.save",**dict(note,expected=2,html="<p>未授权</p>"))
         frappe.set_user(nurse.user_id)
         with self.assertRaises(frappe.PermissionError):
             rpc("physician_chart.detail", **args)
@@ -1415,6 +1451,9 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(rpc("workstation_summary.operations_options")["departments"], [dept.name])
         with self.assertRaises(frappe.PermissionError):
             rpc("workstation_summary.get_operations", company=company, department=other_dept.name)
+        with patch("rehab.role_scope.limits_for",return_value=[dict(company=company,departments=[other_dept.name])]):
+            with self.assertRaises(frappe.PermissionError):
+                rpc("workstation_summary.get_operations",company=company,department=dept.name)
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
 

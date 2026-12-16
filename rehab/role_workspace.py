@@ -304,7 +304,9 @@ def _special_rows(user):
 
 
 @frappe.whitelist(methods=["GET"])
-def diagnose(user):
+def diagnose(user, company="", department="", relation="self"):
+    from rehab import role_policy as P
+
     person = _person(user)
     doc, _ = personnel._target(person.user)
     visible = _visible()
@@ -398,8 +400,21 @@ def diagnose(user):
                 row.allow, filters={"name": row.for_value}, fields=["name"], limit=1
             ):
                 scopes.append(dict(kind=row.allow, value=row.for_value, applies=row.applicable_for))
+    companies, departments = P._choices("Company"), P._choices("Medical Department")
+    if (
+        (company and company not in companies)
+        or (department and department not in departments)
+        or relation not in ("self", "other")
+    ):
+        A.fail("请在可见的机构、科室内选择场景。", frappe.PermissionError)
+    actions = _diagnostic_checks(person, active, matrix)
+    if company or department or relation != "self":
+        from rehab.role_scenario import evaluate
+
+        evaluate(actions, person, active, company, department, relation)
     return A.no_store(
         dict(
+            scenario=dict(companies=companies, departments=departments),
             person=person,
             issues=issues,
             checks=checks,
@@ -410,7 +425,7 @@ def diagnose(user):
             ]
             if _grants_allowed() and A.can("Company", "read")
             else [],
-            actions=_diagnostic_checks(person, active, matrix),
+            actions=actions,
         )
     )
 
@@ -678,9 +693,25 @@ def apply_change(data):
 
 
 @frappe.whitelist(methods=["GET"])
-def history(role="", user="", current=1):
-    if not role and not user:
-        A.fail("请指定岗位或账号。")
+def history(role="", user="", current=1, actor="", account="", date_from="", date_to="", risk=""):
+    return _history(role, user, current, actor, account, date_from, date_to, risk)
+
+
+def _history(
+    role="",
+    user="",
+    current=1,
+    actor="",
+    account="",
+    date_from="",
+    date_to="",
+    risk="",
+    *,
+    exporting=False,
+):
+    from rehab import role_history as H, role_policy as P
+
+    filters = H.filters_for(actor, account, date_from, date_to, risk)
     _require(role or None, people=True)
     if role:
         job = get_readable_role(role)
@@ -689,14 +720,25 @@ def history(role="", user="", current=1):
             and not policy.authority()["supervisor"]
         ):
             A.fail("无权查看此岗位的操作记录。", frappe.PermissionError)
-    filters = {}
     if user:
         filters["account"] = _person(user).user
     if role:
         filters["job"] = role
     page = A.integer(current, 1, 100000)
     visible = _visible()
+    supervisor = policy.authority()["supervisor"]
+    if not role and not supervisor:
+        rights = management.access()
+        visible = {
+            k: v
+            for k, v in visible.items()
+            if management.actions(get_readable_role(k), rights)["can_edit"]
+        }
     special = _grants_allowed()
+    if not special and not role:
+        if not visible:
+            A.fail("无可查看的岗位记录。", frappe.PermissionError)
+        filters["job"] = ["in", [*visible, ""]]
     allowed = (
         {
             r.name
@@ -706,26 +748,34 @@ def history(role="", user="", current=1):
         if policy.capabilities()["can_view"]
         else set()
     )
-    rows = frappe.get_all(
-        LOG,
-        filters=filters,
-        fields=["name", "job", "event", "account", "owner", "creation", "reason", "snapshot"],
-        order_by="creation desc,name desc",
-        limit_start=(page - 1) * 20,
-        limit_page_length=21,
-    )
     output = []
-    for row in rows[:20]:
+    start = 0 if exporting else (page - 1) * 20
+    limit = 500 if exporting else 20
+    views = {}
+    accounts = {}
+    seen = 0
+    for row in H.rows(filters):
         if row.job and row.job not in visible:
             continue
-        if not row.job and not special:
+        if (
+            not row.job
+            and not special
+            and not (row.event == "审计导出" and row.owner == frappe.session.user)
+        ):
             continue
         if row.account:
-            try:
-                directory.require_staff_account(row.account)
-            except frappe.PermissionError:
+            if row.account not in accounts:
+                try:
+                    directory.require_staff_account(row.account)
+                    accounts[row.account] = True
+                except frappe.PermissionError:
+                    accounts[row.account] = False
+            if not accounts[row.account]:
                 continue
         snapshot = json.loads(row.pop("snapshot"))
+        row["high"] = H.high(row)
+        if risk == "high" and not row.high:
+            continue
         if row.event == "业务权限":
             if any(r["doctype"] not in allowed for r in snapshot):
                 continue
@@ -749,7 +799,25 @@ def history(role="", user="", current=1):
                 continue
             row["count"] = len(set(snapshot["rules"]).intersection(allowed))
         elif row.event == "数据权限":
-            row["scope"] = dict(before=snapshot["before"]["mode"], after=snapshot["after"]["mode"])
+            if row.job not in views:
+                views[row.job] = P.scope(row.job)
+            view = views[row.job]
+            limits = {
+                k: P._scope_view(snapshot[k], view["companies"], view["departments"])
+                for k in ("before", "after")
+            }
+            row["scope"] = {k: v["mode"] for k, v in limits.items()}
+            row["limits"] = limits
+            row["can_restore"] = bool(
+                view["can_edit"]
+                and row.name == view["version"]
+                and not any(v.get("restricted") for v in limits.values())
+            )
+        elif row.event == "审计导出":
+            if not supervisor and row.owner != frappe.session.user:
+                continue
+            row["count"] = snapshot["count"]
+            row["digest"] = snapshot["digest"]
         elif row.event == "岗位设置":
             row["settings"] = snapshot
         elif not row.job:
@@ -763,8 +831,14 @@ def history(role="", user="", current=1):
             row["before"] = [JOBS[k] for k in snapshot["before"] if k in visible]
             row["after"] = [JOBS[k] for k in snapshot["after"] if k in visible]
         row["restore"] = snapshot.get("restore") if isinstance(snapshot, dict) else None
-        output.append(row)
-    return A.no_store(dict(data=output, more=len(rows) > 20))
+        seen += 1
+        if seen > start:
+            output.append(row)
+            if len(output) > limit:
+                break
+    return A.no_store(
+        dict(data=output[:limit], more=len(output) > limit, can_export=H.can_export())
+    )
 
 
 def _check_reversal(name, action, change):
@@ -832,6 +906,9 @@ def _diagnostic_checks(person, active, matrix):
                     notes.append("缺少" + label + "字段读取权限")
         result.append(dict(role=role, title=title, doctype=dt, notes=notes))
 
+    if ADMIN in person.jobs:
+        for feature in template(ADMIN)["features"]:
+            check(ADMIN, feature["feature"], feature["doctype"], " ".join(feature["required"]))
     doctor = ""
     if PHYSICIAN in person.jobs and (
         not person.practitioner or not medical_staff.doctor_account(person.user)

@@ -4,10 +4,9 @@ import base64
 import csv
 import hashlib
 import io
-import json
 import uuid
 import frappe
-from frappe.utils import cint,get_datetime,now_datetime,add_to_date
+from frappe.utils import get_datetime,now_datetime,add_to_date
 from rehab import admin_api as A
 from rehab.admin_policy import EVENT,RECORD,COMMAND,canonical,digest,controlled
 from rehab.admin_sources import company_scope
@@ -170,6 +169,8 @@ def export_evidence(source,name,expected_version,purpose,request_id):
         current.update(source_name=name,actor_name=native.get('user_name'),event_time=native.get('creation'),action=native.get('operation'))
     else:current=read(source,name)
     if not expected_version or str(current['modified'])!=str(expected_version):frappe.throw('审计来源版本不一致，请重新核对。')
+    from rehab.role_scope import require_report
+    require_report(current.get('company'),whole=True)
     fingerprint=digest(dict(action='audit.export_evidence',source=source,name=name,version=expected_version,purpose=purpose))
     frappe.db.sql('select name from tabUser where name=%s for update',(actor['user'],))
     indexed=indexed_output(request_id,fingerprint)
@@ -212,6 +213,8 @@ def export_record(module,name,expected_version,purpose,request_id):
         scope='选定规则版本模拟结论，不含原始样例输入'
     else:frappe.throw('此管理记录尚无受控结果导出格式，请使用原专业输出入口。')
     if len(rows)>500:frappe.throw('结果超过单次受控输出范围。')
+    from rehab.role_scope import require_report
+    require_report(doc.get('company'),whole=True)
     fingerprint=digest(dict(action='audit.export_record',module=module,name=name,version=expected_version,purpose=purpose))
     frappe.db.sql('select name from tabUser where name=%s for update',(actor['user'],))
     indexed=indexed_output(request_id,fingerprint)
@@ -245,6 +248,8 @@ def download(name):
         frappe.get_doc('Activity Log',data['source_name']).check_permission('read')
     elif data['source']=='admin_record':A.project(frappe.get_doc(RECORD,data['source_name']))
     else:read(data['source'],data['source_name'])
+    from rehab.role_scope import require_report
+    require_report(data.get('company'),whole=True)
     content=base64.b64decode(data['content_base64'])
     if hashlib.sha256(content).hexdigest()!=data['content_hash']:frappe.throw('输出完整性校验失败。')
     record_output('Audit Evidence Downloaded','Downloaded',event.name,data.get('company'),data['purpose'],

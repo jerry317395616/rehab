@@ -107,6 +107,9 @@ def scope(section, company=None, department=None, user=None):
     user = user or frappe.session.user
     if not enabled(section, user):
         deny()
+    if company and section in ("09/01","09/02","09/03"):
+        from rehab.role_scope import require_report
+        require_report(company,department,user=user)
     if company and not (_visible_link('Company', company, user) and in_scope(user, 'Company', company)):
         deny('机构超出当前授权范围。')
     if department and not (_visible_link('Medical Department', department, user) and in_scope(user, 'Medical Department', department)):
