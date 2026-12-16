@@ -5,7 +5,7 @@
 - 菜单、角色及路由由康复应用中的 Sidebar、Page 和安装/迁移配置管理。
 - 业务页面、样式、组件、接口、DocType、工作流、打印及接口适配均随康复应用交付。
 - 复用 Patient、Therapy Session 等原生数据时，通过公开接口、doc_events、doctype_js、extend_doctype_class 等扩展点接入；所需 Custom Field、属性调整及迁移脚本保存在康复应用中。
-- 不直接编辑 Frappe、ERPNext、Healthcare、HRMS、ione_core 的应用源码；扩展仅在明确康复业务范围内生效。
+- 不直接编辑 Frappe、ERPNext、Healthcare、HRMS 的应用源码；扩展仅在明确康复业务范围内生效。
 - 逐页核对布局、字段、按钮、角色权限、业务状态及异常返回。菜单可打开不等于页面所有业务状态已验收。
 
 治疗工作站分别保存接单、现场核验、实际开始、过程观察、结束及中断事实。实际执行不自动提交临床文书、签名、归档或费用。原生治疗时长通过康复应用管理的 Property Setter 支持小数分钟，以保留秒级实际起止；历史整数时长的签署投影保持原格式。后续本人签署、患者确认及异常闭环继续按文档实现。

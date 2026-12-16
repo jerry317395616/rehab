@@ -56,7 +56,7 @@ class RehabConsoleRoleTests(unittest.TestCase):
         self.assertGreater(api.get_roles(page_size=1)["total"], len(JOBS))
 
     def test_business_permissions_intersect_delegated_modules_with_the_two_apps(self):
-        from ione_core.console_permission_policy import provision_business_manager
+        from rehab.console.console_permission_policy import provision_business_manager
 
         account, role = frappe.session.user, "Rehab Therapist"
         allowed = ("Rehab Order Item", "Healthcare Practitioner")

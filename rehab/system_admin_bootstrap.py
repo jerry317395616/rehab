@@ -13,7 +13,7 @@ ROLE = "康复系统管理员"
 CREATED = PREFIX + ".created"
 ADOPTED = PREFIX + ".adopted"
 DELEGATION = PREFIX + ".permission_administration"
-GRANT = "I-ONE Permission Administration"
+GRANT = "Rehab Permission Administration"
 RULE_FIELDS = (
     "permlevel", "if_owner", "read", "write", "create", "delete", "submit",
     "cancel", "amend", "report", "export", "import", "share", "print", "email",
@@ -91,7 +91,7 @@ def seed_permissions(data):
 
 
 def seed_delegation(data):
-    """Optional Ione integration: fixed approved modules, never all future apps."""
+    """Rehab delegation: fixed approved modules, never all future apps."""
     if done(DELEGATION) or not frappe.db.exists("DocType", GRANT):
         return
     role = data["role"]["role_name"]

@@ -149,9 +149,9 @@ class MedicalStaffTests(unittest.TestCase):
         self.assertTrue(S.therapist_available(unbound, self.company))
 
     def test_employee_directory_links_and_lifecycle_feed_medical_staff(self):
-        if not frappe.db.exists("DocType", "I-ONE Employee Directory"):
+        if not frappe.db.exists("DocType", "Rehab Employee Directory"):
             self.skipTest("Employee directory metadata is not installed")
-        from ione_core import console_employees as E
+        from rehab.console import console_employees as E
 
         baseline = B.baseline()
         sources = ("Company", "Department", "Gender", "Medical Department", "User")

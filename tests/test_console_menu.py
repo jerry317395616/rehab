@@ -179,7 +179,7 @@ class ConsoleMenuTests(unittest.TestCase):
         self.assertEqual({i["id"] for i in module["items"]}, {"patient", "visit", "other"})
 
     def test_unified_personnel_menu_and_authorized_bookmarks(self):
-        targets = {"user": "User", "employee": "I-ONE Employee Directory", "practitioner": "Healthcare Practitioner"}
+        targets = {"user": "User", "employee": "Rehab Employee Directory", "practitioner": "Healthcare Practitioner"}
         items = [dict(id=key, target=dict(type="DocType", name=name)) for key, name in targets.items()]
         def node(key):
             return dict(type="item", id=key, key=key)

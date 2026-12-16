@@ -30,7 +30,7 @@ def add_forms(module):
         return
     from frappe.desk.doctype.custom_sidebar.custom_sidebar import merged_arrangement
     from frappe.desk.doctype.sidebar.sidebar import SidebarContext, filter_sidebar_items
-    from ione_core.navigation import sidebar_navigation
+    from rehab.console.navigation import sidebar_navigation
     from rehab.patient_visit_console import readable
 
     missing = {name for name, dt in SOURCES.items() if name not in known and dt not in known

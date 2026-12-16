@@ -51,7 +51,7 @@ def definition():
 
 def filter_sidebars(sidebars):
     # Keep native site/user arrangement, names and order. This is only the app's
-    # feature availability boundary; Ione applies the existing permission policy.
+    # feature availability boundary; the console applies the existing permission policy.
     allowed = {(item['link_type'], item['link_to'])
                for section in definition()['sections'] for item in section['items']}
     result = {}
@@ -132,7 +132,7 @@ def remove_entries(module, excluded):
 
 def personnel_navigation(module, rights):
     """Show one console entry and keep readable native item IDs for bookmarks."""
-    sources = {"User": "user", "I-ONE Employee Directory": "employee", "Healthcare Practitioner": "practitioner"}
+    sources = {"User": "user", "Rehab Employee Directory": "employee", "Healthcare Practitioner": "practitioner"}
     aliases = {}
     for item in module["items"]:
         target = item.get("target", {})
@@ -174,9 +174,7 @@ def personnel_navigation(module, rights):
 def install():
     import frappe
 
-    if 'ione_core' not in frappe.get_installed_apps():
-        return
-    from ione_core.sidebar_defaults import install as install_defaults
+    from rehab.console.sidebar_defaults import install as install_defaults
     config = definition()
     install_defaults(config['module'], config['sections'], config['version'], label=config['label'])
     install_link(config["module"], "assessment_workstation", "rehab-assessments", "评估工作站", "Rehab Doctor Workstation", link_type="Page")

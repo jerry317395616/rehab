@@ -5,13 +5,13 @@ from frappe.utils import now_datetime
 
 from rehab import charge_access as A, system_admin_bootstrap as B
 
-ACCESS = "I-ONE Employee Directory"
+ACCESS = "Rehab Employee Directory"
 MARKER = "rehab.employee_directory.v1.permissions"
 MENU = "rehab.employee_directory.v1.menu"
 
 
 def install():
-    if "ione_core" not in frappe.get_installed_apps() or not frappe.db.exists("DocType", ACCESS):
+    if not frappe.db.exists("DocType", ACCESS):
         return
     if not B.done(MARKER):
         data = B.baseline()

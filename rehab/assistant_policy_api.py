@@ -52,7 +52,7 @@ def create(content,request_id):
         return projection(read(old.name))
     frappe.db.sql('select name from tabCompany where name=%s for update nowait',(v['company'],))
     try:frozen=policy_source(v)
-    except ProviderUnavailable:frappe.throw('I-ONE模型服务尚未启用或配置完整，不能冻结模型处理授权。')
+    except ProviderUnavailable:frappe.throw('康复助手模型服务尚未启用或配置完整，不能冻结模型处理授权。')
     versions=frappe.get_all(POLICY,filters={'company':v['company']},fields=['version'],limit_page_length=1001)
     if len(versions)>=1000:frappe.throw('助手口径超过完整版本范围。')
     number=max([int(x.version) for x in versions] or [0])+1;family=digest(['assistant',v['company']])

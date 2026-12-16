@@ -1,0 +1,1 @@
+"""Site-scoped assistant configuration."""

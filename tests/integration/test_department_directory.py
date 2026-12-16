@@ -4,7 +4,7 @@ import unittest
 from uuid import uuid4
 import frappe
 from rehab import department_directory as api, department_profiles as profiles
-from ione_core import console_departments as native
+from rehab.console import console_departments as native
 
 
 class WorkstationTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class WorkstationTests(unittest.TestCase):
         )
 
     def test_admin_transfer_and_guards(self):
-        from ione_core import console_employees as hr
+        from rehab.console import console_employees as hr
 
         name = self.new()["name"]
         target = self.new()["name"]
@@ -278,7 +278,7 @@ class WorkstationTests(unittest.TestCase):
             self.new(profile=dict(category="错误分类"))
 
     def test_delegated_manager_and_default(self):
-        from ione_core import console_employees as hr
+        from rehab.console import console_employees as hr
         from rehab.personnel_directory import mapped_departments
 
         member = hr.save(

@@ -1,0 +1,54 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assistant Settings",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "issingle": 1,
+ "field_order": [
+  "enable_ai",
+  "provider",
+  "llm_base_url",
+  "model_name",
+  "api_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "enable_ai",
+   "label": "启用康复助手",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "provider",
+   "label": "服务类型",
+   "fieldtype": "Select",
+   "options": "OpenAI Compatible",
+   "default": "OpenAI Compatible",
+   "reqd": 1
+  },
+  {
+   "fieldname": "llm_base_url",
+   "label": "兼容接口地址",
+   "fieldtype": "Data",
+   "length": 500
+  },
+  {
+   "fieldname": "model_name",
+   "label": "模型名称",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "api_key",
+   "label": "访问密钥",
+   "fieldtype": "Password"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}

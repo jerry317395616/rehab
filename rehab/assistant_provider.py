@@ -1,4 +1,4 @@
-"""Use installed I-ONE credentials; bounded read-only completion transport."""
+"""Use site-owned rehabilitation assistant credentials; bounded read-only completion transport."""
 import json
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 import frappe
@@ -14,19 +14,17 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def available():
-    if 'ione_core' not in frappe.get_installed_apps():return False
-    d=frappe.get_single('I-ONE Settings')
+    d=frappe.get_single('Rehab Assistant Settings')
     return bool(d.enable_ai and d.provider=='OpenAI Compatible' and d.llm_base_url and d.model_name)
 
 
 def settings(location):
-    if 'ione_core' not in frappe.get_installed_apps():raise ProviderUnavailable('NotInstalled')
-    d=frappe.get_single('I-ONE Settings')
+    d=frappe.get_single('Rehab Assistant Settings')
     if not d.enable_ai or d.provider!='OpenAI Compatible' or not d.llm_base_url or not d.model_name:raise ProviderUnavailable('NotConfigured')
     try:base=endpoint(d.llm_base_url,location)
     except ValueError:raise ProviderUnavailable('InvalidConfiguration') from None
     # No endpoint, credentials or request content is projected to ordinary users.
-    return d,dict(provider='I-ONE',base=base,model=d.model_name,location=location)
+    return d,dict(provider='OpenAI Compatible',base=base,model=d.model_name,location=location)
 
 
 def complete(messages,location,expected_digest,request_id):

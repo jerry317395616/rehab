@@ -17,13 +17,13 @@
 
 使用 Frappe 原生 `Custom Sidebar` 的站点层保存编排。旧 Sidebar、旧页面和业务表保留，未启用的菜单在编排中标为隐藏；安装后仍可在原生菜单中心查看。菜单名称、排序、分组、折叠、已启用功能的进一步隐藏继续采用原生站点/个人编排。
 
-`ione_core` 提供 `ione_navigation_filters` 扩展点，在原生 Desk 启动数据、编排刷新响应及新前端导航投影中执行。Rehab 的过滤器仅限制 `app=rehab` 的菜单目标，不影响其他应用。Administrator 也遵循功能启用清单；个人编排不能重新露出尚未接入新前端的功能。
+`rehab.console` 提供 `rehab_navigation_filters` 扩展点，在原生 Desk 启动数据、编排刷新响应及新前端导航投影中执行。Rehab 的过滤器仅限制 `app=rehab` 的菜单目标，不影响其他应用。Administrator 也遵循功能启用清单；个人编排不能重新露出尚未接入新前端的功能。
 
 功能可见性之后，继续执行已有原生权限与 Ione 业务可见性检查。新增公司、部门、用户、角色的菜单引用不会迁移 DocType 归属，也不会单独使账号获得康复、ERPNext 或 Healthcare 应用访问权。隐藏菜单不等于撤销权限，直接访问仍由原生权限负责。
 
 ## 安装与升级
 
-配置归 Rehab，通用原生编排适配归 Ione Core，未修改 Frappe 等上游应用。安装 Ione Core 的站点在 Rehab 的 after_install/after_migrate 最后应用此默认编排。当前版本标记为 `ione_core.sidebar_defaults:rehab-console-menu-20261117-v1`。
+配置归 Rehab，通用原生编排适配归 康复应用，未修改 Frappe 等上游应用。站点在 Rehab 的 after_install/after_migrate 最后应用此默认编排。当前版本标记为 `rehab.console.sidebar_defaults:rehab-console-menu-20261117-v1`。
 
 默认编排每个版本只初始化一次，不在后续升级反复重排或重置人工标签和隐藏设置。未来增加新前端功能时，先更新功能清单，再以明确的新版本默认编排或站点人工编排启用入口。重置站点侧边栏仍是原生管理操作，不改变功能启用清单或业务权限。
 

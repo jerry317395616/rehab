@@ -56,7 +56,7 @@ def install_permissions():
 
 
 def install_menu():
-    if B.done(MENU_MARKER) or "ione_core" not in frappe.get_installed_apps():
+    if B.done(MENU_MARKER):
         return
     from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_customization, save_site_sidebar
 

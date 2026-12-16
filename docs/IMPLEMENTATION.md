@@ -152,7 +152,7 @@ Frappe 17 兼容代码在 `rehab.compat`：患者进展分布接口使用字典�
 康复侧栏的次数对比报表会带入当前用户可见的默认公司，已有自定义筛选条件保留。
 原生前端在当前分支标为 `REDESIGN-TODO` 的图表不会因增加菜单而自动完成重建。
 
-- 定制代码放在 `rehab`；不直接修改 Healthcare、ERPNext、HRMS、I-ONE 或 Frappe 源码。
+- 定制代码放在 `rehab`；不直接修改 Healthcare、ERPNext、HRMS 或 Frappe 源码。
 - `before_install` / `before_migrate` 只创建缺失的六个业务角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor、Rehab Nurse，以及独立的 Rehab Operations Display 大屏角色。不自动向用户分配角色；大屏角色不获得下述原生资料权限。
 - `after_install` 和 `after_migrate` 为 Therapy Session、Therapy Plan、Sales Invoice Item 增加 `rehab_order`（Link → Rehab Order），并为 Therapy Session 增加只读 `rehab_treatment_task`（Link → Rehab Treatment Task），共四个原生关联字段。已有同名兼容字段保留；发现不兼容字段时安装失败，要求排查冲突。
 - 原生表仅增加三项幂等前缀索引：Asset Maintenance Log 的 asset_name/docstatus/due_date、Asset Repair 的 asset/docstatus/repair_status，以及 Sales Invoice Item 的 reference_dt/reference_dn/docstatus。它们缩小当前读锁定范围，不改写原生业务记录或权限。
@@ -176,7 +176,7 @@ Frappe 17 兼容代码在 `rehab.compat`：患者进展分布接口使用字典�
 
 关键验收用例包括：未审核或未签章的医嘱不能治疗/计费；伪造状态或签章字段不能绕过；无权限用户不能读写患者医嘱；错患者、错公司、错治疗项目和模糊收费引用被拒绝；没有显式医嘱引用的康复收费也被识别；非康复发票保持原有行为；所有已批准操作产生可追溯事件。真实 CA 接通后还需验证签名内容摘要、签名人资格、证书有效性、重复回调、撤销与过期行为。
 
-发布流程应保留代码版本和依赖清单，备份站点数据库及公私有文件，核对磁盘与恢复路径，在维护窗口安装应用并迁移，构建本应用资源，重启康复应用服务，验证站内和公网登录、工作台、既有 Healthcare/I-ONE/HRMS 功能及 child 站点可用性。成功后记录验证证据并再次备份。当前阶段 CA 未配置时，治疗和康复计费被锁定是预期行为，正式业务启用前必须向操作人员说明。
+发布流程应保留代码版本和依赖清单，备份站点数据库及公私有文件，核对磁盘与恢复路径，在维护窗口安装应用并迁移，构建本应用资源，重启康复应用服务，验证站内和公网登录、工作台、既有 Healthcare/HRMS 功能及 child 站点可用性。成功后记录验证证据并再次备份。当前阶段 CA 未配置时，治疗和康复计费被锁定是预期行为，正式业务启用前必须向操作人员说明。
 
 迁移失败时保留维护状态和授权拦截，先查看日志并修复。不能以删除 `doc_events`、注释授权校验、直接写 `Authorized` 或切换“模拟签章”来使业务继续运行。
 
@@ -230,7 +230,7 @@ Frappe 17 兼容代码在 `rehab.compat`：患者进展分布接口使用字典�
 
 ## 未发布候选：康复 AI 助手
 
-新增流程、专业知识、宣教和本人计划助手，完整页面、悬浮控件与本人患者入口共用受控接口。复用 I-ONE 兼容模型配置，采用确切知识版本与处理约束的独立授权、每次明确同意、私有后台请求、来源引用和返回后实时复核。仅保存悬浮位置偏好；患者计划不自动投影身份与自由临床笔记，待签章状态保留。
+新增流程、专业知识、宣教和本人计划助手，完整页面、悬浮控件与本人患者入口共用受控接口。复用 康复助手 兼容模型配置，采用确切知识版本与处理约束的独立授权、每次明确同意、私有后台请求、来源引用和返回后实时复核。仅保存悬浮位置偏好；患者计划不自动投影身份与自由临床笔记，待签章状态保留。
 
 本候选尚未发布生产；正式模型、专业书籍版权及入库、临床效果、引用支撑准确性和全院规模待验收。隔离通信夹具不代表真实模型。标书18.1至18.4的原交付状态保持，候选进展与限制见 [ASSISTANT.md](ASSISTANT.md)。
 

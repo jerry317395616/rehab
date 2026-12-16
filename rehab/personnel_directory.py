@@ -2,11 +2,11 @@
 
 import frappe
 from frappe.query_builder.terms import NamedParameterWrapper
-from ione_core import console_employees as hr
-from ione_core.console_user_creation import creation_access
-from ione_core.console_user_roles import access as role_access
-from ione_core.console_users import UserReadQuery
-from ione_core.navigation import NavigationPolicy, require_staff
+from rehab.console import console_employees as hr
+from rehab.console.console_user_creation import creation_access
+from rehab.console.console_user_roles import access as role_access
+from rehab.console.console_users import UserReadQuery
+from rehab.console.navigation import NavigationPolicy, require_staff
 
 from rehab import charge_access as access
 from rehab import department_mapping, medical_staff as clinical
@@ -29,7 +29,7 @@ def _read_rights():
 
 @frappe.whitelist(methods=["GET"])
 def get_console_application():
-    from ione_core.navigation import get_application
+    from rehab.console.navigation import get_application
     from rehab.console_menu import filter_doctor_navigation, personnel_navigation, workstation_navigation
     from rehab.role_catalog import workstation_jobs
     from rehab.clinical_v8_store import doctor

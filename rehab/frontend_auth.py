@@ -1,5 +1,4 @@
 """Identity projection for the same-origin console; native Frappe owns login."""
-from hashlib import sha256
 
 import frappe
 from frappe.sessions import get_csrf_token
@@ -35,89 +34,11 @@ def get_session():
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
 def get_apps():
-    """Keep native apps and include the framework's permission-checked registration."""
-    _staff()
-    from frappe.apps import get_apps as native_get_apps
-    apps = native_get_apps()
-    # Native discovery deliberately skips frappe, even though it registers an app.
-    if any(app.get('name') == 'frappe' for app in apps) or 'frappe' not in frappe.get_active_apps():
-        return apps
-    for detail in frappe.get_hooks('add_to_apps_screen', app_name='frappe'):
-        permission = detail.get('has_permission')
-        if permission and not frappe.get_attr(permission)():
-            continue
-        # Native discovery is request-cached; never append to its shared list.
-        apps = [*apps, {
-            'name': 'frappe', 'logo': detail.get('logo'),
-            'title': frappe._(detail.get('title')), 'route': detail.get('route'),
-        }]
-    return apps
-
-
-def _sidebar_navigation(rows, shell):
-    """Mirror Sidebar.nest_section_items after native permissions and arrangement."""
-    roots = []
-    section = None
-    for row in rows:
-        key = sha256((shell + '\0' + row['key']).encode()).hexdigest()
-        if row.get('type') == 'Section Break':
-            section = {
-                'type': 'section', 'key': key, 'title': row.get('label') or '',
-                'icon': row.get('icon') or None,
-                **{field: bool(row.get(field)) for field in ('indent', 'collapsible', 'show_arrow', 'keep_closed')},
-                'children': [],
-            }
-            roots.append(section)
-            continue
-        if row.get('type') == 'Spacer':
-            node = {'type': 'divider', 'key': key}
-        elif row.get('link_to') or row.get('url'):
-            node = {'type': 'item', 'key': key, 'id': sha256(row['key'].encode()).hexdigest(),
-                'title': row.get('label') or row.get('link_to') or frappe._('Link'), 'icon': row.get('icon') or None}
-        else:
-            continue
-        # A root entry does not end the current section in the native renderer.
-        target = section['children'] if section is not None and row.get('child') else roots
-        target.append(node)
-    return [node for node in roots if node['type'] != 'section' or any(child['type'] == 'item' for child in node['children'])]
-
-
-def _framework_modules():
-    from frappe.desk.doctype.sidebar.sidebar import SidebarContext, get_navigable_modules, resolve_sidebar
-    from frappe.utils.modules import get_module_placement
-
-    modules = [name for name in get_navigable_modules() if get_module_placement(name) == 'frappe']
-    if not modules:
-        return []
-    context = SidebarContext.for_modules(modules, frappe.session.user)
-    visible = {}
-    for shell in context.bases:
-        sidebar = resolve_sidebar(shell, frappe.session.user, context)
-        if not sidebar or sidebar.app != 'frappe':
-            continue
-        module = visible.setdefault(sidebar.module, {'name': sidebar.module, 'title': frappe._(sidebar.module), 'items': [], 'navigation': []})
-        module['navigation'].extend(_sidebar_navigation(sidebar.items, shell))
-        seen = {item['id'] for item in module['items']}
-        for row in sidebar.items:
-            if row.get('type') in ('Section Break', 'Spacer') or not (row.get('link_to') or row.get('url')):
-                continue
-            item_id = sha256(row['key'].encode()).hexdigest()
-            if item_id in seen:
-                continue
-            seen.add(item_id)
-            module['items'].append({'id': item_id, 'title': row.get('label') or row.get('link_to') or frappe._('Link')})
-    return [module for module in visible.values() if module['items']]
+    from rehab.console.navigation import get_apps as visible_apps
+    return visible_apps()
 
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
 def get_application(app_name):
-    """Project only applications and module navigation allowed for the session user."""
-    _staff()
-    app = next((app for app in get_apps() if app.get('name') == app_name), None)
-    if not app:
-        frappe.throw('当前账号无法访问该应用。', frappe.PermissionError)
-    return {
-        'app': {key: app.get(key) for key in ('name', 'title', 'logo')},
-        'supported': app_name == 'frappe',
-        'modules': _framework_modules() if app_name == 'frappe' else [],
-    }
+    from rehab.console.navigation import get_application as visible_application
+    return visible_application(app_name)

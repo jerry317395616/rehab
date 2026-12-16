@@ -2,8 +2,8 @@
 
 import frappe
 from frappe.permissions import AUTOMATIC_ROLES
-from ione_core import console_user_creation as creation
-from ione_core import console_user_roles as native_roles
+from rehab.console import console_user_creation as creation
+from rehab.console import console_user_roles as native_roles
 
 from rehab import charge_access as access
 from rehab.personnel_directory import require_staff_account

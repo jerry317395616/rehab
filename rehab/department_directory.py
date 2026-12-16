@@ -4,8 +4,8 @@ from collections import Counter, defaultdict
 from datetime import date
 import frappe
 from frappe.utils import now_datetime, getdate
-from ione_core import console_departments as native, console_employees as hr
-from ione_core.navigation import require_staff
+from rehab.console import console_departments as native, console_employees as hr
+from rehab.console.navigation import require_staff
 from rehab import charge_access as A, department_mapping as links, department_profiles as P
 from rehab.medical_departments import enabled
 from rehab.role_catalog import LEAD

@@ -126,7 +126,7 @@ class SystemAdministratorBootstrapTests(unittest.TestCase):
         B.install()
         self.assertEqual(frappe.db.get_value("Role", self.role, "disabled"), 1)
 
-    def test_optional_ione_can_arrive_later_without_expanding_modules(self):
+    def test_delegation_can_arrive_later_without_expanding_modules(self):
         self.fresh()
         original = frappe.db.exists
         with patch.object(frappe.db, "exists", side_effect=lambda dt, *a, **kw: False if dt == "DocType" and a and a[0] == B.GRANT else original(dt, *a, **kw)):

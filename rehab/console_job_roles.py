@@ -1,8 +1,8 @@
 """Role management in the console for delegated rehabilitation administrators."""
 import frappe
-from ione_core import console_role_management as management
-from ione_core import console_role_permissions as permissions
-from ione_core import console_roles as roles
+from rehab.console import console_role_management as management
+from rehab.console import console_role_permissions as permissions
+from rehab.console import console_roles as roles
 
 from rehab.role_catalog import JOBS
 

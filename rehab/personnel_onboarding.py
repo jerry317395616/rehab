@@ -6,9 +6,9 @@ from uuid import UUID
 
 import frappe
 from frappe.desk.form.linked_with import capture_pending_side_effects, discard_side_effects_since
-from ione_core import console_employees as employees
-from ione_core import console_user_creation as users
-from ione_core.navigation import require_staff
+from rehab.console import console_employees as employees
+from rehab.console import console_user_creation as users
+from rehab.console.navigation import require_staff
 
 from rehab import charge_access as A
 from rehab import medical_staff as staff

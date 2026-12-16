@@ -2,7 +2,7 @@ Rehab application phase 1 shared implementation contract
 
 App root: D:/frappe/rehab. Python package: rehab. Frappe module: Rehab.
 Only this app is edited. Current site rehab.myyr.top; existing apps are frappe,
-erpnext, healthcare, ione_core, hrms. Do not change child site or upstream apps.
+erpnext, healthcare, hrms. Do not change child site or upstream apps.
 
 Root owns package scaffold, hooks.py, api.py, workflow.py, eligibility.py,
 permissions.py, schema generator and all DocType JSON/controllers except frontend JS.

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.boot import get_module_sidebars
 from frappe.desk.doctype.custom_sidebar.custom_sidebar import save_site_sidebar
-from ione_core import navigation
+from rehab.console import navigation
 from rehab import console_menu
 
 
@@ -25,7 +25,7 @@ class ConsoleMenuIntegrationTests(unittest.TestCase):
         self.addCleanup(self.commit.stop)
         self.config = console_menu.definition()
         self.expected = {(r['link_type'], r['link_to']) for g in self.config['sections'] for r in g['items']}
-        frappe.db.delete('Patch Log', {'patch': 'ione_core.sidebar_defaults:' + self.config['version']})
+        frappe.db.delete('Patch Log', {'patch': 'rehab.console.sidebar_defaults:' + self.config['version']})
         for name in frappe.get_all('Custom Sidebar', filters={'module': 'Rehab'}, pluck='name'):
             frappe.db.delete('Sidebar Item', {'parent': name, 'parenttype': 'Custom Sidebar'})
             frappe.db.delete('Custom Sidebar', {'name': name})

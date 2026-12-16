@@ -16,10 +16,10 @@ class PersonnelDirectoryTest(unittest.TestCase):
         rehab = Mock(medical_staff=clinical)
         hr = Mock(TYPE="Employee")
         modules = {
-            "frappe": frappe, "frappe.query_builder.terms": Mock(), "ione_core": Mock(console_employees=hr),
-            "ione_core.console_user_roles": Mock(),
-            "ione_core.console_user_creation": Mock(), "ione_core.console_users": Mock(),
-            "ione_core.navigation": Mock(), "rehab": rehab,
+            "frappe": frappe, "frappe.query_builder.terms": Mock(), "rehab.console": Mock(console_employees=hr),
+            "rehab.console.console_user_roles": Mock(),
+            "rehab.console.console_user_creation": Mock(), "rehab.console.console_users": Mock(),
+            "rehab.console.navigation": Mock(), "rehab": rehab,
         }
         spec = spec_from_file_location("staff", Path(__file__).resolve().parents[1]/"rehab/personnel_directory.py")
         self.api = module_from_spec(spec)

@@ -11,7 +11,7 @@ after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard
 before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session","rehab.clinical_v8_files.guard","rehab.treatment_v9_files.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
-ione_navigation_filters = ["rehab.console_menu.filter_sidebars"]
+rehab_navigation_filters = ["rehab.console_menu.filter_sidebars"]
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
@@ -56,15 +56,7 @@ doctype_js.update({name:'public/js/quality_data_forms.js' for name in ('Rehab Qu
 doctype_js.update({name:'public/js/insurance_action_forms.js' for name in ('Therapy Session','Sales Invoice')})
 
 override_whitelisted_methods = {
-    "ione_core.console_roles.get_roles": "rehab.console_job_roles.read_roles",
-    "ione_core.console_roles.get_role": "rehab.console_job_roles.get_role",
-    **{f"ione_core.console_role_management.{method}": f"rehab.console_job_roles.{method}"
-       for method in ("get_roles", "get_options", "get_context", "create_role", "preview_change",
-                      "save_role", "rename_role", "delete_role")},
-    "ione_core.console_role_permissions.get_catalog": "rehab.console_job_roles.get_catalog",
-    "ione_core.console_role_permissions.get_context": "rehab.console_job_roles.permission_context",
-    "ione_core.console_role_permissions.preview_change": "rehab.console_job_roles.preview_permissions",
-    "ione_core.console_role_permissions.save_permissions": "rehab.console_job_roles.save_permissions",
+    "frappe.apps.get_apps": "rehab.console.navigation.get_apps",
     "frappe.desk.page.setup_wizard.setup_wizard.initialize_system_settings_and_user":
         "rehab.setup_wizard.initialize_system_settings_and_user",
     "frappe.desk.page.setup_wizard.setup_wizard.setup_complete":
@@ -533,7 +525,7 @@ after_install = [*after_install, 'rehab.medical_staff_install.install']
 after_migrate = [*after_migrate, 'rehab.medical_staff_install.install']
 after_install = [*after_install, 'rehab.employee_directory.install']
 after_migrate = [*after_migrate, 'rehab.employee_directory.install']
-ione_employee_directory_impact = ['rehab.employee_directory.impact']
+rehab_employee_directory_impact = ['rehab.employee_directory.impact']
 extend_doctype_class.setdefault('Healthcare Practitioner', []).append('rehab.medical_staff.StaffPractitionerMixin')
 doc_events.setdefault('Healthcare Practitioner', {}).setdefault('before_validate', []).append('rehab.medical_staff.native_guard')
 doc_events['Healthcare Practitioner']['before_rename'] = 'rehab.medical_staff.protect_name'
@@ -595,3 +587,29 @@ doc_events["Department"].update({
     "after_delete": "rehab.department_profiles.removed",
 })
 doc_events.setdefault("Rehab Department Mapping", {})["on_update"] = "rehab.department_profiles.mapping_change"
+
+
+# Native HR and private-file checks remain independent of the console UI.
+before_request.insert(0, "rehab.console.permission_cache.ensure_current")
+persistent_cache_keys = ["rehab_permission_revision"]
+after_request += [
+    "rehab.console.navigation.filter_navigation_response",
+    "rehab.console.suite_file_access.ensure_utf8_private_file_response",
+]
+boot_session = ["rehab.console.navigation.filter_boot"]
+extend_doctype_class.setdefault("Employee", []).append("rehab.console.console_employees.EmployeeDirectoryMixin")
+extend_doctype_class["File"].append("rehab.console.suite_file_access.PrivateFileDownload")
+
+
+def _chain_event(doctype, event, handler):
+    events = doc_events.setdefault(doctype, {})
+    existing = events.get(event, [])
+    events[event] = ([existing] if isinstance(existing, str) else list(existing)) + [handler]
+
+
+for _event in ("on_update", "after_delete", "after_rename"):
+    _chain_event("Department", _event, "rehab.console.console_departments.tree_changed")
+for _doctype in ("Custom DocPerm", "Role", "User Permission", "User"):
+    _chain_event(_doctype, "on_update", "rehab.console.permission_cache.schedule_refresh")
+    if _doctype != "User":
+        _chain_event(_doctype, "after_delete", "rehab.console.permission_cache.schedule_refresh")
