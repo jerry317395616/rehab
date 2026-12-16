@@ -50,7 +50,12 @@ def task_encounter(task, order, lock=False):
         if not visit or (visit.patient, visit.company) != (task.patient, task.company) or visit.docstatus == 2:
             deny('关联的门诊接诊已作废或与本次任务不一致。')
     else:
-        context(task.patient, key)
+        try:
+            context(task.patient, key)
+        except frappe.PermissionError:
+            if key.startswith('ip:') and task.assigned_to == frappe.session.user:
+                deny('无法核对本次住院来源。请联系医院管理员核对患者、机构及本次住院记录（Inpatient Record）的读取权限和科室范围。')
+            raise
     return key
 
 

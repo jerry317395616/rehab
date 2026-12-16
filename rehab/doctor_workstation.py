@@ -307,6 +307,39 @@ def _add_progress(visit, rows):
     quiet(lambda: overview.routing_stages(orders.values(), now_datetime()), validation=True)
 
 
+def add_stop_states(visit, rows):
+    """Project the order's execution restriction, never the hold reason or author."""
+    from rehab.treatment_hold_api import clinical_manager
+
+    visible = {row["name"]: row for row in rows}
+    if not visible:
+        return
+    holds = frappe.get_all(
+        "Rehab Treatment Hold",
+        filters={
+            "patient": visit.patient,
+            "company": visit.company,
+            "encounter_key": current_context(visit)["key"],
+            "status": "Stopped",
+            "rehab_order": ["in", list(visible)],
+        },
+        fields=["rehab_order", "scope_starts_at", "paused_at", "paused_by"],
+        order_by="scope_starts_at asc",
+    )
+    now = now_datetime()
+    for hold in holds:
+        row = visible[hold.rehab_order]
+        if "stop_state" in row:
+            continue
+        row["stop_state"] = (
+            "Scheduled" if hold.scope_starts_at and hold.scope_starts_at > now else "Stopped"
+        )
+        if clinical_manager() or hold.paused_by == frappe.session.user:
+            row["stop_at"] = str(hold.scope_starts_at or hold.paused_at or "")
+        if "can_stop" in row:
+            row["can_stop"] = False
+
+
 def records(doc, has_identity=None):
     if has_identity is None:
         has_identity = bool(identities())
@@ -317,6 +350,7 @@ def records(doc, has_identity=None):
             if value:rows.append(value)
     visible_orders = {row["name"] for row in rows}
     if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
+    add_stop_states(doc, rows)
     quiet(lambda: _add_progress(doc, rows), validation=True)
     if quiet(lambda:S.context(doc.patient,key)) is not None:
         sources = frappe.get_all(S.RECORD, filters={"patient":doc.patient,"company":doc.company,
@@ -716,7 +750,7 @@ def read_record(name,doctype,lock=False):
     if doctype=="Rehab Order":
         doc=A.checked(doctype,name,lock=lock);row=native_row(doc)
         key=("ip:"+doc.inpatient_record) if doc.inpatient_record else ("pe:"+doc.patient_encounter) if doc.patient_encounter else ""
-        source(key)
+        add_stop_states(source(key), [row])
         return doc,row,key
     if doctype!=S.RECORD:A.fail("医嘱来源无效。")
     doc=S.read(A.text(name),lock=lock)
@@ -805,6 +839,7 @@ def preview_action(data):
         if not row.get("can_cancel"):A.fail("当前状态或开立人身份不允许撤销。",frappe.PermissionError)
         payload["reason"]=S.rule(S.text,data.get("reason"),"撤销原因",True,2000)
     elif action=="stop":
+        if row.get("stop_state"):A.fail("该医嘱已有停止登记，请刷新查看生效时间。")
         if not row.get("can_stop"):A.fail("当前账号不能停止该医嘱。",frappe.PermissionError)
         payload["reason"]=S.rule(S.text,data.get("reason"),"停止原因",True,2000)
         if doc.doctype==S.RECORD:
@@ -862,6 +897,7 @@ def confirm(data):
         # Re-run all capability and downstream version checks under the locks.
         if action=="review" and not row.get("can_review"):A.fail("临床确认授权已变化。",frappe.PermissionError)
         if action=="cancel" and not row.get("can_cancel"):A.fail("撤销授权已变化。",frappe.PermissionError)
+        if action=="stop" and row.get("stop_state"):A.fail("该医嘱已有停止登记，请刷新查看生效时间。")
         if action=="stop" and not row.get("can_stop"):A.fail("停止授权已变化。",frappe.PermissionError)
         if action in ("cancel","stop") and dt==S.RECORD and doc.kind=="AssessmentOrder":
             cancelled=[]

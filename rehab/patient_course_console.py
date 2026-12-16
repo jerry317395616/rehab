@@ -78,6 +78,7 @@ def _orders(visit, course_names):
         result.append(dict(name=order.name, modified=str(order.modified), therapy=order.therapy_type,
             sessions=order.sessions_planned, starts_on=order.start_date, ends_on=order.end_date,
             episode=by_order.get(order.name), plans=[p.name for p in plans if p.rehab_order == order.name]))
+    doctors.add_stop_states(visit, result)
     return result
 
 
