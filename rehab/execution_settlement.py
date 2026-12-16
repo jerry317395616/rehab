@@ -125,17 +125,17 @@ def available(invoice, figures):
     if invoice.docstatus != 1:
         return []
     actions = []
-    if (collection.can_reverse() and any(qty > 0 for qty in figures["remaining"].values())
+    if (collection.can_reverse(invoice.company) and any(qty > 0 for qty in figures["remaining"].values())
             and all(A.can(INVOICE, right) for right in ("create", "write", "submit"))):
         actions.append("credit")
     if figures["outstanding"] > 0 and figures["open_credits"]:
-        if collection.can_reverse() and A.can(*RIGHTS["offset"]) and all(A.can("Journal Entry", right) for right in ("create", "write", "submit")):
+        if collection.can_reverse(invoice.company) and A.can(*RIGHTS["offset"]) and all(A.can("Journal Entry", right) for right in ("create", "write", "submit")):
             actions.append("offset")
         return actions
     if all(A.can(PAYMENT, right) for right in ("create", "write", "submit")):
         if figures["outstanding"] > 0:
             actions.append("receive")
-        if collection.can_reverse() and refundable(invoice, figures) and figures["received"] > figures["refunded"]:
+        if collection.can_reverse(invoice.company) and refundable(invoice, figures) and figures["received"] > figures["refunded"]:
             actions.append("refund")
     return actions
 
@@ -332,9 +332,9 @@ def command(data):
     action, name = A.text(data.get("action"), 20), A.text(data.get("name"))
     if action not in RIGHTS:
         A.fail("收费办理动作无效。")
-    if action in ("credit", "refund", "offset") and not collection.can_reverse():
-        A.fail("该操作需要按人授予退款审批权限。", frappe.PermissionError)
     source = A.checked(SESSION, data.get("session"))
+    if action in ("credit", "refund", "offset") and not collection.can_reverse(source.company):
+        A.fail("该操作需要按人授予退款审批权限。", frappe.PermissionError)
     A.require(INVOICE, "read")
     A.require(*RIGHTS[action])
     identifier, fingerprint, previous = receipts.begin(action, data.pop("request_id", None), data)

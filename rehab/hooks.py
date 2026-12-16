@@ -613,3 +613,16 @@ for _doctype in ("Custom DocPerm", "Role", "User Permission", "User"):
     _chain_event(_doctype, "on_update", "rehab.console.permission_cache.schedule_refresh")
     if _doctype != "User":
         _chain_event(_doctype, "after_delete", "rehab.console.permission_cache.schedule_refresh")
+
+# Apply extra limits only to the supported Rehab business RPCs. The hooks can only deny.
+from rehab.role_scope import TARGETS as _role_targets
+
+for _scoped in _role_targets:
+    for _hook_map, _hook_name in ((permission_query_conditions, "query"), (has_permission, "permission")):
+        _prior = _hook_map.get(_scoped, [])
+        _hook_map[_scoped] = ([_prior] if isinstance(_prior, str) else list(_prior)) + ["rehab.role_scope." + _hook_name]
+    for _action in ("validate", "before_cancel", "on_trash", "before_update_after_submit"):
+        _chain_event(_scoped, _action, "rehab.role_scope.guard")
+for _audited in ("User", "Rehab Individual Authorization", "Custom DocPerm"):
+    _chain_event(_audited, "on_update", "rehab.role_audit.changed")
+_chain_event("Custom DocPerm", "after_delete", "rehab.role_audit.changed")

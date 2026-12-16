@@ -10,7 +10,7 @@ from rehab.role_catalog import FUNCTIONS, WEBSITE_IDENTITIES
 GRANT = "Rehab Individual Authorization"
 
 
-def assigned_functions(user):
+def assigned_functions(user,company=None,*,include_scoped=False):
     if not user or user in ("Guest", "Administrator") or not frappe.db.table_exists(GRANT):
         return set()
     identity = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
@@ -19,11 +19,12 @@ def assigned_functions(user):
     permitted = WEBSITE_IDENTITIES if identity.user_type == "Website User" else (
         FUNCTIONS.keys() - WEBSITE_IDENTITIES if identity.user_type == "System User" else set()
     )
-    rows = frappe.get_all(GRANT, filters={"account": user, "enabled": 1}, fields=["function_key", "valid_until"])
+    rows = frappe.get_all(GRANT, filters={"account": user, "enabled": 1}, fields=["function_key", "valid_until", "grant_company"])
     day = getdate(today())
-    active = permitted.intersection(r.function_key for r in rows if not r.valid_until or getdate(r.valid_until) >= day)
-    if "Rehab Clinical Reviewer" in active and not physician(user):
-        active.remove("Rehab Clinical Reviewer")
+    active = permitted.intersection(r.function_key for r in rows if (not r.grant_company or include_scoped or r.grant_company==company) and (not r.valid_until or getdate(r.valid_until) >= day))
+    doctor_functions={"Rehab Chart Reviewer","Rehab Clinical Reviewer"}
+    if active & doctor_functions and not physician(user):
+        active.difference_update(doctor_functions)
     return active
 
 
@@ -49,6 +50,10 @@ class RehabIndividualAuthorization(Document):
             frappe.throw("请撤销原授权，再为新的账号或功能建立授权。")
         if not self.enabled:
             return
+        if self.grant_company and self.function_key not in ("Rehab Chart Reviewer","Rehab Clinical Reviewer","Rehab Refund Reviewer"):
+            frappe.throw("该专项沿用原有业务数据范围，不支持单独指定机构。")
+        if self.function_key=="Rehab Chart Reviewer" and (not self.grant_company or not self.valid_until):
+            frappe.throw("病历审核须指定机构和截止日期。")
         if self.valid_until and getdate(self.valid_until) < getdate(today()):
             frappe.throw("授权截止日期不能早于今天。")
         if self.valid_until and self.function_key in WEBSITE_IDENTITIES:
@@ -81,9 +86,12 @@ class RehabIndividualAuthorization(Document):
                 frappe.db.count("Patient", {"user_id": self.account}) > 1
             ):
                 frappe.throw("请核对患者账号的唯一关联及终端登记。")
-        elif self.function_key == "Rehab Clinical Reviewer":
+        elif self.function_key in ("Rehab Clinical Reviewer","Rehab Chart Reviewer"):
             if not physician(self.account):
-                frappe.throw("临床复核须由具有开单医师岗位的账号办理。")
+                frappe.throw("临床复核或病历审核须由具有开单医师岗位的账号办理。")
+            if self.grant_company:
+                from rehab.medical_staff import doctor_account
+                if not doctor_account(self.account,self.grant_company):frappe.throw("请核对专项授权机构内的医师档案。")
 
     def on_update(self):
         frappe.clear_cache(user=self.account)

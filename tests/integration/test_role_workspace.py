@@ -168,3 +168,109 @@ class RoleWorkspace(unittest.TestCase):
         with self.assertRaises(frappe.TimestampMismatchError):
             api.apply_change({**args, "token": token})
         self.assertNotIn(THERAPIST, frappe.get_roles(user))
+
+    def test_scopes_apply_only_to_rehab_requests(self):
+        from rehab import role_policy as policy, role_scope as scope
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        user = self.person(PHYSICIAN)
+        context = policy.scope(PHYSICIAN)
+        data = dict(
+            role=PHYSICIAN,
+            event="数据权限",
+            reason="范围验收",
+            version=context["version"],
+            rule=dict(mode="仅本人"),
+        )
+        token = policy.preview(data)["token"]
+        with self.assertRaises(frappe.TimestampMismatchError):
+            policy.save({**data, "reason": "已改变", "token": token})
+        policy.save({**data, "token": token})
+        self.assertEqual(policy.scope(PHYSICIAN)["rule"]["mode"], "仅本人")
+        with self.assertRaises(frappe.TimestampMismatchError):
+            policy.save({**data, "token": token})
+        self.assertEqual(api.history(PHYSICIAN)["data"][0]["scope"]["after"], "仅本人")
+        frappe.set_user(user)
+        with patch.object(
+            frappe.local,
+            "request",
+            SimpleNamespace(path="/api/method/rehab.doctor_workstation.get_patient_choices"),
+            create=True,
+        ):
+            self.assertEqual(scope.query(user, doctype="Patient Encounter"), "1=0")
+            doc = frappe.get_doc(dict(doctype="Patient Encounter", company="A", practitioner="P"))
+            self.assertFalse(scope.permission(doc))
+            with self.assertRaises(frappe.PermissionError):
+                scope.guard(doc)
+            self.assertIn(
+                "rehab.role_scope.query",
+                frappe.get_hooks("permission_query_conditions")["Patient Encounter"],
+            )
+        with patch.object(
+            frappe.local, "request", SimpleNamespace(path="/api/resource/Patient"), create=True
+        ):
+            self.assertEqual(scope.query(user, doctype="Patient Encounter"), "")
+        with self.assertRaises(frappe.PermissionError):
+            policy.scope(PHYSICIAN)
+        rule = dict(company="A", departments=["康复科"])
+        self.assertTrue(
+            scope.matches(
+                frappe._dict(doctype="Rehab Order", company="A", clinical_department="康复科"),
+                [rule],
+            )
+        )
+        self.assertFalse(
+            scope.matches(
+                frappe._dict(doctype="Rehab Order", company="B", clinical_department="康复科"),
+                [rule],
+            )
+        )
+        self.assertFalse(
+            scope.matches(
+                frappe._dict(doctype="Rehab Order", company="A", clinical_department="其他科"),
+                [rule],
+            )
+        )
+
+    def test_policy_versions(self):
+        from rehab import role_policy as policy
+
+        versions = policy.versions(THERAPIST)
+        data = dict(event="岗位模板", role=THERAPIST, reason="基线", version=versions["version"])
+        policy.save({**data, "token": policy.preview(data)["token"]})
+        key = policy.versions(THERAPIST)["data"][0].name
+        self.assertEqual(policy.compare(THERAPIST, key)["changes"], [])
+        with self.assertRaises(frappe.ValidationError):
+            policy.compare(PHYSICIAN, key)
+        self.assertIsInstance(policy.compare(THERAPIST)["changes"], list)
+        self.assertTrue(api.history(THERAPIST)["data"][0]["count"] > 0)
+
+    def test_individual_expiry_and_reversal(self):
+        user = self.person(PHYSICIAN)
+        key = "Rehab Clinical Reviewer"
+        data = dict(
+            action="grant", key=key, user=user, reason="复核验收", until=frappe.utils.today()
+        )
+        api.apply_change({**data, "token": api.preview(data)["token"]})
+        self.assertEqual(api.specials(keyword=user, state="soon")["total"], 1)
+        record = api.history(user=user)["data"][0]
+        self.assertEqual(record["special"]["key"], key)
+        rollback = dict(action="revoke", user=user, key=key, restore=record.name, reason="结束复核")
+        api.apply_change({**rollback, "token": api.preview(rollback)["token"]})
+        self.assertNotIn(key, assigned_functions(user))
+        self.assertEqual(api.specials(keyword=user, state="off")["total"], 1)
+
+    def test_member_history_both_entry_points(self):
+        from rehab import personnel_jobs as jobs
+
+        user = self.person(THERAPIST)
+        ctx = jobs.get_jobs(user)
+        jobs.save_jobs(dict(user=user, modified=ctx["modified"], roles=[THERAPIST, BOOKING]))
+        entry = api.history(BOOKING, user)["data"][0]
+        self.assertEqual(entry["event"], "添加成员")
+        args = dict(role=BOOKING, users=[user], action="remove", reason="恢复", restore=entry.name)
+        api.apply_change({**args, "token": api.preview(args)["token"]})
+        self.assertNotIn(BOOKING, frappe.get_roles(user))
+        self.assertIn(THERAPIST, frappe.get_roles(user))
+        self.assertEqual(len(api.history(BOOKING, user)["data"]), 2)

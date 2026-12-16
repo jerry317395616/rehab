@@ -9,7 +9,7 @@ GRANT = "Rehab Permission Administration"
 MODULE = "Rehab Permission Module"
 PROTECTED = {
 	GRANT, MODULE, "Rehab Assistant Settings", "Rehab Department Profile",
-	"Rehab Role Change", "Rehab Individual Authorization", "Rehab Department Change", "Rehab Employee Directory", "DocType", "Patch Log", "Module Def",
+	"Rehab Role Change", "Rehab Physician Note Review", "Rehab Individual Authorization", "Rehab Department Change", "Rehab Employee Directory", "DocType", "Patch Log", "Module Def",
 }
 
 

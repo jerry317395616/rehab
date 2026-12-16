@@ -31,18 +31,24 @@ def candidates(filters,fields,order):
 
 def section(roles,now):
     actor=frappe.session.user
-    applicable=actor=='Administrator' or 'Rehab Clinical Reviewer' in roles
+    company=None
+    if actor!='Administrator' and 'Rehab Clinical Reviewer' not in roles:
+        from rehab.function_access import company_function
+        scoped=frappe.db.get_value('Rehab Individual Authorization',{'account':actor,'function_key':'Rehab Clinical Reviewer','enabled':1},'grant_company')
+        if scoped and company_function("Rehab Clinical Reviewer",scoped):company=scoped
+    applicable=actor=='Administrator' or 'Rehab Clinical Reviewer' in roles or bool(company)
     if not applicable:return dict(applicable=False,available=True,count=0,today_count=0,completed_today=0,rows=[],has_more=False)
     if (not all(frappe.has_permission(dt,'read') for dt in (ORDER,'Patient','Company')) or
         not frappe.has_permission(ORDER,'write') or not fields_allowed(ORDER,PENDING_FIELDS) or not fields_allowed('Patient',{'patient_name'})):
         return dict(applicable=True,available=False,count=None,today_count=None,completed_today=None,rows=[],has_more=False)
     pending=candidates({'clinical_reviewer':actor,'status':'Pending Review','docstatus':0},PENDING_FIELDS,'submitted_at asc,name asc')
+    if pending is not None and company:pending=[r for r in pending if r.company==company]
     if pending is None:return dict(applicable=True,available=False,count=None,today_count=None,completed_today=None,rows=[],has_more=False)
     today=str(now.date());bounds=[today+' 00:00:00',today+' 23:59:59.999999']
     completed=None
     if fields_allowed(ORDER,COMPLETED_FIELDS):
         finished=candidates({'reviewed_by':actor,'reviewed_at':['between',bounds],'docstatus':0},COMPLETED_FIELDS,'reviewed_at asc,name asc')
-        if finished is not None:completed=len(finished)
+        if finished is not None:completed=sum(not company or r.company==company for r in finished)
     # The current Patient row, not the potentially stale order snapshot, supplies the displayed name.
     rows=[]
     for item in pending[:LIMIT]:

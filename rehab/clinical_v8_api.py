@@ -66,6 +66,9 @@ def _directory_rows(company,search='',selected=''):
     for user in users:
         if not S._visible_link('Company',company,user.name):continue
         roles=S.V.live_roles(user.name)&{'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse','Rehab Manager'}
+        from rehab.function_access import company_function
+        if 'Rehab Physician' in roles and company_function('Rehab Clinical Reviewer',company,user.name):
+            roles.add('Rehab Clinical Reviewer')
         if roles:
             yield dict(value=user.name,label=user.full_name or '未登记姓名',roles=sorted(roles))
 

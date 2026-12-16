@@ -425,6 +425,7 @@ class WorkstationTests(unittest.TestCase):
                 account=actor,
                 function_key="Rehab Refund Reviewer",
                 enabled=1,
+                grant_company=source["company"],
                 reason="隔离站自动核对退费授权",
             )
         ).insert()
@@ -673,6 +674,24 @@ class WorkstationTests(unittest.TestCase):
         current = rpc("doctor_workstation.get_context", key=key)
 
         self.assertTrue(current["can_open"])
+        frappe.db.savepoint("additional_scope_test")
+        # Restrict an otherwise readable encounter, then check both the queue and the exact record.
+        for department, expected in ((other_dept.name, False), (dept.name, True)):
+            frappe.set_user("Administrator")
+            version = rpc("role_policy.scope",role=PHYSICIAN)["version"]
+            update = dict(role=PHYSICIAN,event="数据权限",reason="隔离验收",version=version,
+                          rule=dict(mode="指定部门",company=company,departments=[department]))
+            token = post("role_policy.preview", **update)["token"]
+            post("role_policy.save", **update,token=token)
+            frappe.set_user(doctor.user_id)
+            listing = rpc("doctor_workstation.get_patient_encounters",patient=patient)["data"]
+            self.assertEqual(key in {r["key"] for r in listing},expected)
+            if expected:
+                self.assertTrue(rpc("doctor_workstation.get_context",key=key)["can_open"])
+            else:
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("doctor_workstation.get_context",key=key)
+        frappe.db.rollback(save_point="additional_scope_test")
         self._reception_checks(patient, doctor, key)
         self.assertEqual(self._counts()["myVisits"], 1)
         self.assertEqual(current["context"]["key"], key)
@@ -808,6 +827,9 @@ class WorkstationTests(unittest.TestCase):
         note.update(expected=2,complete=True)
         self.assertEqual(post("physician_chart.save", **note)["status"], "Completed")
         self.assertFalse(rpc("physician_chart.detail", **args)["editable"])
+        review_args = dict(**args, revision=3, decision="通过", comment="隔离站审核流程验收", confirm=True)
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.review", **review_args)
         with self.assertRaises(frappe.ValidationError):
             post("physician_chart.save", **{**note,"expected":3,"complete":False})
         self.assertEqual(rpc("doctor_library.history", **library_args), [])
@@ -967,6 +989,36 @@ class WorkstationTests(unittest.TestCase):
                 reason="隔离验收查阅评估",
             )
         ).insert()
+        frappe.set_user(second_doctor.user_id)
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.review", **review_args)
+        frappe.set_user("Administrator")
+        grant = dict(action="grant", key="Rehab Chart Reviewer", company=company,
+                     user=second_doctor.user_id, until=frappe.utils.today(),reason="隔离站病历审核")
+        token = post("role_workspace.preview", **grant)["token"]
+        post("role_workspace.apply_change", **grant,token=token)
+        frappe.set_user(second_doctor.user_id)
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.review", **{**review_args, "revision":1})
+        # The original note cites an order unavailable to this reviewer. Even a
+        # valid grant cannot disclose or approve that note.
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.review", **review_args)
+        frappe.db.savepoint("independent_review")
+        frappe.set_user(doctor.user_id)
+        simple = post("physician_chart.save", key=review_args["key"], patient=patient, client_id=uuid4().hex,
+                      title="单独审核病历",html="<p>无引用资料</p>",expected=0, complete=True, refs=[])
+        review_args.update(note_key=simple["note_key"],revision=1)
+        frappe.set_user(second_doctor.user_id)
+        self.assertTrue(post("physician_chart.review", **review_args)["saved"])
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.review", **review_args)
+        frappe.set_user(doctor.user_id)
+        result = rpc("physician_chart.detail", key=review_args["key"],patient=patient,note_key=review_args["note_key"])
+        self.assertEqual(result["review"].decision,"通过")
+        self.assertFalse(result["editable"])
+        frappe.db.rollback(save_point="independent_review")
+        frappe.set_user("Administrator")
         frappe.clear_cache(user=second_doctor.user_id)
         frappe.set_user(doctor.user_id)
         self.assertIn(

@@ -23,6 +23,7 @@ FUNCTIONS = {
     "Rehab Business Approver": "业务审批",
     "Rehab Checkin Terminal": "签到终端身份",
     "Rehab Clinical Reviewer": "临床复核",
+    "Rehab Chart Reviewer": "病历审核",
     "Rehab Device Engineer": "设备工程",
     "Rehab Device Gateway": "设备网关",
     "Rehab Discipline Operator": "学科运营",

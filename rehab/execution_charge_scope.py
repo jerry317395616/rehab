@@ -89,8 +89,10 @@ def check_session(doc):
         frappe.throw("只能办理授权机构内已完成治疗的费用。", frappe.PermissionError)
 
 
-def can_reverse():
-    return "Rehab Refund Reviewer" in individual_functions(frappe.session.user)
+def can_reverse(company=None):
+    from rehab.function_access import company_function
+    return ("Rehab Refund Reviewer" in individual_functions(frappe.session.user)
+            or company_function("Rehab Refund Reviewer",company))
 
 
 def other_native_right(doctype, user, right, owner=None):

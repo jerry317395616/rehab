@@ -414,6 +414,7 @@ def detail(key, patient, note_key, revision=None):
     return A.no_store(
         dict(
             **header(row),
+            **review_status(row, old),
             client_id=body["client_id"] if own else None,
             title=body["title"],
             html=body["html"],
@@ -549,3 +550,65 @@ def save(data):
     finally:
         inserting.reset(token)
     return A.no_store(header(row))
+
+
+REVIEW = "Rehab Physician Note Review"
+
+
+def review_status(row, original_visit):
+    from rehab.function_access import company_function
+
+    if row.status != "Completed" or not frappe.db.table_exists(REVIEW):
+        return {}
+    review = frappe.db.get_value(
+        REVIEW,
+        {"revision_name": row.name},
+        ["reviewer", "decision", "comment", "creation"],
+        as_dict=True,
+    )
+    allowed = (
+        not review
+        and frappe.session.user != row.author
+        and company_function("Rehab Chart Reviewer", original_visit.company)
+        and bool(station.identities(original_visit.company))
+    )
+    return dict(review=review, can_review=bool(allowed))
+
+
+@business_whitelist(methods=["POST"])
+@atomic
+def review(data):
+    v = A.payload(
+        data, {"key", "patient", "note_key", "revision", "decision", "comment", "confirm"}
+    )
+    if (
+        v.get("confirm") is not True
+        or v.get("decision") not in ("通过", "需补充")
+        or type(v.get("revision")) is not int
+    ):
+        A.fail("请核对病历版本并确认审核意见。")
+    comment = A.text(v.get("comment"), 500)
+    actor_lock()
+    latest = frappe.db.sql(
+        "select name,revision from `tabRehab Physician Note` where note_key=%s order by revision desc limit 1 for update",
+        (A.text(v.get("note_key"), 64),),
+        as_dict=True,
+    )
+    if not latest or latest[0].revision != v["revision"]:
+        deny()
+    current = detail(v.get("key"), v.get("patient"), v.get("note_key"), v["revision"])
+    if not current.get("can_review") or current.get("name") != latest[0].name:
+        deny()
+    if any(ref.get("changed") or ref.get("unavailable") for ref in current["refs"]):
+        A.fail("病历引用来源已变化，请先核对原始资料。")
+    frappe.get_doc(
+        dict(
+            doctype=REVIEW,
+            name=frappe.generate_hash(length=24),
+            revision_name=latest[0].name,
+            reviewer=frappe.session.user,
+            decision=v["decision"],
+            comment=comment,
+        )
+    ).db_insert()
+    return A.no_store(dict(saved=True))

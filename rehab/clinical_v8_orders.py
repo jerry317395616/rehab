@@ -48,7 +48,8 @@ def set_authorizing_doctor(item, doc, requirement):
     S.staff(reviewer, doc.patient, doc.encounter_key, doc.company, professional=True)
     if (_workstation_issue.get() or requirement["required"]) and not doctor_account(reviewer, doc.company):
         S.deny("医师须关联本机构启用的医务人员档案。")
-    if not direct and reviewer != "Administrator" and "Rehab Clinical Reviewer" not in S.V.live_roles(reviewer):
+    from rehab.function_access import company_function
+    if not direct and reviewer != "Administrator" and "Rehab Clinical Reviewer" not in S.V.live_roles(reviewer) and not company_function("Rehab Clinical Reviewer", doc.company, reviewer):
         S.deny("所选医生缺少临床复核岗位授权。")
     if item["kind"] == "Assessment":
         from rehab.assessment_api import _can_assign
@@ -359,6 +360,9 @@ def command(action,data,request):
     if action=='order_review' and frappe.db.exists(S.RECORD,data['name']):
         doc=S.read(data['name'],True,'AssessmentOrder');version(doc,data['expected_modified']);value=json.loads(doc.content_json)
         if doc.reviewer!=frappe.session.user or not S.clinical() or doc.status!='Pending Review':S.deny()
+        from rehab.function_access import company_function
+        if doc.author!=doc.reviewer and doc.reviewer!="Administrator" and "Rehab Clinical Reviewer" not in S.V.live_roles(doc.reviewer) and not company_function("Rehab Clinical Reviewer",doc.company):
+            S.deny("当前医师没有本机构的有效复核授权。")
         tasks=[]
         if data['decision']=='accept':
             checked=preview('assessment_confirmation',data);S.V.validate_token(checked['token'],data['token'])

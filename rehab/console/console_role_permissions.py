@@ -4,6 +4,7 @@
 import hashlib
 import json
 import secrets
+from rehab.role_audit import aggregate
 
 import frappe
 from frappe.app_state import is_disabled_app_filtering_active, is_module_disabled
@@ -342,6 +343,7 @@ def persist(doctype, role, rules):
 			frappe.delete_doc("Custom DocPerm", row.name, ignore_permissions=True, force=True)
 
 
+@aggregate
 def save_permissions(data):
 	data, role, changes = prepare(data, lock=True)
 	key = confirmation_key(data.get("token"))

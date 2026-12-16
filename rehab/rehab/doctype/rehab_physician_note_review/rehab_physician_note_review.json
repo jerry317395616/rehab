@@ -1,0 +1,46 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Physician Note Review",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "revision_name",
+  "reviewer",
+  "decision",
+  "comment"
+ ],
+ "fields": [
+  {
+   "fieldname": "revision_name",
+   "label": "病历版本",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "审核人",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "decision",
+   "label": "审核意见",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "comment",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

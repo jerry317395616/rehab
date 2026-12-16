@@ -84,3 +84,10 @@ def requires_supervision(user):
     if in_business_action():
         return key in individual_functions(user)
     return key in assigned_functions(user)
+
+def company_function(key, company, user=None):
+    """Additional company-specific functions only exist inside named business RPCs."""
+    user=user or frappe.session.user
+    if not in_business_action() or not company:return False
+    from rehab.rehab.doctype.rehab_individual_authorization.rehab_individual_authorization import assigned_functions as lookup
+    return key in lookup(user,company)

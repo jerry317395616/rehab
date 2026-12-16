@@ -55,8 +55,8 @@ def api(monkeypatch):
 
 
 def test_receipt_requires_native_rights_and_credit_also_needs_individual_approval(api, monkeypatch):
-    monkeypatch.setattr(api.collection, "can_reverse", lambda: False)
-    invoice = SimpleNamespace(docstatus=1)
+    monkeypatch.setattr(api.collection, "can_reverse", lambda company: False)
+    invoice = SimpleNamespace(docstatus=1, company='Hospital A')
     figures = dict(remaining={"line": Decimal("1")}, outstanding=Decimal("12"),
                    credited={}, open_credits={}, received=Decimal(0), refunded=Decimal(0))
     basic_rights = {("Sales Invoice", "create"), ("Sales Invoice", "read")}
@@ -68,8 +68,10 @@ def test_receipt_requires_native_rights_and_credit_also_needs_individual_approva
     assert api.available(invoice, figures) == ["receive"]
     basic_rights.add(("Sales Invoice", "write"))
     assert api.available(invoice, figures) == ["receive"]
-    monkeypatch.setattr(api.collection, "can_reverse", lambda: True)
+    monkeypatch.setattr(api.collection, "can_reverse", lambda company: company == 'Hospital A')
     assert api.available(invoice, figures) == ["credit", "receive"]
+    invoice.company = "Hospital B"
+    assert api.available(invoice, figures) == ["receive"]
 
 
 def test_prior_credits_and_refunds_are_counted_from_native_references(api, monkeypatch):

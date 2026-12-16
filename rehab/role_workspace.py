@@ -20,7 +20,9 @@ from rehab.console import (
     console_user_roles as native,
 )
 from rehab.console.console_roles import require_reader, get_readable_role
-from rehab.function_access import GRANT, assigned_functions
+from rehab.function_access import GRANT
+from rehab.role_audit import aggregate
+from rehab import role_scope as scopes_api
 from rehab.role_catalog import JOBS, PHYSICIAN, THERAPIST, FUNCTIONS, LEAD
 from rehab.role_templates import ADMIN, template
 from rehab.screening_api import atomic
@@ -28,6 +30,7 @@ from rehab.screening_api import atomic
 LOG = "Rehab Role Change"
 SPECIAL = (
     "Rehab Clinical Reviewer",
+    "Rehab Chart Reviewer",
     "Rehab Refund Reviewer",
     "Rehab Auditor",
     "Rehab Audit Exporter",
@@ -152,6 +155,7 @@ def overview():
                 can_assign=key in options,
                 members=(int(samples[0].amount) if samples else 0) if rights else None,
                 names=[s.full_name for s in samples if s.full_name],
+                data_limit=scopes_api.latest(key)[1]["mode"],
                 **info,
             )
         )
@@ -258,8 +262,10 @@ def _person(user):
 def _special_rows(user):
     if not _grants_allowed():
         return []
-    visible = A.fields(GRANT, ["account", "function_key", "valid_until", "enabled"])
-    if len(visible) != 4:
+    visible = A.fields(
+        GRANT, ["account", "function_key", "valid_until", "enabled", "grant_company"]
+    )
+    if len(visible) != 5:
         return []
     entries = A.query(
         GRANT,
@@ -267,7 +273,11 @@ def _special_rows(user):
         fields=["name", *visible],
         limit=None,
     )
-    active = assigned_functions(user)
+    from rehab.rehab.doctype.rehab_individual_authorization.rehab_individual_authorization import (
+        assigned_functions,
+    )
+
+    active = assigned_functions(user, include_scoped=True)
     result = []
     for key in SPECIAL:
         row = next((r for r in entries if r.function_key == key), None)
@@ -279,6 +289,13 @@ def _special_rows(user):
                 label=FUNCTIONS[key],
                 enabled=bool(row and row.enabled),
                 active=key in active,
+                company=(row.grant_company or "") if row else "",
+                expires_soon=bool(
+                    row
+                    and row.enabled
+                    and row.valid_until
+                    and today() <= str(row.valid_until) <= str(frappe.utils.add_days(today(), 14))
+                ),
                 until=str(row.valid_until) if row and row.valid_until else "",
                 can_edit=user != frappe.session.user and A.can(GRANT, "write" if row else "create"),
             )
@@ -323,6 +340,12 @@ def diagnose(user):
             elif key == PHYSICIAN and person.kind != "Doctor":
                 issues.append("开单医师需要绑定医生类型的医务人员。")
         info = _status(key, matrix)
+        rule = scopes_api.latest(key)[1]
+        info["limit"] = rule["mode"]
+        if rule["mode"] != scopes_api.MODES[0] and not scopes_api.resolve(
+            person.user, rule, scopes_api.identity(person.user)
+        ):
+            issues.append(JOBS[key] + "未匹配到有效数据范围，请核对员工、机构和医疗科室映射。")
         for feature in info["features"]:
             if feature["missing"] is not None:
                 feature["uncovered"] = [
@@ -333,6 +356,18 @@ def diagnose(user):
                         for r in matrix[feature["doctype"]]
                     )
                 ]
+                feature["sources"] = {
+                    r: [
+                        JOBS[n]
+                        for n in person.jobs
+                        if n in active
+                        and any(
+                            row.role == n and not row.permlevel and row.get(r)
+                            for row in matrix[feature["doctype"]]
+                        )
+                    ]
+                    for r in feature["required"]
+                }
         checks.append(dict(name=key, label=JOBS[key], **info))
     scopes = []
     if LEAD in person.jobs and person.employee:
@@ -370,6 +405,12 @@ def diagnose(user):
             checks=checks,
             scopes=scopes,
             special=_special_rows(person.user),
+            companies=[
+                r.name for r in A.query("Company", fields=["name"], limit=None, order_by="name")
+            ]
+            if _grants_allowed() and A.can("Company", "read")
+            else [],
+            actions=_diagnostic_checks(person, active, matrix),
         )
     )
 
@@ -473,6 +514,37 @@ def _special(data, lock):
     name = frappe.db.get_value(GRANT, {"account": user, "function_key": key}, "name")
     grant = A.checked(GRANT, name, "write", lock=lock) if name else None
     enabled = data["action"] == "grant"
+    company = A.text(data.get("company"), empty=True) if enabled else current["company"]
+    if enabled and company:
+        A.checked("Company", company)
+        if key not in ("Rehab Refund Reviewer", "Rehab Clinical Reviewer", "Rehab Chart Reviewer"):
+            A.fail("该专项仅适用已有业务范围。")
+        if key == "Rehab Refund Reviewer":
+            if not frappe.db.exists(
+                "User Permission",
+                {
+                    "allow": "Company",
+                    "for_value": company,
+                    "user": user,
+                    "apply_to_all_doctypes": 1,
+                },
+            ) and not frappe.db.exists(
+                "User Permission",
+                {
+                    "allow": "Company",
+                    "for_value": company,
+                    "user": user,
+                    "applicable_for": "Sales Invoice",
+                },
+            ):
+                A.fail("该账号缺少此机构的收费单用户权限。")
+        else:
+            from rehab.medical_staff import doctor_account
+
+            if not doctor_account(user, company):
+                A.fail("该机构内未找到有效的医师档案。")
+    if enabled and key == "Rehab Chart Reviewer" and not company:
+        A.fail("请指定病历审核机构。")
     end = A.text(data.get("until"), 10, empty=True)
     if enabled:
         if (
@@ -481,13 +553,16 @@ def _special(data, lock):
             or not any(r.role in JOBS for r in doc.roles)
         ):
             A.fail("请先核对账号启用状态及康复岗位。")
-        if key == "Rehab Clinical Reviewer" and PHYSICIAN not in frappe.get_roles(user):
+        if key in (
+            "Rehab Clinical Reviewer",
+            "Rehab Chart Reviewer",
+        ) and PHYSICIAN not in frappe.get_roles(user):
             A.fail("临床复核须由开单医师办理。")
         if not end or str(getdate(end)) != end or end < today():
             A.fail("请选择今天或以后的截止日期。")
     else:
         end = current["until"]
-    if current["enabled"] == enabled and current["until"] == end:
+    if current["enabled"] == enabled and current["until"] == end and current["company"] == company:
         A.fail("专项授权未发生变化。")
     return dict(
         user=user,
@@ -496,25 +571,46 @@ def _special(data, lock):
         modified=str(doc.modified),
         grant=name,
         version=str(grant.modified) if grant else "",
-        before=dict(enabled=current["enabled"], until=current["until"]),
-        after=dict(enabled=enabled, until=end),
+        before=dict(enabled=current["enabled"], until=current["until"], company=current["company"]),
+        after=dict(enabled=enabled, until=end, company=company),
     )
 
 
 def _prepare(data, lock=False):
-    raw = A.payload(data, {"action", "role", "users", "user", "key", "until", "reason", "token"})
+    raw = A.payload(
+        data,
+        {
+            "action",
+            "role",
+            "users",
+            "user",
+            "key",
+            "until",
+            "company",
+            "reason",
+            "token",
+            "restore",
+        },
+    )
     _require(people=True)
     action = A.text(raw.get("action"))
     reason = A.text(raw.get("reason"), 300)
     if action in ("add", "remove"):
-        change = _member(A.payload(raw, {"action", "role", "users", "reason", "token"}), lock)
+        change = _member(
+            A.payload(raw, {"action", "role", "users", "reason", "token", "restore"}), lock
+        )
     elif action in ("grant", "revoke"):
         change = _special(
-            A.payload(raw, {"action", "user", "key", "until", "reason", "token"}), lock
+            A.payload(
+                raw, {"action", "user", "key", "until", "company", "reason", "token", "restore"}
+            ),
+            lock,
         )
     else:
         A.fail("不支持的操作。")
-    preview = dict(action=action, reason=reason, **change)
+    if raw.get("restore"):
+        _check_reversal(A.text(raw["restore"]), action, change)
+    preview = dict(action=action, reason=reason, restore=raw.get("restore"), **change)
     fingerprint = perms.digest([frappe.session.user, frappe.session.sid, preview])
     return raw.get("token"), preview, fingerprint
 
@@ -529,6 +625,7 @@ def preview(data):
 
 @frappe.whitelist(methods=["POST"])
 @atomic
+@aggregate
 def apply_change(data):
     token, result, fingerprint = _prepare(data, True)
     if (
@@ -552,7 +649,7 @@ def apply_change(data):
             record(
                 result["role"],
                 "添加成员" if action == "add" else "移除成员",
-                item,
+                dict(**item, restore=result["restore"]),
                 item["user"],
                 result["reason"],
             )
@@ -564,6 +661,7 @@ def apply_change(data):
                 function_key=result["key"],
                 enabled=int(result["after"]["enabled"]),
                 valid_until=result["after"]["until"] or None,
+                grant_company=result["after"]["company"] or None,
                 reason=result["reason"],
             )
         )
@@ -637,14 +735,218 @@ def history(role="", user="", current=1):
                 except frappe.PermissionError:
                     continue
             row["changes"] = snapshot
+        elif row.event == "单据权限":
+            if snapshot["doctype"] not in allowed:
+                continue
+            if jobs._restricted():
+                try:
+                    jobs._check_permission_objects([snapshot["doctype"]])
+                except frappe.PermissionError:
+                    continue
+            row["individual_rule"] = snapshot
+        elif row.event == "岗位模板":
+            if not allowed:
+                continue
+            row["count"] = len(set(snapshot["rules"]).intersection(allowed))
+        elif row.event == "数据权限":
+            row["scope"] = dict(before=snapshot["before"]["mode"], after=snapshot["after"]["mode"])
         elif row.event == "岗位设置":
             row["settings"] = snapshot
         elif not row.job:
             row["special"] = dict(
-                label=snapshot["label"], before=snapshot["before"], after=snapshot["after"]
+                label=snapshot["label"],
+                key=snapshot.get("key"),
+                before=snapshot["before"],
+                after=snapshot["after"],
             )
         else:
             row["before"] = [JOBS[k] for k in snapshot["before"] if k in visible]
             row["after"] = [JOBS[k] for k in snapshot["after"] if k in visible]
+        row["restore"] = snapshot.get("restore") if isinstance(snapshot, dict) else None
         output.append(row)
     return A.no_store(dict(data=output, more=len(rows) > 20))
+
+
+def _check_reversal(name, action, change):
+    row = frappe.db.get_value(LOG, name, ["account", "job", "event", "snapshot"], as_dict=True)
+    if not row or not row.account:
+        A.fail("未找到可恢复的授权记录。", frappe.PermissionError)
+    state = json.loads(row.snapshot)
+    if action in ("add", "remove"):
+        if (
+            row.job != change["role"]
+            or len(change["changes"]) != 1
+            or row.account != change["changes"][0]["user"]
+        ):
+            A.fail("恢复记录与人员岗位不匹配。", frappe.PermissionError)
+        if row.event != ("添加成员" if action == "remove" else "移除成员"):
+            A.fail("仅允许撤回原成员操作。")
+        if set(change["changes"][0]["before"]) != set(state["after"]):
+            A.fail("此人的岗位已发生变化，请重新核对。")
+    else:
+        if row.job or row.account != change["user"] or state.get("key") != change["key"]:
+            A.fail("恢复记录与专项授权不匹配。", frappe.PermissionError)
+        if change["before"] != {"company": "", **state["after"]}:
+            A.fail("专项授权已发生变化，请重新核对。")
+        expected = {"company": "", **state["before"]}
+        if change["after"]["enabled"] != expected["enabled"] or (
+            expected["enabled"] and change["after"] != expected
+        ):
+            A.fail("仅可恢复历史有效授权。已过期或长期授权请重新办理。")
+
+
+def _diagnostic_checks(person, active, matrix):
+    from rehab.role_catalog import BILLING, BOOKING
+    from rehab import medical_staff
+
+    result = []
+
+    def check(role, title, dt, rights, extra="", fields=()):
+        if role not in person.jobs:
+            return
+        notes = []
+        if not person.get("user_enabled") or person.user_type != "System User":
+            notes.append("请核对账号启用状态和工作台访问")
+        if role not in active:
+            notes.append("岗位未生效")
+        if extra:
+            notes.append(extra)
+        if dt not in matrix:
+            notes.append("未获该业务对象的检查权限")
+        else:
+            rows = [r for r in matrix[dt] if r.role in active]
+            for right in rights.split():
+                base = [r for r in rows if not r.permlevel and r.get(right)]
+                label = dict(read="查看", create="新增", submit="提交", write="修改").get(
+                    right, right
+                )
+                if not base:
+                    notes.append("缺少" + label + "权限")
+                elif all(r.if_owner for r in base):
+                    notes.append(label + "仅限创建者")
+            for field, label in fields:
+                meta = frappe.get_meta(dt).get_field(field)
+                if not meta or not any(
+                    int(r.permlevel or 0) == int(meta.permlevel or 0) and r.read for r in rows
+                ):
+                    notes.append("缺少" + label + "字段读取权限")
+        result.append(dict(role=role, title=title, doctype=dt, notes=notes))
+
+    doctor = ""
+    if PHYSICIAN in person.jobs and (
+        not person.practitioner or not medical_staff.doctor_account(person.user)
+    ):
+        doctor = "未核实到有效医师身份，请检查人员档案"
+    for j in (PHYSICIAN, BOOKING):
+        check(j, "患者登记", "Patient", "read create", fields=(("patient_name", "姓名"),))
+    check(BOOKING, "门诊登记", "Patient Encounter", "read create write")
+    check(BOOKING, "安排治疗预约", "Rehab Treatment Task", "read create write")
+    check(
+        PHYSICIAN,
+        "接诊患者",
+        "Patient Encounter",
+        "read",
+        doctor,
+        (("status", "接诊状态"), ("encounter_date", "接诊日期")),
+    )
+    check(PHYSICIAN, "开立康复医嘱", "Rehab Order", "read create write", doctor)
+    check(PHYSICIAN, "制定治疗计划", "Therapy Plan", "read create", doctor)
+    check(PHYSICIAN, "完成接诊", "Patient Encounter", "read write submit", doctor)
+    check(LEAD, "创建排班", "Rehab Staff Roster Plan", "read create write")
+    check(LEAD, "治疗分派", "Rehab Team Dispatch Item", "read create write")
+    check(
+        THERAPIST,
+        "执行治疗",
+        "Rehab Treatment Task",
+        "read",
+        ""
+        if person.practitioner_status == "Active" and person.kind in ("Therapist", "", None)
+        else "核对治疗师身份及资质",
+    )
+    check(THERAPIST, "提交评估", "Rehab Assessment Task", "read write submit")
+    if BILLING in person.jobs:
+        allowed = bool(
+            frappe.db.exists(
+                "User Permission",
+                {"allow": "Company", "user": person.user, "apply_to_all_doctypes": 1},
+            )
+            or frappe.db.exists(
+                "User Permission",
+                {"allow": "Company", "user": person.user, "applicable_for": "Sales Invoice"},
+            )
+        )
+        check(
+            BILLING,
+            "已完成治疗来源",
+            "Therapy Session",
+            "read",
+            "" if allowed else "需配置授权收费机构",
+        )
+        if policy.authority()["supervisor"] and not jobs._restricted():
+            for dt, title in (("Sales Invoice", "提交收费单"), ("Payment Entry", "登记收款")):
+                matrix[dt] = perms.effective(perms.rows_for(dt))
+                check(BILLING, title, dt, "read create write submit")
+    return result
+
+
+@frappe.whitelist(methods=["GET"])
+def specials(current=1, keyword="", state="all"):
+    _require(people=True)
+    if not _grants_allowed():
+        A.fail("仅系统权限管理员可核对专项授权。", frappe.PermissionError)
+    fields = ["account", "enabled", "function_key", "valid_until", "grant_company"]
+    if set(A.fields(GRANT, fields)) != set(fields):
+        A.fail("请核对专项授权字段权限。", frappe.PermissionError)
+    if state not in ("all", "soon", "active", "expired", "off"):
+        A.fail("未知状态。")
+    keyword = A.text(keyword, 120, empty=True).casefold()
+    start = (A.integer(current, 1, 100000) - 1) * 20
+    day = today()
+    next_day = str(frappe.utils.add_days(day, 14))
+    collector = NamedParameterWrapper()
+    staff = directory._queries(
+        {**_people_rights(), "can_read_employee": False, "can_read_practitioner": False}, collector
+    )[0]
+    grants = A.ReadQuery().get_query(
+        table=GRANT,
+        fields=["name"],
+        filters={"function_key": ["in", SPECIAL]},
+        order_by=None,
+        limit=None,
+        ignore_permissions=False,
+        db_query_compat=True,
+    )
+    permitted = grants.get_sql(param_wrapper=collector)
+    rows = frappe.db.sql(
+        f"""select g.account,g.enabled,g.function_key,g.valid_until,g.grant_company,s.username,s.full_name
+      from `tabRehab Individual Authorization` g join ({staff}) s on s.name=g.account
+      where g.name in ({permitted}) order by g.enabled desc, g.valid_until is null, g.valid_until,g.name""",
+        collector.get_parameters(),
+        as_dict=True,
+    )
+    items = []
+    for r in rows:
+        r.label = FUNCTIONS[r.function_key]
+        r.until = str(r.valid_until or "")
+        r.state = (
+            "off"
+            if not r.enabled
+            else "expired"
+            if r.until and r.until < day
+            else "soon"
+            if r.until and r.until <= next_day
+            else "active"
+        )
+        if keyword and not any(
+            keyword in (s or "").casefold() for s in (r.username, r.full_name, r.account, r.label)
+        ):
+            continue
+        items.append(r)
+    filtered = [i for i in items if state == "all" or state == i.state]
+    return A.no_store(
+        dict(
+            data=filtered[start : start + 20],
+            total=len(filtered),
+            soon=sum(i.state == "soon" for i in items),
+        )
+    )
