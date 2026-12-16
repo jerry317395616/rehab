@@ -1,5 +1,6 @@
 """Physician workspace for visit-scoped rehabilitation episodes and native therapy plans."""
 import json
+from contextvars import ContextVar
 
 import frappe
 from frappe.utils import getdate
@@ -16,6 +17,13 @@ from rehab.treatment_hold_api import order_stopped
 
 PLAN = "Therapy Plan"
 ORDER = "Rehab Order"
+_plan_insert = ContextVar("rehab_clinical_plan_insert", default=None)
+
+
+def creating_plan(user, plan):
+    """Only the exact document prepared during the checked course operation is eligible."""
+    context = _plan_insert.get()
+    return bool(context and context[0] == user and context[1] is plan)
 
 
 def _plan_permissions(editable):
@@ -163,8 +171,12 @@ def _execution_plan(order, practitioner):
     plan = frappe.get_doc(dict(doctype=PLAN, patient=order.patient, company=order.company,
         rehab_order=order.name, practitioner=practitioner, start_date=order.start_date,
         therapy_plan_details=[dict(therapy_type=order.therapy_type, no_of_sessions=order.sessions_planned)]))
-    access.require(PLAN, "create", plan)
-    plan.insert()
+    token = _plan_insert.set((frappe.session.user, plan))
+    try:
+        access.require(PLAN, "create", plan)
+        plan.insert()
+    finally:
+        _plan_insert.reset(token)
     if required_state:
         access.require(PLAN, "submit", plan)
         plan.submit()

@@ -12,6 +12,8 @@ from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
 from rehab import frontend_auth
+from rehab.clinical_job_scope import MARKER
+from rehab.system_admin_bootstrap import done
 from rehab.role_catalog import BILLING, BOOKING, JOBS, LEAD, PHYSICIAN, THERAPIST
 
 
@@ -791,8 +793,12 @@ class WorkstationTests(unittest.TestCase):
         source = dict(patient=patient, encounter_key=key)
         course = rpc("patient_course_console.workspace", **source)
 
-        self.assertTrue(current["visit"]["row"]["completion_blocker"])
-        self.assertEqual(set(course["plan_missing_permissions"]), {"read", "create"})
+        if done(MARKER):
+            self.assertTrue(current["visit"]["row"]["can_complete"])
+            self.assertFalse(course["plan_missing_permissions"])
+        else:
+            self.assertTrue(current["visit"]["row"]["completion_blocker"])
+            self.assertEqual(set(course["plan_missing_permissions"]), {"read", "create"})
         episode = post(
             "patient_course_console.create",
             **source,
@@ -1026,14 +1032,15 @@ class WorkstationTests(unittest.TestCase):
             request_id=str(uuid4()),
             reason="隔离验收",
         )
-        with self.assertRaises(frappe.PermissionError):
-            post("patient_visit_console.preview_complete", **finish)
-        with self.assertRaises(frappe.PermissionError):
-            post("patient_course_console.attach_order", **arguments)
-        frappe.set_user("Administrator")
-        # The hospital grants native permissions separately. This only changes the disposable test doctor.
-        frappe.get_doc("User", doctor.user_id).add_roles("Physician", "Healthcare Administrator")
-        frappe.set_user(doctor.user_id)
+        if not done(MARKER):
+            with self.assertRaises(frappe.PermissionError):
+                post("patient_visit_console.preview_complete", **finish)
+            with self.assertRaises(frappe.PermissionError):
+                post("patient_course_console.attach_order", **arguments)
+            frappe.set_user("Administrator")
+            # The hospital grants native permissions separately. This only changes the disposable test doctor.
+            frappe.get_doc("User", doctor.user_id).add_roles("Physician", "Healthcare Administrator")
+            frappe.set_user(doctor.user_id)
 
         self.assertFalse(rpc("patient_course_console.workspace", **source)["plan_missing_permissions"])
         self.assertNotIn("completion_blocker", rpc("patient_visit_console.get_detail", key=key)["row"])
@@ -1041,6 +1048,8 @@ class WorkstationTests(unittest.TestCase):
         linked = post("patient_course_console.attach_order", **arguments)
         self.assertEqual(linked["order"], order)
 
+        if done(MARKER):
+            self._check_visit_scope(key, linked["name"], doctor.user_id)
         preview = post("patient_visit_console.preview_complete", **finish)
         completed = post("patient_visit_console.confirm_complete", token=preview["token"])
         self.assertEqual(completed["key"], key)
@@ -1152,7 +1161,11 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(rpc("booking_console.pending_orders", keyword=order)["total"], 1)
             frappe.set_user(doctor.user_id)
             record = next(r for r in rpc("doctor_workstation.get_context", key=key)["records"] if r["name"] == order)
-            self.assertEqual(record["progress"],dict(planned=1, reserved=0, completed=0, remaining=1))
+            if not frappe.has_permission("Therapy Session", "read"):
+                self.assertIsNone(record["progress"])
+                self._verify_progress(key,order,reserved=0,completed=0)
+            else:
+                self.assertEqual(record["progress"],dict(planned=1, reserved=0, completed=0, remaining=1))
         finally:
             frappe.db.rollback(save_point="cancel_booking")
             frappe.set_user(nurse.user_id)
@@ -1529,7 +1542,7 @@ class WorkstationTests(unittest.TestCase):
             self.assertNotIn("Healthcare Administrator", frappe.get_roles())
             self.assertNotIn("Physician", frappe.get_roles())
             self.assertEqual(set(frappe.get_roles()).intersection(JOBS), {PHYSICIAN})
-            if key.startswith("ip:"):
+            if key.startswith("ip:") and not done(MARKER):
                 with self.assertRaises(frappe.PermissionError):
                     rpc("doctor_workstation.get_context", key=key)
                 frappe.set_user("Administrator")
@@ -1775,7 +1788,9 @@ class WorkstationTests(unittest.TestCase):
         def options():
             return rpc("doctor_workstation.get_options")["patient_sources"]
 
-        if not any(o["kind"] == "inpatient" for o in options()):
+        if done(MARKER):
+            self.assertIn("inpatient", {o["kind"] for o in options()})
+        elif not any(o["kind"] == "inpatient" for o in options()):
             with self.assertRaises(frappe.PermissionError):
                 rpc("doctor_workstation.get_context", key=key)
             frappe.set_user("Administrator")
@@ -2191,9 +2206,13 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
         self._assess(create, label, key, patient, doctor, therapist, day, now)
-        frappe.set_user("Administrator")
-        frappe.get_doc("User", user).add_roles("Healthcare Administrator")
-        frappe.set_user(user)
+        if not done(MARKER):
+            frappe.set_user("Administrator")
+            frappe.get_doc("User", user).add_roles("Healthcare Administrator")
+            frappe.set_user(user)
+        else:
+            self.assertNotIn("Physician",frappe.get_roles())
+            self.assertNotIn("Healthcare Administrator",frappe.get_roles())
         linked = post(
             "patient_course_console.attach_order",
             **source,
@@ -2203,6 +2222,8 @@ class WorkstationTests(unittest.TestCase):
             request=str(uuid4()),
         )
         self.assertEqual(linked["order"], order)
+        if done(MARKER):
+            self._check_visit_scope(key, linked["name"], user)
         day = now.date() + timedelta(days=1)
         frappe.set_user(lead)
         self._schedule_order(label, company, dept, day, therapist, team, project, order)
@@ -2232,7 +2253,21 @@ class WorkstationTests(unittest.TestCase):
         self.assertTrue(retry["reused"])
         self.assertEqual(task, retry["task"]["name"])
         frappe.set_user(therapist)
-        if not frappe.has_permission("Inpatient Record", "read", doc=key[3:]):
+        if done(MARKER):
+            from rehab.clinical_job_scope import verify_task_admission
+            self.assertFalse(frappe.has_permission("Inpatient Record","read",doc=key[3:]))
+            task_doc = frappe.get_doc("Rehab Treatment Task",task)
+            order_doc = frappe.get_doc("Rehab Order",order)
+            self.assertTrue(verify_task_admission(task_doc,order_doc))
+            self.account(THERAPIST)
+            self.assertFalse(verify_task_admission(task_doc,order_doc))
+            # A stale/forged in-memory assignee still cannot pass the database check.
+            task_doc.assigned_to = frappe.session.user
+            self.assertFalse(verify_task_admission(task_doc, order_doc))
+            with self.assertRaises(frappe.PermissionError):
+                rpc("therapist_console.detail",name=task)
+            frappe.set_user(therapist)
+        elif not frappe.has_permission("Inpatient Record", "read", doc=key[3:]):
             blocked = rpc("therapist_console.detail", name=task)
             self.assertFalse(blocked["can_arrive"])
             self.assertIn("Inpatient Record", blocked["arrival_blocker"])
@@ -2348,3 +2383,72 @@ class WorkstationTests(unittest.TestCase):
         posted = post("dispatch_console.confirm_change", token=preview["token"])
         self.assertEqual(posted["action"], "assign")
         return effective, next(p for p in people if p["value"] == therapist)
+
+    def _check_visit_scope(self, key, plan_name, user):
+        """Even wider native practitioner link permissions may not expose another physician's work."""
+        dt = "Inpatient Record" if key.startswith("ip:") else "Patient Encounter"
+        visit = frappe.get_doc(dt, key[3:])
+        plan = frappe.get_doc("Therapy Plan", plan_name)
+        self.assertFalse(
+            set(frappe.get_roles()).intersection({"Physician", "Healthcare Administrator"})
+        )
+        self.assertTrue(frappe.has_permission(dt, "read", doc=visit))
+        course = rpc("patient_course_console.workspace", patient=visit.patient, encounter_key=key)
+        self.assertIn(plan_name, [p for row in course["orders"] for p in row["plans"]])
+        self.assertTrue(frappe.has_permission("Therapy Plan", "read", doc=plan))
+        for dtype, document in ((dt, visit), ("Therapy Plan", plan)):
+            self.assertEqual(
+                frappe.get_list(dtype, filters={"name": document.name}, pluck="name"),
+                [document.name],
+            )
+        with self.assertRaises(frappe.PermissionError):
+            from rehab.clinical_job_scope import enable
+
+            enable()
+        self.assertFalse(frappe.has_permission("Therapy Plan", "write", doc=plan))
+        self.assertFalse(frappe.has_permission("Therapy Plan", "create", doc=frappe.copy_doc(plan)))
+        if key.startswith("ip:"):
+            self.assertFalse(frappe.has_permission(dt, "write", doc=visit))
+        else:
+            self.assertTrue(frappe.has_permission(dt, "submit", doc=visit))
+            self.assertFalse(frappe.has_permission(dt, "cancel", doc=visit))
+        self.account(PHYSICIAN)
+        other = frappe.session.user
+        frappe.set_user("Administrator")
+        frappe.get_doc(
+            dict(
+                doctype="Healthcare Practitioner",
+                first_name="QA" + uuid4().hex[:9],
+                user_id=other,
+                rehab_staff_company=visit.company,
+                department=visit.medical_department,
+                status="Active",
+                rehab_staff_kind="Doctor",
+                enable_free_follow_ups=0,
+            )
+        ).insert()
+        frappe.get_doc(
+            dict(
+                doctype="User Permission",
+                user=other,
+                allow="Healthcare Practitioner",
+                for_value=plan.practitioner,
+                apply_to_all_doctypes=1,
+            )
+        ).insert()
+        frappe.clear_cache(user=other)
+        frappe.set_user(other)
+        try:
+            for dtype, document in ((dt, visit), ("Therapy Plan", plan)):
+                self.assertFalse(frappe.has_permission(dtype, "read", doc=document))
+                self.assertEqual(
+                    frappe.get_list(dtype, filters={"name": document.name}, pluck="name"), []
+                )
+            if dt == "Patient Encounter":
+                self.assertFalse(frappe.has_permission(dt, "submit", doc=visit))
+            with self.assertRaises(frappe.PermissionError):
+                rpc("doctor_workstation.get_context", key=key)
+            with self.assertRaises(frappe.PermissionError):
+                rpc("patient_course_console.workspace", patient=visit.patient, encounter_key=key)
+        finally:
+            frappe.set_user(user)

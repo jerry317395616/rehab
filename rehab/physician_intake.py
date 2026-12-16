@@ -42,6 +42,40 @@ def encounter_query(user=None, **kwargs):
 def encounter_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     user = user or frappe.session.user
     right = ptype or permission_type or "read"
+    if right == "submit":
+        from rehab.clinical_job_scope import limits as native_limits
+
+        restricted = native_limits(user, ENCOUNTER, "submit")
+        if restricted is None:
+            return True
+        doctors, owner = restricted
+
+        def permitted(row):
+            return bool(
+                row
+                and (
+                    (owner and row.owner == user)
+                    or (
+                        (row.practitioner, row.company) in doctors
+                        and not row.inpatient_record
+                        and not row.emergency_record
+                    )
+                )
+            )
+
+        if not permitted(doc) or doc.is_new():
+            return False
+        original = frappe.db.get_value(
+            ENCOUNTER,
+            doc.name,
+            ("owner", "practitioner", "company", "patient", "inpatient_record", "emergency_record"),
+            as_dict=True,
+        )
+        return permitted(original) and (doc.patient, doc.company, doc.practitioner) == (
+            original.patient,
+            original.company,
+            original.practitioner,
+        )
     if right not in ("read", "write", "create"):
         return True
     limits = scope(user, right)

@@ -573,3 +573,13 @@ for _finance_type, _query in (("Sales Invoice", "invoice_query"), ("Payment Entr
 
 after_install = [*after_install, "rehab.execution_charge_install.install"]
 after_migrate = [*after_migrate, "rehab.execution_charge_install.install"]
+
+# Deny handlers compose with the existing dedicated display restrictions.
+permission_query_conditions["Inpatient Record"] = [
+    permission_query_conditions["Inpatient Record"], "rehab.clinical_job_scope.admission_query",
+]
+has_permission["Inpatient Record"] = [
+    has_permission["Inpatient Record"], "rehab.clinical_job_scope.admission_permission",
+]
+permission_query_conditions["Therapy Plan"] = "rehab.clinical_job_scope.plan_query"
+has_permission["Therapy Plan"] = "rehab.clinical_job_scope.plan_permission"

@@ -1,5 +1,4 @@
 """Source-scoped private workflow versions, history, and request receipts."""
-import json
 import frappe
 from rehab import clinical_v8_store as V8
 from rehab import scheduling_api as scheduling
@@ -50,6 +49,10 @@ def task_encounter(task, order, lock=False):
         if not visit or (visit.patient, visit.company) != (task.patient, task.company) or visit.docstatus == 2:
             deny('关联的门诊接诊已作废或与本次任务不一致。')
     else:
+        if key.startswith("ip:"):
+            from rehab.clinical_job_scope import verify_task_admission
+            if verify_task_admission(task, order, lock=lock):
+                return key
         try:
             context(task.patient, key)
         except frappe.PermissionError:

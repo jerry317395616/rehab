@@ -86,3 +86,18 @@ class CoursePlanTest(TestCase):
         self.api._execution_plan(self.order, "physician")
         self.api.access.require.assert_any_call("Therapy Plan", "submit", self.native)
         self.native.submit.assert_called_once_with()
+
+    def test_create_context_is_confined_to_the_checked_document_and_is_reset_on_error(self):
+        self.frappe.session.user = "qa-physician"
+        self.frappe.db.sql.return_value = []
+
+        def check():
+            self.assertTrue(self.api.creating_plan("qa-physician", self.native))
+            self.assertFalse(self.api.creating_plan("another", self.native))
+            self.assertFalse(self.api.creating_plan("qa-physician", MagicMock()))
+            raise ValueError("aborted")
+
+        self.native.insert.side_effect = check
+        with self.assertRaisesRegex(ValueError, "aborted"):
+            self.api._execution_plan(self.order, "physician")
+        self.assertFalse(self.api.creating_plan("qa-physician", self.native))
