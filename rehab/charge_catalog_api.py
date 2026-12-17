@@ -41,6 +41,13 @@ def get_options():
 
     return A.no_store(
         {
+            "workspace": True,
+            "site_date": frappe.utils.today(),
+            "can_export": A.can("Item", "export"),
+            "can_bind": A.can("Rehab Order Item", "write")
+            and A.can("Rehab Order Item", "read")
+            and bool(A.fields("Rehab Order Item", ["charge_items"], "write")),
+            "can_export_price": A.can("Item Price", "export"),
             "item": options_for("Item", ITEM_FIELDS, CREATE_FIELDS),
             "price": options_for("Item Price", PRICE_FIELDS),
             "can_read_groups": A.can("Item Group", "read"),
@@ -82,18 +89,7 @@ def search_options(field, keyword="", item_code=None):
     return A.no_store(A.link_options(allowed[field], keyword, "Item", field))
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_items(
-    current=1,
-    page_size=20,
-    keyword="",
-    item_group="",
-    disabled=None,
-    price_list=None,
-    on_date=None,
-    sort_field="modified",
-    sort_order="descend",
-):
+def _filter_items(keyword, item_group, disabled, sort_field, sort_order):
     A.require("Item", "read")
     readable = A.fields("Item", ITEM_FIELDS)
     selected = ["name", "modified", *readable]
@@ -123,6 +119,39 @@ def get_items(
             for field in ("name", "item_name", *EXTERNAL_CODES)
             if field in selected
         }
+    return selected, condition
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_items(
+    current=1,
+    page_size=20,
+    keyword="",
+    item_group="",
+    disabled=None,
+    price_list=None,
+    on_date=None,
+    sort_field="modified",
+    sort_order="descend",
+    workspace=0,
+    focus="all",
+):
+    if workspace in (1, "1", True):
+        from rehab.charge_workspace import listing
+
+        return listing(
+            current,
+            page_size,
+            keyword,
+            item_group,
+            disabled,
+            price_list,
+            on_date,
+            sort_field,
+            sort_order,
+            focus,
+        )
+    selected, condition = _filter_items(keyword, item_group, disabled, sort_field, sort_order)
     rows = A.query(
         "Item",
         fields=selected,
@@ -233,10 +262,21 @@ def save_item(data):
         and data.get("confirm_name") != doc.name
     ):
         A.fail("变更启用状态须确认完整收费编码。")
+    status_change = "disabled" in values and bool(values["disabled"]) != bool(doc.disabled)
+    if status_change and values["disabled"]:
+        from rehab.charge_workspace import assert_can_disable
+
+        assert_can_disable(doc.name)
     doc.update(values)
     doc.save()
     mark_managed(doc.name)
-    A.audit(doc, "维护康复收费项目", ", ".join(sorted(values)))
+    A.audit(
+        doc,
+        ("停用收费项目" if doc.disabled else "启用收费项目")
+        if status_change
+        else "维护康复收费项目",
+        ", ".join(sorted(values)),
+    )
     return A.no_store({"name": doc.name, "modified": str(doc.modified)})
 
 

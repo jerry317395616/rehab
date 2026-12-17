@@ -116,7 +116,7 @@ def get_prices(item_code, current=1, page_size=20):
     )
 
 
-def current_prices(items, price_list, on_date=None, lock=False):
+def current_prices(items, price_list, on_date=None, lock=False, *, diagnostics=False):
     A.require("Item Price", "read")
     required = {
         "item_code",
@@ -140,12 +140,15 @@ def current_prices(items, price_list, on_date=None, lock=False):
         "Item Price", fields=["name", *required], filters=conditions, limit=None, for_update=lock
     )
     result = {}
+    by_code = {}
+    for row in rows:
+        by_code.setdefault(row.item_code, []).append(row)
     for doc in items:
+        records = by_code.get(doc.name, [])
         valid = [
             row
-            for row in rows
-            if row.item_code == doc.name
-            and row.uom == doc.stock_uom
+            for row in records
+            if row.uom == doc.stock_uom
             and (not row.valid_from or str(row.valid_from) <= on)
             and (not row.valid_upto or str(row.valid_upto) >= on)
         ]
@@ -162,7 +165,45 @@ def current_prices(items, price_list, on_date=None, lock=False):
             if valid
             else {"status": "missing"}
         )
+        if diagnostics:
+            result[doc.name].update(price_period(records, valid, doc.stock_uom, on))
     return result
+
+
+def price_period(records, valid, unit, on):
+    if len(valid) > 1:
+        return {"period": "conflict"}
+    if valid:
+        row = valid[0]
+        return dict(
+            period="expiring"
+            if row.valid_upto and str(row.valid_upto) <= str(add_days(on, 30))
+            else "active",
+            valid_from=row.valid_from,
+            valid_upto=row.valid_upto,
+        )
+    applicable = [r for r in records if r.uom == unit]
+    upcoming = min(
+        (str(x.valid_from) for x in applicable if x.valid_from and str(x.valid_from) > on),
+        default=None,
+    )
+    ended = max(
+        (str(x.valid_upto) for x in applicable if x.valid_upto and str(x.valid_upto) < on),
+        default=None,
+    )
+    return dict(
+        period="gap"
+        if upcoming and ended
+        else "future"
+        if upcoming
+        else "expired"
+        if ended
+        else "unit"
+        if records
+        else "missing",
+        next_start=upcoming,
+        last_end=ended,
+    )
 
 
 def validate_price(doc, method=None):
