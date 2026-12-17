@@ -53,6 +53,7 @@ def get_console_application():
 
 
 def _rights():
+    from rehab.personnel_center import enabled as center_enabled
     reads = _read_rights()
     create_employee = reads["can_read_employee"] and hr.can(hr.ACCESS, "create")
     create_practitioner = reads["can_read_practitioner"] and access.can(clinical.TYPE, "create")
@@ -61,7 +62,7 @@ def _rights():
                                  set(access.fields(clinical.TYPE, clinical.EDIT, "write"))) if create_practitioner else []
     operator_roles = set(frappe.get_roles())
     return dict(
-        **reads, can_edit_user_roles=bool(reads["can_read_user"] and role_access()["can_edit"]),
+        **reads, center=center_enabled(), can_edit_user_roles=bool(reads["can_read_user"] and role_access()["can_edit"]),
         can_create_user=creation_access()[0], can_create_employee=EMPLOYEE_REQUIRED.issubset(employee_fields),
         can_create_practitioner=PRACTITIONER_REQUIRED.issubset(practitioner_fields),
         employee_account_roles=None if "System Manager" in operator_roles else sorted(operator_roles | {"Employee"}),

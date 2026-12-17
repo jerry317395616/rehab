@@ -106,5 +106,9 @@ def save_jobs(data):
     doc.save()
     if {row.role for row in doc.roles} != expected:
         access.fail("账号规则与所选岗位冲突，请重新核对。")
+    from rehab.personnel_center import record
+    def labels(names):
+        return "、".join(JOBS[j] for j in JOBS if j in names) or "无"
+    record({"user": doc.name}, "岗位调整", "康复岗位管理", labels(current) + " → " + labels(expected))
     frappe.clear_cache(user=doc.name)
     return access.no_store(dict(name=doc.name))

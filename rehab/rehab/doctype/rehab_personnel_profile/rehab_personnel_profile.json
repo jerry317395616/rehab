@@ -1,0 +1,30 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Personnel Profile",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "subject_key",
+   "label": "档案索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "资料",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "subject_key",
+  "payload_json"
+ ],
+ "permissions": []
+}

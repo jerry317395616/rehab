@@ -1,0 +1,61 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Personnel Change",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "employee_key",
+   "label": "员工索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "medical_key",
+   "label": "医务人员索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "账号索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action_label",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "依据",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "summary",
+   "label": "变更摘要",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "employee_key",
+  "medical_key",
+  "account_key",
+  "action_label",
+  "reason",
+  "summary"
+ ],
+ "permissions": []
+}

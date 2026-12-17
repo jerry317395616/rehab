@@ -157,7 +157,7 @@ def save(data):
 
 @atomic
 def _save(data):
-    data = A.payload(data, {"request_id", "existing", "account", "employee", "practitioner", "link_employee_account"})
+    data = A.payload(data, {"request_id", "existing", "account", "employee", "practitioner", "link_employee_account","profile","credential"})
     existing = {k: A.text(v) for k, v in A.payload(data.get("existing", {}), TYPES).items() if v is not None}
     kinds = {"account": ("user", users.INPUT_FIELDS), "employee": ("employee", employees.EDIT),
              "practitioner": ("practitioner", set(staff.EDIT) - {"user_id", "employee"})}
@@ -189,7 +189,20 @@ def _save(data):
         _read_selected(ids)
         return A.no_store(ids)
 
-    ids = _create_or_link(existing, data.get("account"), data.get("employee"), data.get("practitioner"), direct)
+    employee=data.get("employee")
+    if employee and not employee.get("employee_number") and "employee_number" in employees.fields(employees.EDIT,write=True):
+        from frappe.model.naming import make_autoname
+        # Existing manually entered codes may predate the naming series.
+        for _ in range(100):
+            number = make_autoname("YG-.#####")
+            if not frappe.db.get_value("Employee", {"employee_number": number}, "name", for_update=True):
+                employee = dict(employee, employee_number=number)
+                break
+        else:
+            A.fail("工号编码与既有档案重复，请核对员工编号序列。")
+    ids = _create_or_link(existing, data.get("account"), employee, data.get("practitioner"), direct)
+    from rehab.personnel_changes import initialize
+    initialize(ids,data.get("profile"),data.get("credential"))
     token = recording.set(True)
     try:
         frappe.get_doc(dict(doctype=RECEIPT, request_digest=digest, account=ids["user"],

@@ -404,6 +404,10 @@ def preview_status(name):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def set_status(data):
+	return _set_status(data, sync_account=True)
+
+
+def _set_status(data, *, sync_account):
 	data = payload(data, {"name", "modified", "status", "relieving_date", "account_modified", "confirmed"})
 	access("write")
 	doc = _checked(data.get("name"), lock=True)
@@ -436,6 +440,6 @@ def set_status(data):
 		require("User", "write", account)
 	prior = doc.status
 	doc.status = status
-	_save(doc, "status")
+	_save(doc, "status" if sync_account else "profile")
 	doc.add_comment("Edit", f"新前端员工状态变更：{prior} → {status}")
 	return no_store(dict(name=doc.name, modified=str(doc.modified)))
