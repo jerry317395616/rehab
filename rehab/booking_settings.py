@@ -1,5 +1,5 @@
 """Treatment-owned fixed slots and group configuration, protected by native field rights."""
-from rehab.function_access import business_whitelist
+from rehab.function_access import business_whitelist, business_functions
 
 import frappe
 
@@ -69,7 +69,7 @@ def validate(doc, method=None):
             if (
                 not account.enabled
                 or account.user_type != "System User"
-                or "Rehab Therapist" not in frappe.get_roles(row.assigned_to)
+                or "Rehab Therapist" not in business_functions(row.assigned_to)
             ):
                 A.fail("默认主治疗师须为已启用、具有康复治疗师角色的系统账号。")
 
@@ -153,7 +153,7 @@ def search_options(field, keyword=""):
         [
             dict(value=r.name, label=(r.get(title) or r.name) if visible_title else r.name)
             for r in rows
-            if field != "assigned_to" or "Rehab Therapist" in frappe.get_roles(r.name)
+            if field != "assigned_to" or "Rehab Therapist" in business_functions(r.name)
         ]
     )
 
@@ -168,8 +168,15 @@ def save_settings(therapy_type, expected_modified, data):
 def _save_settings(therapy_type, expected_modified, data):
     doc = A.checked("Therapy Type", therapy_type, "write", lock=True)
     A.version(doc, expected_modified)
+    apply_settings(doc, data)
+    doc.save()
+    return get_settings(therapy_type)
+
+
+def apply_settings(doc, data):
+    field_access("read")
     field_access("write")
-    value = A.payload(data, SETTINGS)
+    value = A.payload(data, SETTINGS).copy()
     if set(value) != set(SETTINGS):
         A.fail("请提交完整预约规则。")
     raw = value.pop("rehab_fixed_slots")
@@ -196,7 +203,7 @@ def _save_settings(therapy_type, expected_modified, data):
         )
         if row.get("name") and row["name"] not in allowed:
             A.fail("固定时段标识已经变化，请重新加载。")
-        rows.append(row)
+        rows.append(row.copy())
     for field in ("rehab_fixed_slots_only", "rehab_group_enabled"):
         value[field] = A.switch(value[field])
     value["rehab_group_capacity"] = checked(
@@ -204,8 +211,6 @@ def _save_settings(therapy_type, expected_modified, data):
     )
     doc.update(value)
     doc.set("rehab_fixed_slots", rows)
-    doc.save()
-    return get_settings(therapy_type)
 
 
 def fixed_starts(order, dates, duration):

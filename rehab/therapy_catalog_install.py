@@ -9,8 +9,17 @@ import frappe
 from rehab.therapy_catalog import DURATION_RANGE, TYPE, TABLES, apply_legacy_settings, project_settings
 
 
+DEFAULT_ORDER = dict(fieldname="rehab_default_order_item", label="首选医嘱项目",
+                     fieldtype="Link", options="Rehab Order Item", no_copy=1)
+
+
+def install_default():
+    sync_fields([DEFAULT_ORDER])
+
+
 def extensions():
     fields = [
+        DEFAULT_ORDER.copy(),
         dict(
             fieldname="rehab_treatment_code",
             label="治疗项目编码",
@@ -63,12 +72,12 @@ def extensions():
     return fields
 
 
-def sync_fields():
+def sync_fields(fields=None):
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
     meta = frappe.get_meta(TYPE)
     missing = []
-    for field in extensions():
+    for field in fields or extensions():
         existing = meta.get_field(field["fieldname"])
         if existing:
             if (

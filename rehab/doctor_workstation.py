@@ -542,7 +542,9 @@ def linked_order_item_choices(therapy_type, care_field):
         filters=treatment_filters() & frappe.qb.DocType(item_type).name.isin(names),
         limit=None, order_by="item_name,name",
     )
+    preferred = project.get("rehab_default_order_item") if A.fields("Therapy Type", ["rehab_default_order_item"]) else None
     return [dict(value=row.name, label=f"{row.item_name} · {row.get('code') or row.name}",
+                 **({"preferred": True} if preferred == row.name else {}),
                  sessions=row.get("default_sessions"), order_term=row.get("order_term")) for row in rows]
 
 

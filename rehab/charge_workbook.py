@@ -26,22 +26,22 @@ HEADERS = dict(
 FORMATS = {k: [f for f in cols if f != "disabled"] for k, cols in batch.MODES.items()}
 
 
-def workbook(columns, rows):
+def workbook(columns, rows, headers=HEADERS, title="收费项目"):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "收费项目"
+    ws.title = title
     ws.freeze_panes = "B2"
     for j, col in enumerate(columns, 1):
         ws.column_dimensions[get_column_letter(j)].width = (
             32
             if col in ("item_name", "note", "description")
-            else max(18, len(HEADERS[col]) * 2 + 4)
+            else max(18, len(headers[col]) * 2 + 4)
         )
-    for i, record in enumerate([HEADERS, *rows], 1):
+    for i, record in enumerate([headers, *rows], 1):
         for j, key in enumerate(columns, 1):
             value = record.get(key)
             cell = ws.cell(i, j)
@@ -123,7 +123,7 @@ def download(data):
     return workbook(columns, rows)
 
 
-def parse_sheet(blob, columns):
+def parse_sheet(blob, columns, headers=HEADERS, *, numbered=False):
     from openpyxl import load_workbook
 
     if not isinstance(blob, str) or len(blob) > 1400000:
@@ -168,12 +168,14 @@ def parse_sheet(blob, columns):
                 for v in row[:-1]
             ]
             if not i:
-                if cells != [HEADERS[k] for k in columns]:
+                if cells != [headers[k] for k in columns]:
                     raise ValueError
             elif any(cells):
                 if i > 100:
                     raise ValueError
                 result.append(dict(zip(columns, cells)))
+                if numbered:
+                    result[-1]['line'] = i + 1
         if not result:
             raise ValueError
         return result

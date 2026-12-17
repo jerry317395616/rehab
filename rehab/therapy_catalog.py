@@ -22,6 +22,7 @@ ORDER_TABLE = "Rehab Therapy Order Item"
 DEPT_TABLE = "Rehab Therapy Department"
 EQUIPMENT_TABLE = "Rehab Therapy Equipment Type"
 SCALARS = (
+    "rehab_default_order_item",
     "rehab_treatment_code",
     "rehab_display_label",
     "rehab_category",
@@ -93,6 +94,13 @@ def check_source(doctype, name, child, field):
     if not (A.can(doctype, "read") or A.can(doctype, "select")):
         A.fail("缺少关联资料的读取或选择权限。", frappe.PermissionError)
     A.validate_link(doctype, name, child, field)
+
+
+def fixed_rules(doc):
+    return [tuple(str(r.get(k) or "") for k in (
+        "company", "department", "weekday", "starts_at", "ends_at", "valid_from",
+        "valid_to", "assigned_to", "room", "enabled"
+    )) for r in doc.get("rehab_fixed_slots") or []]
 
 
 def validate(doc, method=None):
@@ -177,9 +185,17 @@ def validate(doc, method=None):
                     assert_scope(row.company, row.department)
             elif frappe.db.get_value(source, row.get(link), "disabled"):
                 A.fail("请选择启用的医嘱项目或设备类型。")
+    preferred = doc.get("rehab_default_order_item")
+    if preferred:
+        if preferred not in {r.order_item for r in doc.get("rehab_order_items") or []}:
+            A.fail("首选医嘱必须在本项目的关联医嘱中。")
+        if not old or old.get("rehab_default_order_item") != preferred:
+            if A.checked("Rehab Order Item", preferred).disabled:
+                A.fail("首选医嘱已停用，请重新选择。")
     if old:
         # Configuration changes must not invalidate already scheduled work.
-        if any(changed(doc, old, key) for key in RULES) and frappe.db.exists(
+        if (any(changed(doc, old, key) for key in (*RULES, "rehab_catalog_disabled", *BOOKING_SETTINGS[:-1]))
+            or fixed_rules(doc) != fixed_rules(old)) and frappe.db.exists(
             "Rehab Treatment Task",
             {"therapy_type": doc.name, "status": ["in", ["Scheduled", "Accepted"]]},
         ):
@@ -469,7 +485,8 @@ def permissions(doc=None):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     A.require(TYPE, "read")
-    return A.no_store(permissions())
+    from rehab.therapy_center import options
+    return A.no_store(dict(**permissions(), **options()))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -487,6 +504,11 @@ def get_treatments(
     A.require(TYPE, "read")
     rights = permissions()
     readable = A.fields(TYPE, SCALARS)
+    criteria = directory_filters(rights, readable, keyword, category, department, disabled, project_kind, care_setting, order_item)
+    return _treatments(current,page_size,readable,rights,criteria)
+
+
+def directory_filters(rights, readable, keyword="", category="", department="", disabled=None, project_kind="", care_setting="", order_item=""):
     criteria = {"filters": {}}
     if category:
         if "rehab_category_ref" not in readable:
@@ -568,6 +590,10 @@ def get_treatments(
             "in",
             sorted(set(names) & set(existing[1]) if existing else set(names)),
         ]
+    return criteria
+
+
+def _treatments(current,page_size,readable,rights,criteria):
     size = A.integer(page_size)
     rows = A.query(
         TYPE,
@@ -585,12 +611,20 @@ def get_treatments(
         row["can_edit"] = A.can(TYPE, "write", doc)
         for field in TABLES:
             if field in rights["read_fields"]:
-                visible, _ = child_rows(doc, field)
+                visible, restricted = child_rows(doc, field)
                 row[field] = visible
+                if restricted:
+                    row["hidden_links"] = True
+        redact_default(row)
     count = A.query(
         TYPE, fields=[{"COUNT": "name", "as": "total"}], limit=1, order_by=None, **criteria
     )
     return A.no_store(dict(data=rows, total=int(count[0].total), success=True, **rights))
+
+
+def redact_default(row):
+    if row.get("rehab_default_order_item") not in {r.get("order_item") for r in row.get("rehab_order_items", [])}:
+        row.pop("rehab_default_order_item", None)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -608,6 +642,7 @@ def get_treatment(name):
         if field in rights["read_fields"]:
             item[field], blocked = child_rows(doc, field)
             hidden |= blocked
+    redact_default(item)
     return A.no_store(
         dict(
             item=item,
@@ -696,9 +731,24 @@ def set_rows(doc, field, rows):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_treatment(data):
+    return persist(prepare_treatment(data))
+
+
+def next_code():
+    from frappe.model.naming import make_autoname
+
+    while True:
+        code = make_autoname("ZL-.######")
+        if not re.fullmatch(r"ZL-[0-9]{6}", code):
+            A.fail("治疗项目六位编号已用尽，请核对编码流水。")
+        if not frappe.db.get_value(TYPE, {"rehab_treatment_code": code}, "name", for_update=True):
+            return code
+
+
+def prepare_treatment(data, *, preview=False):
     data = A.payload(data, ("name", "modified", "values"))
     if data.get("name"):
-        doc = A.checked(TYPE, data["name"], "write", lock=True)
+        doc = A.checked(TYPE, data["name"], "write", lock=not preview)
         A.version(doc, data.get("modified"))
     else:
         A.require(TYPE, "create")
@@ -718,7 +768,7 @@ def save_treatment(data):
                 rate=0,
             )
         )
-    values = A.payload(data.get("values"), permissions(doc)["write_fields"])
+    values = A.payload(data.get("values"), permissions(doc)["write_fields"]).copy()
     for field in (
         "rehab_catalog_disabled",
         "rehab_requires_therapist",
@@ -744,9 +794,15 @@ def save_treatment(data):
     if doc.is_new():
         doc.therapy_type = A.text(doc.rehab_display_label, 100)
         doc.item_name = doc.therapy_type
+        if not doc.rehab_treatment_code:
+            doc.rehab_treatment_code = "ZL-PREVIEW" if preview else next_code()
+    return doc
+
+
+def persist(doc, detail=''):
     with writing():
         doc.save()
-    A.audit(doc, "维护治疗项目")
+    A.audit(doc, "维护治疗项目", detail)
     return A.no_store(dict(name=doc.name, modified=str(doc.modified)))
 
 
