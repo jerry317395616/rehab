@@ -252,6 +252,9 @@ def mapped_departments(company, department):
                         order_by="medical_department", limit=None)
     from rehab.department_profiles import default_for
     default = default_for(dept.name)
+    if not default:
+        from rehab.organization_profiles import settings_for
+        default = settings_for(company)["default_medical"]
     return access.no_store([dict(value=row.medical_department, label=row.medical_department,
                                  **({"is_default": True} if default == row.medical_department else {})) for row in rows
                             if (not permitted or row.medical_department in permitted) and enabled(row.medical_department)])

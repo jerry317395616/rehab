@@ -376,6 +376,9 @@ def prepare(data,lock=False):
         doc.set(key,value)
     for key in ("patient","company","practitioner","appointment_type","encounter_date","encounter_time","rehab_visit_type","rehab_visit_reason"):
         if not doc.get(key):A.fail("请填写患者、机构、接诊类型、医生、日期时间、初复诊和就诊原因。")
+    if new:
+        from rehab.organization_profiles import require_enabled
+        require_enabled(doc.company,lock)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",str(doc.encounter_date)) or not re.fullmatch(r"\d{1,2}:\d{2}(:\d{2})?",str(doc.encounter_time)):A.fail("接诊日期或时间格式无效。")
     try:at=get_datetime(str(doc.encounter_date)+" "+str(get_time(doc.encounter_time)))
     except (ValueError,TypeError,OverflowError):A.fail("接诊日期或时间无效。")

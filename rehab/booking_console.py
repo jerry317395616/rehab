@@ -344,7 +344,9 @@ def slots(data):
         A.fail("不能安排过去的治疗时段。")
     starts = [target] if target else fixed_starts(order, [start.date()], duration)
     if starts is None:
-        starts = (start + timedelta(minutes=offset) for offset in range(0, 1440, 15))
+        from rehab.organization_profiles import settings_for
+        step = settings_for(order.company)["booking_step"]
+        starts = (start + timedelta(minutes=offset) for offset in range(0, 1440, step))
     elif not starts:
         return A.no_store(dict(slots=[], reasons=["该治疗项目仅按固定时段预约，所选日期、机构、科室和治疗时长没有匹配的固定时段。"]))
     staff_required = uses_staff(order, task.name if task else None)

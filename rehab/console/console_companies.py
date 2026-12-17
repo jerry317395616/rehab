@@ -57,7 +57,7 @@ def access(require_read=False):
 		p.role in policy.roles and not p.permlevel and p.write for p in meta.permissions
 	)
 	if require_read and not permissions["can_read"]:
-		fail("当前账号没有查看公司的权限。", frappe.PermissionError)
+		fail("当前账号没有查看机构的权限。", frappe.PermissionError)
 	read_levels = set(meta.get_permlevel_access("read"))
 	write_levels = set(meta.get_permlevel_access("write"))
 	masked = {field.fieldname for field in meta.get_masked_fields()}
@@ -100,9 +100,9 @@ def query(**kwargs):
 
 def checked_company(name, lock=False):
 	if not isinstance(name, str) or not name or len(name) > 140:
-		fail("公司标识无效。")
+		fail("机构标识无效。")
 	if not query(fields=["name"], filters={"name": name}, limit=1):
-		fail("当前账号无权访问此公司。", frappe.PermissionError)
+		fail("当前账号无权访问此机构。", frappe.PermissionError)
 	doc = frappe.get_doc("Company", name, for_update=lock)
 	doc.check_permission("read")
 	return doc
@@ -110,6 +110,7 @@ def checked_company(name, lock=False):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_options():
+	from rehab import organization_directory as O
 	permissions, meta = access()
 	defaults = {}
 	if permissions["can_create"]:
@@ -121,6 +122,8 @@ def get_options():
 		{
 			**permissions,
 			"defaults": defaults,
+			"org_enabled": O.P.installed(),
+			"manage": O.manager(),
 			"valuation_methods": (meta.get_field("valuation_method").options or "").splitlines(),
 		}
 	)
@@ -128,7 +131,7 @@ def get_options():
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_companies(
-	current=1, page_size=20, keyword="", is_group=None, sort_field="modified", sort_order="descend"
+	current=1, page_size=20, keyword="", is_group=None, sort_field="modified", sort_order="descend", enabled=None, selected=""
 ):
 	permissions, _ = access(require_read=True)
 	current, page_size = integer(current, 1, 1_000_000), integer(page_size, 1, 100)
@@ -140,7 +143,7 @@ def get_companies(
 		or len(keyword) > 120
 		or is_group not in (None, "", 0, 1, "0", "1")
 	):
-		fail("公司列表查询条件无效。")
+		fail("机构列表查询条件无效。")
 	filters = {}
 	if is_group not in (None, ""):
 		if "is_group" not in fields:
@@ -154,6 +157,11 @@ def get_companies(
 	)
 	conditions = {"filters": filters, "or_filters": or_filters}
 	direction = "asc" if sort_order == "ascend" else "desc"
+	from rehab import organization_directory as O
+	if O.manager() and O.P.installed():
+		return O.catalog(permissions,fields,current,page_size,sort_field,direction,keyword.strip(),is_group,enabled,selected)
+	if enabled or selected:
+		fail("无权按机构业务状态筛选。",frappe.PermissionError)
 	rows = query(
 		fields=fields,
 		order_by=f"{sort_field} {direction}, name asc",
@@ -176,9 +184,14 @@ def get_company(company):
 	can_edit = permissions["can_edit"] and bool(doc.has_permission("write"))
 	doc.apply_fieldlevel_read_permissions()
 	doc.mask_fields()
+	from rehab import organization_directory as O
+	base = {field:doc.get(field) for field in ("name","modified",*permissions["read_fields"])}
 	return no_store(
 		{
-			"company": {field: doc.get(field) for field in ("name", "modified", *permissions["read_fields"])},
+			"company": base,
+			"org_enabled": O.P.installed(),
+			"version": O.version(base,O.P.snapshot(company)) if O.P.installed() else "",
+			"org": O.detail(base) if O.manager() and O.P.installed() else None,
 			"can_edit": can_edit,
 			"write_fields": permissions["write_fields"] if can_edit else [],
 			"read_fields": permissions["read_fields"],
@@ -236,7 +249,7 @@ def search_options(field, keyword="", company=None):
 	if field not in LINK_FIELDS or not isinstance(keyword, str) or len(keyword) > 120:
 		fail("关联字段查询无效。")
 	if not (permissions["can_create"] or permissions["can_read"]):
-		fail("当前账号无权查询公司选项。", frappe.PermissionError)
+		fail("当前账号无权查询机构选项。", frappe.PermissionError)
 	if field not in set(permissions["read_fields"]) | set(permissions["create_fields"]):
 		fail("无权读取此字段。", frappe.PermissionError)
 	if company:
@@ -248,21 +261,21 @@ def values_of(data, permissions, meta, doc=None):
 	values = data.get("values")
 	allowed = permissions["write_fields" if doc else "create_fields"]
 	if not isinstance(values, dict) or not values or set(values) - set(allowed):
-		fail("提交包含不可修改的公司字段。", frappe.PermissionError)
+		fail("提交包含不可修改的机构字段。", frappe.PermissionError)
 	result = {}
 	for field, value in values.items():
 		if field == "is_group":
 			if type(value) not in (int, bool) or value not in (0, 1):
-				fail("公司类型无效。")
+				fail("机构类型无效。")
 			result[field] = int(value)
 			continue
 		if value is not None and not isinstance(value, str):
-			fail("公司字段格式无效。")
+			fail("机构字段格式无效。")
 		value = value.strip() if isinstance(value, str) else None
 		if value and len(value) > (meta.get_field(field).length or 140):
-			fail("公司字段内容过长。")
+			fail("机构字段内容过长。")
 		if value and any(ord(char) < 32 for char in value):
-			fail("公司字段包含无效字符。")
+			fail("机构字段包含无效字符。")
 		if meta.get_field(field).reqd and not value:
 			fail("请填写所有必填资料。")
 		if field == "valuation_method" and value not in (meta.get_field(field).options or "").splitlines():
@@ -277,29 +290,17 @@ def values_of(data, permissions, meta, doc=None):
 	return result
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@frappe.whitelist(methods=["POST"])
 def create_company(data):
-	permissions, meta = access()
-	if not permissions["can_create"]:
-		fail("当前账号没有新增公司的权限。", frappe.PermissionError)
-	data = payload(data, {"values"})
-	values = values_of(data, permissions, meta)
-	doc = frappe.new_doc("Company")
-	doc.update(values)
-	doc.insert()
-	return no_store({"name": doc.name, "modified": str(doc.modified)})
+	from rehab import organization_changes as changes
+	if payload(data, {"values","profile","settings","reason","token"}).get("token"):
+		return changes.save(data)
+	fail("请先预览新增机构的资料。")
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@frappe.whitelist(methods=["POST"])
 def save_company(data):
-	permissions, meta = access(require_read=True)
-	if not permissions["can_edit"]:
-		fail("当前账号没有修改公司的权限。", frappe.PermissionError)
-	data = payload(data, {"company", "modified", "values"})
-	doc = checked_company(data.get("company"), lock=True)
-	doc.check_permission("write")
-	if data.get("modified") != str(doc.modified):
-		fail("公司资料已被其他操作修改，请重新加载后再编辑。", frappe.TimestampMismatchError)
-	doc.update(values_of(data, permissions, meta, doc))
-	doc.save()
-	return no_store({"name": doc.name, "modified": str(doc.modified)})
+	from rehab import organization_changes as changes
+	if not payload(data, {"company","values","version","profile","settings","reason","token"}).get("company"):
+		fail("请指定机构。")
+	return changes.save(data)

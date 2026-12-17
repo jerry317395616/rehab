@@ -1,0 +1,30 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Organization Profile",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "profile_json",
+   "label": "医疗资料",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "company",
+  "profile_json"
+ ],
+ "permissions": []
+}

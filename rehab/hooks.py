@@ -626,3 +626,11 @@ for _scoped in _role_targets:
 for _audited in ("User", "Rehab Individual Authorization", "Custom DocPerm"):
     _chain_event(_audited, "on_update", "rehab.role_audit.changed")
 _chain_event("Custom DocPerm", "after_delete", "rehab.role_audit.changed")
+
+after_install = [*after_install, "rehab.organization_profiles.install"]
+after_migrate = [*after_migrate, "rehab.organization_profiles.install"]
+_chain_event("Company", "after_insert", "rehab.organization_profiles.inserted")
+_chain_event("Company", "after_rename", "rehab.organization_profiles.renamed")
+_chain_event("Company", "after_delete", "rehab.organization_profiles.removed")
+for _organization_doc in ("Rehab Order", "Rehab Staff Roster Plan", "Rehab Therapy Team", "Rehab Treatment Task", "Rehab Patient Episode", "Rehab Assessment Task"):
+    _chain_event(_organization_doc, "before_insert", "rehab.organization_profiles.guard")
