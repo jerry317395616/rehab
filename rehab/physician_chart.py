@@ -1,6 +1,5 @@
 """Private, append-only encounter charts. Suite Drive never receives clinical text."""
 
-import json
 import re
 from html import escape
 import frappe
@@ -8,6 +7,7 @@ from bs4 import BeautifulSoup
 from rehab import assessment_api, charge_access as A, doctor_workstation as station
 from rehab import medical_templates as templates
 from rehab import patient_episode_api as episodes
+from rehab import physician_note_payload as payload_codec
 from rehab.assessment_rules import digest
 from rehab.clinical_v8_reports import marker
 from rehab.function_access import business_whitelist
@@ -313,10 +313,10 @@ def references_for(doc, refs, writing=False):
 
 
 def _payload(row):
-    payload = json.loads(row.payload_json)
-    if digest(payload) != row.payload_digest:
-        A.fail("病历版本校验失败，请联系管理员。")
-    return payload
+    try:
+        return payload_codec.decode(row.payload_json, row.payload_digest)
+    except (ValueError, RecursionError):
+        A.fail("病历版本校验失败，请保留当前编辑内容并联系管理员。")
 
 
 def header(row):
@@ -545,6 +545,8 @@ def save(data):
     if expected != (last.revision if last else 0) or last and last.status != "Draft":
         A.fail("病历已在其他窗口更新或完成，本次内容未覆盖新版本。请先保留本次内容并重新打开。")
     revision = expected + 1
+    encoded = payload_codec.encode(body)
+    checksum = digest(body)
     row = frappe.get_doc(
         dict(
             doctype=NOTE,
@@ -556,8 +558,8 @@ def save(data):
             revision=revision,
             revision_key=digest([note_key, revision]),
             status=status,
-            payload_json=json.dumps(body, ensure_ascii=False, separators=(",", ":")),
-            payload_digest=digest(body),
+            payload_json=encoded,
+            payload_digest=checksum,
         )
     )
     token = inserting.set(True)
@@ -565,6 +567,10 @@ def save(data):
         row.insert(ignore_permissions=True)
     finally:
         inserting.reset(token)
+    # Do not acknowledge a revision that cannot round-trip. @atomic rolls it back.
+    stored = frappe.db.get_value(NOTE, row.name, ["payload_json", "payload_digest"])
+    if not stored or stored[0] != encoded or stored[1] != checksum:
+        A.fail("病历保存校验失败，本次写入已回滚。请保留当前编辑内容并联系管理员。")
     return A.no_store(header(row))
 
 

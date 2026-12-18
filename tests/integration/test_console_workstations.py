@@ -880,10 +880,26 @@ class WorkstationTests(unittest.TestCase):
             post("physician_chart.preview_selection", **dict(scoped, refs=[dict(ref, stamp="bad")]))
         with self.assertRaises(frappe.PermissionError):
             post("physician_chart.preview_selection", **dict(scoped, patient="another"))
+        from frappe.utils.html_utils import sanitize_html
+        from rehab import physician_chart
+        first_html = physician_chart._body(
+            '<h3 style="text-align:center">隔离医院</h3><h2 style="text-align:center">门诊病历</h2>'
+            '<table><tbody><tr><th colspan="2">主诉</th><td colspan="4"><p>初始正文</p></td></tr></tbody></table>'
+            '<p style="text-align:right">医师签名</p>'
+        )
         note = dict(**chart_args, client_id=uuid4().hex, expected=0, title="门诊康复病历", complete=False,
-                    html="<p>初始正文</p>", refs=[ref], template=rendered["template"])
+                    html=first_html, refs=[ref], template=rendered["template"])
         saved = post("physician_chart.save", **note)
         self.assertEqual(saved["revision"], 1)
+        stored = frappe.db.get_value(physician_chart.NOTE, saved["name"], ["payload_json", "payload_digest"], as_dict=True)
+        self.assertNotIn("<", stored.payload_json)
+        payload = physician_chart._payload(stored)
+        self.assertEqual(payload["html"], first_html)
+        legacy = sanitize_html(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        self.assertEqual(physician_chart._payload(frappe._dict(payload_json=legacy, payload_digest=stored.payload_digest)), payload)
+        with self.assertRaises(frappe.ValidationError):
+            physician_chart._payload(frappe._dict(payload_json=legacy.replace("初始正文", "其他正文"),
+                                                 payload_digest=stored.payload_digest))
         self.assertEqual(post("physician_chart.save", **note)["revision"], 1)
         with self.assertRaises(frappe.ValidationError):
             post("physician_chart.save", **{**note, "html":"<p>冲突</p>"})
@@ -892,10 +908,10 @@ class WorkstationTests(unittest.TestCase):
         with self.assertRaises(frappe.ValidationError):
             post("physician_chart.save", **{**note, "expected":1,"html":"<img src=x>"})
         args = dict(**chart_args, note_key=saved["note_key"])
-        note.update(expected=1,html="<h2>查体</h2><p>第二版</p>")
+        note.update(expected=1,html=first_html.replace("初始正文","第二版"))
         self.assertEqual(post("physician_chart.save", **note)["revision"], 2)
         first = rpc("physician_chart.detail", **args, revision=1)
-        self.assertEqual(first["html"], "<p>初始正文</p>")
+        self.assertEqual(first["html"], first_html)
         self.assertEqual(first["refs"][0]["name"],order)
         self.assertEqual(len(first["versions"]),2)
         self.assertEqual(first["client_id"],note["client_id"])
@@ -914,6 +930,7 @@ class WorkstationTests(unittest.TestCase):
         note.update(expected=2,complete=True)
         self.assertEqual(post("physician_chart.save", **note)["status"], "Completed")
         self.assertFalse(rpc("physician_chart.detail", **args)["editable"])
+        self.assertEqual(rpc("physician_chart.detail", **args)["html"], note["html"])
         review_args = dict(**args, revision=3, decision="通过", comment="隔离站审核流程验收", confirm=True)
         with self.assertRaises(frappe.PermissionError):
             post("physician_chart.review", **review_args)
