@@ -634,3 +634,7 @@ _chain_event("Company", "after_rename", "rehab.organization_profiles.renamed")
 _chain_event("Company", "after_delete", "rehab.organization_profiles.removed")
 for _organization_doc in ("Rehab Order", "Rehab Staff Roster Plan", "Rehab Therapy Team", "Rehab Treatment Task", "Rehab Patient Episode", "Rehab Assessment Task"):
     _chain_event(_organization_doc, "before_insert", "rehab.organization_profiles.guard")
+
+after_install = [*after_install, "rehab.roster_renewal.install"]
+after_migrate = [*after_migrate, "rehab.roster_renewal.install"]
+scheduler_events["cron"].setdefault("10 2 * * *", []).append("rehab.roster_renewal.tick")

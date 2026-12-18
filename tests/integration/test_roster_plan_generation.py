@@ -311,7 +311,9 @@ class DepartmentLeadRosterTests(TestCase):
         self.assertFalse(A.can("User", "read"))
         row = dispatch.get_detail(local)["row"]
         self.assertTrue(row["can_assign"])
-        self.assertFalse(dispatch.get_detail(remote)["row"]["can_assign"])
+        # A department lead cannot read the remote order at all.
+        with self.assertRaises(frappe.PermissionError):
+            dispatch.get_detail(remote)
         choices = dispatch.people(local, team, effective)
         self.assertEqual([person["value"] for person in choices], [self.therapist])
         with self.assertRaises(frappe.PermissionError):
@@ -329,3 +331,116 @@ class DepartmentLeadRosterTests(TestCase):
         self.assertEqual(detail["history"][0]["person"], choices[0]["label"])
         self.assertFalse(frappe.db.exists("Rehab Treatment Task", {"rehab_order": local}))
         self.assertFalse(A.can("User", "read"))
+    def workspace(self):
+        from rehab import roster_board as board
+        return board.week(self.company,self.dept,str(self.day))
+
+    def batch(self,action="add"):
+        from rehab import roster_batch as B
+        plan=self.workspace()["plans"][0]
+        return B,dict(name=plan["name"],modified=plan["modified"],action=action,reason="核对后办理",evidence="隔离资质",
+                 staff=[self.therapist],dates=[str(self.day)],periods=[dict(start="13:00",end="14:00")],kind="Work",mode="only",projects=[self.project])
+
+    def test_calendar_extra_batch_and_scoping(self):
+        from rehab import roster_board as board
+        frappe.set_user(self.lead)
+        self.assertTrue(board.options()["companies"])
+        roster.save_plan(self.form(self.dept,self.therapist))
+        with self.assertRaises(frappe.PermissionError):board.week(self.company,self.other,str(self.day))
+        self.assertEqual(self.workspace()["rules"][0]["state"],"missing")
+        B,action=self.batch()
+        initial=B.preview(action)
+        self.assertTrue(initial["can_confirm"],initial)
+        self.assertFalse(self.workspace()["rows"])
+        result=B.confirm(dict(token=initial["token"]))
+        self.assertEqual(result["count"],1)
+        self.assertEqual(B.confirm(dict(token=initial["token"])),result)
+        self.assertFalse(B.preview(action)["can_confirm"])
+        row=self.workspace()["rows"][0]
+        self.assertNotIn("credential_reference",row)
+        args=dict(action,action="time",selection=[dict(name=row["name"],modified=row["modified"])],periods=[dict(start="14:00",end="16:00")])
+        adjusted=B.preview(args)
+        self.assertTrue(adjusted["can_confirm"],adjusted)
+        B.confirm(dict(token=adjusted["token"]))
+        self.assertEqual(self.workspace()["rows"][0]["starts_at"][11:16],"14:00")
+        with self.assertRaises(frappe.PermissionError):B.preview(dict(action,staff=[self.outside]))
+
+    def test_renewal_requires_opt_in_and_preserves_generated_days(self):
+        from rehab import roster_renewal as automation
+        frappe.set_user(self.lead)
+        plan=roster.save_plan(self.form(self.dept,self.therapist))
+        automation.renew(plan["name"])
+        self.assertEqual(self.workspace()["rows"],[])
+        automation.configure(dict(action="renew",name=plan["name"],modified=plan["modified"],days=7,reason="复核续排范围"))
+        automation.renew(plan["name"])
+        automation.renew(plan["name"])
+        board=self.workspace()
+        self.assertEqual(len(board["rows"]),1)
+        self.assertEqual(board["rules"][0]["state"],"matched")
+        self.assertEqual(board["plans"][0]["last_count"],1)
+        self.assertEqual(next(x for x in board["coverage"] if x["value"]==self.project)["days"],[str(self.day)])
+        data=dict(self.form(self.dept,self.therapist),name=plan["name"],modified=board["plans"][0]["modified"])
+        roster.save_plan(data)
+        self.assertEqual(self.workspace()["plans"][0]["days"],0)
+
+    def test_templates_and_copy(self):
+        from rehab import roster_renewal as automation
+        frappe.set_user(self.lead)
+        form=self.form(self.dept,self.therapist)
+        form["ends_on"]=str(self.day+timedelta(days=7))
+        plan=roster.save_plan(form)
+        automation.configure(dict(action="template",label="上午",periods=[dict(start="08:00",end="11:00")],kind="Work",name=plan["name"],modified=plan["modified"]))
+        self.assertEqual(self.workspace()["plans"][0]["templates"][0]["label"],"上午")
+        B,data=self.batch()
+        data["mode"]="auto"
+        with patch.object(B,"catalog",return_value={self.project:"范围"}):
+            pr=B.preview(data)
+            self.assertTrue(pr["can_confirm"],pr)
+            B.confirm(dict(token=pr["token"]))
+        cp=dict(data,action="copy",dates=[form["ends_on"]])
+        pr=B.preview(cp)
+        self.assertTrue(pr["can_confirm"],pr)
+        B.confirm(dict(token=pr["token"]))
+        self.assertFalse(B.preview(cp)["can_confirm"])
+
+    def test_sync_preserves_other_slots_and_rejects_stale_preview(self):
+        frappe.set_user(self.lead)
+        plan = roster.save_plan(self.form(self.dept, self.therapist))
+        B, data = self.batch()
+        pending = B.preview(data)
+        roster.save_plan(dict(self.form(self.dept, self.therapist), name=plan["name"], modified=plan["modified"]))
+        with self.assertRaises(frappe.TimestampMismatchError):
+            B.confirm(dict(token=pending["token"]))
+        self.assertFalse(self.workspace()["rows"])
+        B, data = self.batch()
+        B.confirm(dict(token=B.preview(data)["token"]))
+        row = self.workspace()["rows"][0]
+        args = dict(data, action="sync", selection=[dict(name=row["name"], modified=row["modified"])])
+        preview = B.preview(args)
+        self.assertTrue(preview["can_confirm"], preview)
+        B.confirm(dict(token=preview["token"]))
+        self.assertEqual(self.workspace()["rules"][0]["state"], "matched")
+        with self.assertRaises(frappe.TimestampMismatchError):
+            B.preview(args)
+
+    def test_renewal_defers_person_day_on_conflict_and_checks_operator(self):
+        from rehab import roster_renewal as automation
+        frappe.set_user(self.lead)
+        form = self.form(self.dept, self.therapist)
+        form["slots"].append(dict(form["slots"][0], start="13:00", end="14:00"))
+        plan = roster.save_plan(form)
+        automation.configure(dict(action="renew", name=plan["name"], modified=plan["modified"], days=7, reason="已核对"))
+        frappe.db.set_value("User", self.lead, "enabled", 0)
+        with self.assertRaises(frappe.PermissionError):
+            automation.renew(plan["name"])
+        frappe.db.set_value("User", self.lead, "enabled", 1)
+        original = roster.check_candidate
+        def block_one(doc, user, start, *args, **kwargs):
+            if start.hour == 13:
+                frappe.throw("下午有冲突")
+            original(doc, user, start, *args, **kwargs)
+        with patch.object(roster, "check_candidate", side_effect=block_one):
+            automation.renew(plan["name"])
+        board = self.workspace()
+        self.assertEqual(board["rows"], [])
+        self.assertIn("2 个时段", board["plans"][0]["notice"])

@@ -489,6 +489,12 @@ def confirm_change(data):
     docs, targets, shifts, report, digest = compile_change(cached["intent"], lock=True)
     if digest != cached["digest"] or not report["can_confirm"]:
         A.fail("排班或业务条件已变化，请重新预览并处理冲突。")
+    apply_change(targets,shifts,report,cached["intent"]["reason"])
+    frappe.cache.delete_value("rehab_roster_change:"+token)
+    return A.no_store(dict(changed=list(targets), action=report["action"]))
+
+
+def apply_change(targets,shifts,report,reason):
     project_change = report.get("project_change")
     with changing(list(targets.values()), shifts, project_change=bool(project_change)):
         with R.writing(R.SHIFT):
@@ -498,7 +504,7 @@ def confirm_change(data):
         with R.writing(R.SLOT):
             for row in targets.values():
                 row.save(ignore_permissions=True)
-                A.audit(row, ACTIONS[report["action"]], cached["intent"]["reason"])
+                A.audit(row, ACTIONS[report["action"]], reason)
         for row in targets.values():
             if project_change:
                 projects = [p["value"] for p in project_change["added"]]
@@ -513,8 +519,6 @@ def confirm_change(data):
                     evidence = prior.get(project, row.credential_reference) if report["action"] == "adjust" else row.credential_reference
                     with C.projecting(row, [project], evidence):
                         R.project_slot(row, [project], evidence)
-    frappe.cache.delete_value("rehab_roster_change:"+token)
-    return A.no_store(dict(changed=list(targets), action=report["action"]))
 
 
 def legacy_change(token, expected):

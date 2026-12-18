@@ -334,6 +334,10 @@ def set_enabled(data):
     enabled = A.switch(data.get("enabled")); reason = note(data.get("reason"))
     if bool(doc.enabled) == bool(enabled):
         A.fail("请选择与当前不同的启用状态。")
+    if not enabled and doc.get("rehab_roster_controls"):
+        controls = json.loads(doc.rehab_roster_controls)
+        controls.update(days=0, notice="")
+        doc.rehab_roster_controls = json.dumps(controls, ensure_ascii=False)
     doc.enabled, doc.status_reason = enabled, reason
     with R.writing(R.PLAN):
         doc.save(ignore_permissions=True)
@@ -444,8 +448,16 @@ def check_projects(doc, user, start, end, projects, lock=False):
     from rehab.project_availability import require_active
     for project in projects:
         with issue_context("schedule", "在每周班次中重新选择可用的治疗项目。", project):
-            A.checked("Therapy Type", project)
+            from rehab.treatment_execution_role import matches, project_role
+            therapy = A.checked("Therapy Type", project, lock=lock)
             require_active([project], lock=lock)
+            if therapy.get("rehab_departments") and not any(
+                r.department == doc.department and (not r.company or r.company == doc.company)
+                for r in therapy.rehab_departments
+            ):
+                A.fail("治疗项目未配置为在本机构、医疗科室执行。")
+            if not matches(user, project_role(project, lock)) or not _visible_link("Therapy Type", project, user):
+                A.fail("人员执行岗位或项目可见范围与排班不符。")
         with issue_context("qualifications", "核对该人员的项目对照、带教范围和资质有效期，或调整适用人员。", project):
             assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
 
@@ -568,15 +580,19 @@ def generate_previewed_slots(token):
     if not ready:
         A.fail("没有需要生成的新明细。")
     reason = cached["intent"]["reason"]
+    return write_ready(doc,ready,evidence,reason,counts["Existing"]+counts["Past"])
+
+
+def write_ready(doc, ready, evidence, reason, skipped=0, action="Generate"):
     for user, day, start, end, row in ready:
         # Reuse the existing slot and shift controllers, with an exact derived-row scope.
         slot = frappe.get_doc(dict(doctype=R.SLOT, plan=doc.name, plan_title=doc.plan_title, plan_revision=doc.revision, company=doc.company, department=doc.department,
                                    therapist=user, work_date=day, starts_at=start, ends_at=end, work_kind=row["kind"], projects_json=json.dumps(row["projects"]), generated_for=user,
-                                   credential_reference=evidence[user], enabled=1, audit_json=json.dumps(dict(action="Generate", reason=reason, sequence=1), ensure_ascii=False)))
+                                   credential_reference=evidence[user], enabled=1, audit_json=json.dumps(dict(action=action, reason=reason, sequence=1), ensure_ascii=False)))
         A.require(R.SLOT, "create", slot)
         with R.writing(R.SLOT):
             slot.insert(ignore_permissions=True)
         with projecting(slot, row["projects"], evidence[user]):
             R.project_slot(slot, row["projects"], evidence[user])
-    A.audit(doc, "生成排班明细", f"计划版本 {doc.revision}，生成 {len(ready)} 条，跳过 {counts['Existing'] + counts['Past']} 条；{reason}")
-    return dict(created=len(ready), shifts=sum(len(r["projects"]) for _, _, _, _, r in ready), skipped=counts["Existing"] + counts["Past"], revision=doc.revision, plan=doc.name)
+    A.audit(doc, "生成排班明细", f"计划版本 {doc.revision}，生成 {len(ready)} 条，跳过 {skipped} 条；{reason}")
+    return dict(created=len(ready), shifts=sum(len(r["projects"]) for _, _, _, _, r in ready), skipped=skipped, revision=doc.revision, plan=doc.name)
