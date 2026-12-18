@@ -219,12 +219,16 @@ def search_options(company, kind, keyword="", department=""):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 @roster_department_scope
-def team_people(company, department, team):
+def team_people(company, department, team, as_of=None):
     access()
     A.checked("Company", company)
     A.checked("Medical Department", department)
     require_department(company, department)
-    today = getdate()
+    from rehab.roster_rules import day
+    try:
+        today = day(as_of) if as_of else getdate()
+    except ValueError as exc:
+        A.fail(str(exc))
     if department_scope() is not None:
         from rehab import team_catalog as T
 

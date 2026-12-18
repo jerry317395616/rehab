@@ -331,6 +331,22 @@ class DepartmentLeadRosterTests(TestCase):
         self.assertEqual(detail["history"][0]["person"], choices[0]["label"])
         self.assertFalse(frappe.db.exists("Rehab Treatment Task", {"rehab_order": local}))
         self.assertFalse(A.can("User", "read"))
+        info = team_console.get_team(team)
+        update = dict(name=team, modified=info["modified"], team_name=info["team_name"],
+                      enabled=0, company=self.company, department=self.dept, team_lead=self.therapist,
+                      reason="隔离站停用预览", members=[dict(name=info["members"][0]["name"],
+                      therapist=self.therapist, member_role="Member", valid_from=str(getdate()))])
+        outcome = team_console.preview(update)
+        self.assertEqual(outcome["impact"]["assignments"], 1, outcome)
+        self.assertTrue(outcome["blockers"])
+        with patch.object(dispatch, "order", side_effect=frappe.PermissionError("hidden")):
+            hidden = team_console.preview(update)
+            self.assertIsNone(hidden["impact"]["assignments"])
+            self.assertTrue(hidden["blockers"])
+        with self.assertRaises(frappe.ValidationError):
+            team_console.save_team(dict(update, review=outcome["review"]))
+        self.assertTrue(team_console.get_team(team)["enabled"])
+
     def workspace(self):
         from rehab import roster_board as board
         return board.week(self.company,self.dept,str(self.day))
@@ -444,3 +460,67 @@ class DepartmentLeadRosterTests(TestCase):
         board = self.workspace()
         self.assertEqual(board["rows"], [])
         self.assertIn("2 个时段", board["plans"][0]["notice"])
+
+    def team_form(self, title, extra=None):
+        members = [dict(therapist=self.therapist, member_role="Member", valid_from=str(getdate()))]
+        if extra:
+            members.append(dict(therapist=extra, member_role="Member", valid_from=str(getdate())))
+        return dict(team_name=self.code+title, company=self.company, department=self.dept,
+                    team_lead=self.therapist, members=members, enabled=1, reason="核对成员与项目")
+
+    def test_team_scope_preview_and_future_membership(self):
+        from rehab import team_console as teams, team_workspace as W, charge_access as A
+        extra = self.staff("future", "Rehab Therapist", "Therapist", self.dept)
+        frappe.set_user(self.lead)
+        self.assertFalse(A.can("User","read"))
+        self.assertIn(extra, [r["value"] for r in teams.people(self.company,self.dept)])
+        with self.assertRaises(frappe.PermissionError):
+            teams.people(self.company,self.other)
+        with self.assertRaises(frappe.PermissionError):
+            teams.preview(self.team_form("outside", self.outside))
+        data=self.team_form("team",extra)
+        data["members"][1]["valid_from"]=str(self.day)
+        review=teams.preview(data)
+        self.assertFalse(review["blockers"],review)
+        self.assertEqual(teams.get_teams(keyword=self.code)["total"],0)
+        name=teams.save_team(dict(data,review=review["review"]))["name"]
+        self.assertTrue(teams.get_team(name)["can_edit"])
+        self.assertEqual(len(roster.team_people(self.company,self.dept,name)),1)
+        self.assertEqual(len(roster.team_people(self.company,self.dept,name,str(self.day))),2)
+        with patch.object(W.B,"catalog",return_value={self.project:"隔离项目"}):
+            board=W.overview(name,str(self.day))
+        self.assertEqual(len(board["stats"]),2)
+        self.assertEqual(len(board["projects"][0]["people"]),2)
+        self.assertFalse(A.can("User","read"))
+        frappe.set_user(self.therapist)
+        with self.assertRaises(frappe.PermissionError):
+            W.overview(name,str(self.day))
+
+    def test_move_is_atomic_and_retains_old_membership(self):
+        from rehab import team_console as teams
+        extra=self.staff("moving", "Rehab Therapist", "Therapist", self.dept)
+        frappe.set_user(self.lead)
+        data=self.team_form("A", extra)
+        data.update(teams.save_team(data))
+        target=teams.save_team(self.team_form("B"))
+        old=teams.get_team(data["name"])
+        for i,m in enumerate(old["members"]):
+            data["members"][i]["name"]=m["name"]
+        data["members"][1]["valid_to"]=str(getdate())
+        data["move"]=dict(target,row=data["members"][1]["name"])
+        review=teams.preview(data)
+        self.assertFalse(review["blockers"],review)
+        self.assertEqual(len(teams.get_team(target["name"])["members"]),1)
+        with self.assertRaises(frappe.ValidationError):
+            teams.save_team(dict(data,review="stale"))
+        with patch.object(teams.A,"audit",side_effect=[None,frappe.ValidationError("模拟目标组失败")]):
+            with self.assertRaises(frappe.ValidationError):
+                teams.save_team(dict(data,review=review["review"]))
+        self.assertFalse(teams.get_team(data["name"])["members"][1]["valid_to"])
+        teams.save_team(dict(data,review=review["review"]))
+        self.assertEqual(teams.get_team(data["name"])["members"][1]["valid_to"],str(getdate()))
+        members=teams.get_team(target["name"])["members"]
+        self.assertEqual(members[1]["valid_from"],str(getdate()+timedelta(days=1)))
+        self.assertEqual(members[1]["therapist"],extra)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            teams.save_team(dict(data,review=review["review"]))
