@@ -638,3 +638,6 @@ for _organization_doc in ("Rehab Order", "Rehab Staff Roster Plan", "Rehab Thera
 after_install = [*after_install, "rehab.roster_renewal.install"]
 after_migrate = [*after_migrate, "rehab.roster_renewal.install"]
 scheduler_events["cron"].setdefault("10 2 * * *", []).append("rehab.roster_renewal.tick")
+
+after_install = [*after_install, "rehab.room_policy.install"]
+after_migrate = [*after_migrate, "rehab.room_policy.install"]

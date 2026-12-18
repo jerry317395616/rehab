@@ -1,0 +1,30 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Room Profile",
+ "module": "Rehab",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "room",
+   "label": "治疗场地",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "profile_json",
+   "label": "预约规则与场地资料",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "room",
+  "profile_json"
+ ],
+ "permissions": []
+}

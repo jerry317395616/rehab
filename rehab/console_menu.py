@@ -172,7 +172,6 @@ def personnel_navigation(module, rights):
 
 
 def install():
-    import frappe
 
     from rehab.console.sidebar_defaults import install as install_defaults
     config = definition()
@@ -180,7 +179,7 @@ def install():
     install_link(config["module"], "assessment_workstation", "rehab-assessments", "评估工作站", "Rehab Doctor Workstation", link_type="Page")
     install_link(config["module"], "treatment_booking", "Rehab Treatment Task", "治疗预约", "Rehab Team Dispatch Item")
     install_link(config["module"], "therapist_console", "rehab-treatment-workstation", "治疗师工作站", "Rehab Treatment Task", link_type="Page")
-    install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源档案", "Healthcare Practitioner")
+    install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源管理", "Healthcare Practitioner")
     install_link(config["module"], "scale_bank", "rehab-assessment-library", "量表题库管理", "Therapy Type", link_type="Page")
     install_link(config["module"], "medical_templates", "rehab-medical-templates", "病历模板管理", "Therapy Type", link_type="Page")
     install_link(config["module"], "medical_template_categories", "rehab-medical-template-categories",

@@ -33,7 +33,11 @@ def current(doctype,name,lock=False):
         names=frappe.db.sql(f'select name from `tab{doctype}` where name=%s for update nowait',(name,))
         if not names:frappe.throw('治疗组或区域不存在。')
     doc=frappe.get_doc(doctype,name,for_update=lock);doc.check_permission('read')
-    if doctype != 'Rehab Therapy Team' and not permission(doc,'read'):deny('无权读取所选治疗组或区域。')
+    if doctype == 'Rehab Treatment Area':
+        from rehab.equipment_console import area_permission
+        if not area_permission(doc, 'read'):deny('无权读取所选治疗区域。')
+    elif doctype != 'Rehab Therapy Team' and not permission(doc,'read'):
+        deny('无权读取所选治疗组或区域。')
     return doc
 
 
@@ -92,7 +96,11 @@ class PlanningMaster(Document):
         if self.doctype == 'Rehab Therapy Team':
             from rehab.team_catalog import validate_master
             return validate_master(self)
-        if not is_manager():deny('仅康复管理者可维护治疗组和区域。')
+        from rehab.resource_workspace import editing_area
+        if not is_manager() and not editing_area(self):deny('仅康复管理者可维护治疗组和区域。')
+        if self.doctype=='Rehab Treatment Area' and self.get_doc_before_save() and self.get_doc_before_save().enabled and not self.enabled:
+            if frappe.db.get_value('Rehab Resource',{'area':self.name,'enabled':1},'name',for_update=True):
+                frappe.throw('请先处理区域内启用的场地和设备，再停用治疗区域。')
         for dt,key in (('Company','company'),('Medical Department','department')):
             if not _visible_link(dt,self.get(key)):deny('没有所选机构或科室的读取权限。')
         if self.docstatus:deny('治疗组和区域通过启用状态管理，不能直接作废。')

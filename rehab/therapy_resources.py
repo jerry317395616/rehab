@@ -238,7 +238,13 @@ def assert_slot(
     busy = [assignee, *staff] if rules["requires_therapist"] else []
     if occupancy([order.patient], busy, [], start, end, lock, exclude, order.company):
         frappe.throw("患者或参与治疗师在该时段已有占用，请调整安排。")
-    for names_, buffer in (([room], rules["room_buffer"]), (names, rules["equipment_buffer"])):
+    from rehab import room_policy
+    config=room_policy.policy(room,lock)
+    until=end+timedelta(minutes=rules["room_buffer"])
+    room_policy.check(config,order.therapy_type,start,until)
+    if "capacity" in config:
+        room_policy.check_seats(room,config,[(start,until)],lock,exclude)
+    for names_, buffer in (([] if "capacity" in config else [room], rules["room_buffer"]), (names, rules["equipment_buffer"])):
         if names_ and occupancy(
             [], [], names_, start, end + timedelta(minutes=buffer), lock, exclude, order.company
         ):
@@ -394,11 +400,11 @@ def assert_participation(task, starting=False, completing=False):
             frappe.throw("请先完成协作治疗师的全程参与登记，再完成治疗任务。")
 
 
-def occupancy_rows(task, start, end, query_start, query_end, patients, users, resources, reference=None):
+def occupancy_rows(task, start, end, query_start, query_end, patients, users, resources, reference=None, *, include_shared=False):
     """Expand a task into intervals without attributing buffer time to its patient."""
     rules = frozen(task)
     from rehab.booking_context import shares, shared_devices
-    common = shares(task, reference)
+    common = not include_shared and shares(task, reference)
     result = []
     if start < query_end and end > query_start:
         if task.patient in patients:
@@ -440,6 +446,8 @@ def assert_live(task):
         ),
         as_dict=True,
     )
+    from rehab.room_policy import live_capacity
+    parallel=live_capacity(task)
     if len(rows) > 20000:
         frappe.throw("实际执行范围过大，请缩小范围核对。")
     for row in rows:
@@ -447,14 +455,14 @@ def assert_live(task):
         from rehab.booking_context import shares, shared_devices
         common = shares(other, task)
         staff_conflict = not common and set(users) & set(people(other))
-        resource_conflict = set(names) & set(([other.room] if not common else []) + (devices(other) if not common or not shared_devices(other) else []))
+        resource_conflict = set(names) & set(([other.room] if not (common or parallel) else []) + (devices(other) if not common or not shared_devices(other) else []))
         if staff_conflict or resource_conflict:
             frappe.throw("参与治疗师、场地或设备仍有未结束的实际治疗，请先核对原执行。")
     from rehab.execution_history import occupancy
 
     now = now_datetime()
     if occupancy(
-        [], [], names, now, now + timedelta(microseconds=1), True, task.name, task.company
+        [], [], devices(task) if parallel else names, now, now + timedelta(microseconds=1), True, task.name, task.company
     ):
         frappe.throw("场地或设备仍处于占用或结束后准备时段，请完成准备后再开始。")
 

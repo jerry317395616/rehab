@@ -96,6 +96,9 @@ def search_options(field, keyword="", company="", department=""):
     source = LINKS[field]
     A.require(source, "read")
     filters = {}
+    if field == "department" and company:
+        from rehab.department_mapping import choices
+        return A.no_store(choices(company,keyword))
     if field == "area":
         if not company or not department:
             return A.no_store([])
@@ -122,7 +125,8 @@ def search_options(field, keyword="", company="", department=""):
 @atomic_task_action
 @controlled_write
 def save_room(data):
-    data = A.payload(data, ("name", "modified", "values"))
+    from rehab import department_mapping, room_policy
+    data = A.payload(data, ("name", "modified", "values", "profile"))
     A.require(RESOURCE, "read")
     if data.get("name"):
         doc = checked_room(data["name"], "write", lock=True)
@@ -148,9 +152,22 @@ def save_room(data):
         doc.set(field, value)
     if not all(doc.get(field) for field in REQUIRED):
         A.fail("请填写场地名称、所属机构和医疗科室。")
+    if "profile" in data:
+        from rehab.resource_workspace import access,check_scope
+        check_scope(doc.company,doc.department,access())
+        if "enabled" not in A.fields(RESOURCE, EDIT, "write"):
+            A.fail("缺少场地预约设置权限。",frappe.PermissionError)
+    if doc.enabled:
+        department_mapping.assert_scope(doc.company,doc.department)
+    if not doc.is_new() and "profile" not in data:
+        profile = room_policy.policy(doc.name,True)
+        if profile.get("projects") and {"company","department"}.intersection(values):
+            A.fail("请在治疗资源管理重新核对场地适用项目后调整归属。")
     token = _saving_room.set(doc)
     try:
         doc.save()
+        if "profile" in data:
+            room_policy.save(doc,data["profile"])
     finally:
         _saving_room.reset(token)
     A.audit(doc, "维护治疗场地")

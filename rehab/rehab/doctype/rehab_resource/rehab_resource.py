@@ -6,6 +6,12 @@ class RehabResource(Document):
     def validate(self):
         validate_master(self)
 
+    def after_insert(self):
+        if self.resource_type == "Room":
+            from rehab.room_policy import installed, ensure
+            if installed():
+                ensure(self.name)
+
     def on_trash(self):
         prevent_delete()
 

@@ -531,6 +531,10 @@ def create_group(data, request_id):
         "本场人数上限",
     )
     room = S._resource(p["room"], "Room", order, True)
+    from rehab.room_policy import policy
+    seats=policy(room.name,True).get("capacity")
+    if seats and cap>seats:
+        A.fail("本场人数上限不能超过治疗场地容量。")
     if room.get("native_service_unit"):
         from rehab.service_unit_capacity import unit
 

@@ -47,7 +47,7 @@ def _load_calendar_people(tasks):
         tasks[row.parent].rehab_collaborators.append(row)
 
 
-def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=None,*,people_projection=False):
+def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=None,*,people_projection=False,resource_projection=False):
     """Known clinical occupancy, with open ends clearly kept as reservations.
 
     Callers project only busy intervals/booleans, never other patients' details.
@@ -56,6 +56,8 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
     from frappe.utils import get_datetime
     from rehab.execution_history_rules import fail
     from rehab.patient_history_scope import expanded
+    if resource_projection and (people_projection or patients or users or not resources):
+        raise ValueError("Resource projections require resources only")
     patients=expanded(patients)
     start=get_datetime(start);end=get_datetime(end);clauses=[];params=[]
     for field,values in (('patient',patients),('assigned_to',users),('room',resources),('equipment',resources)):
@@ -131,14 +133,19 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
         elif installed():
             from rehab.therapy_resources import occupancy_rows
             full=frappe.get_doc('Rehab Treatment Task',name)
-            expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources,group_reference)
+            expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources,group_reference,include_shared=resource_projection)
             for row in expanded_rows:
+                if resource_projection:
+                    row.task_key=name
+                    row.treatment_end=b
                 row.update(actual_end=period['actual_end'] if period else b if session and session.docstatus==1 else None,open=period['open'] if period else False)
             result.extend(expanded_rows)
         elif a<end and b>start:
             result.append(frappe._dict(patient=task.patient,assigned_to=task.assigned_to,room=task.room,equipment=task.equipment,
                 starts_at=a,ends_at=b,actual_end=period['actual_end'] if period else b if session and session.docstatus==1 else None,
                 open=period['open'] if period else False))
+            if resource_projection:
+                result[-1].update(task_key=name,treatment_end=b)
     return result
 
 def assert_live_people(task):
@@ -154,7 +161,7 @@ def assert_live_people(task):
 
 
 def assert_live_resources(task):
-    """The existing resource model reserves each room/equipment resource exclusively."""
+    """Enforce physical capacity and exclusive device use, including overdue runs."""
     for name in sorted({task.get('room'),task.get('equipment')}-{None,''}):
         frappe.db.sql('select name from `tabRehab Resource` where name=%s for update nowait',(name,))
     asset=task.get('equipment_asset')
@@ -163,8 +170,10 @@ def assert_live_resources(task):
         (task.name,task.get('room') or '',task.get('room') or '',task.get('equipment') or '',task.get('equipment') or '',asset or '',asset or ''))
     if len(matches)>20000:frappe.throw('实际场地占用范围过大，请缩小范围。')
     from rehab.booking_context import shares, shared_devices
+    from rehab.room_policy import live_capacity
+    parallel = live_capacity(task) if task.get("room") else False
     for row in matches:
         other=frappe.get_doc('Rehab Treatment Task',row[1])
         common=shares(other,task)
         equipment_conflict=(task.get('equipment') and task.equipment==other.get('equipment') or asset and asset==other.get('equipment_asset'))
-        if not common or equipment_conflict and not shared_devices(task):frappe.throw('所选场地、设备或其关联资产仍有未结束的实际治疗，请先核对原执行；不会以计划结束时间释放资源。')
+        if (not common and not parallel) or (equipment_conflict and (not common or not shared_devices(task))):frappe.throw('所选场地、设备或其关联资产仍有未结束的实际治疗，请先核对原执行；不会以计划结束时间释放资源。')

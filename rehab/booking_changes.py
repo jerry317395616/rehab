@@ -199,17 +199,22 @@ def combined_checks(doc, tasks, proposals):
         B.F.checked(R.assert_changes, periods)
     from rehab.service_unit_capacity import assert_capacity
 
+    from rehab import room_policy
     units = {}
+    rooms = {}
     for row in proposals:
         room = frappe.get_doc("Rehab Resource", row["room"])
+        rules = B.Q.frozen(tasks[row["name"]])
+        rooms.setdefault(room.name,[]).append((get_datetime(row["starts_at"]),get_datetime(row["ends_at"])+timedelta(minutes=rules["room_buffer"])))
         if room.get("native_service_unit"):
-            rules = B.Q.frozen(tasks[row["name"]])
             units.setdefault(room.native_service_unit, []).append(
                 (
                     get_datetime(row["starts_at"]),
                     get_datetime(row["ends_at"]) + timedelta(minutes=rules["room_buffer"]),
                 )
             )
+    for name, proposed in rooms.items():
+        room_policy.check_seats(name,room_policy.policy(name,True),proposed,True,[r["name"] for r in proposals])
     for unit, periods in units.items():
         assert_capacity(
             unit,

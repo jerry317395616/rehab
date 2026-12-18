@@ -2,7 +2,7 @@
 from rehab.function_access import business_whitelist, business_functions
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
@@ -261,6 +261,11 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     from rehab.planning_masters import check_area,check_team
     with guard(conflict_details,order,'Room',room):
         check_area(resources['Room'],order,lock)
+        from rehab import room_policy
+        room_config=room_policy.policy(room,lock)
+        room_policy.check(room_config,order.therapy_type,start,end)
+        if "capacity" in room_config:
+            room_policy.check_seats(room,room_config,[(start,end)],lock,exclude)
     with guard(conflict_details,order,'Staff',assignee):
         check_team(therapy_team,assignee,order,start,end,lock,validate_mentor=True)
     device=resources['Equipment']
@@ -295,7 +300,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     # Resource conflicts deliberately ignore record visibility. Return no patient/task identifiers.
     from rehab.execution_history import occupancy
     occupied(order,assignee,room,equipment,
-             occupancy([order.patient],[assignee] if staff_busy else [],[room,equipment],start,end,lock,exclude,order.company),
+             occupancy([order.patient],[assignee] if staff_busy else [],[equipment] if room_config.get("capacity",1)>1 else [room,equipment],start,end,lock,exclude,order.company),
              "所选时段的患者、治疗师、场地或设备已有占用，请调整排程。",conflict_details)
     # Native treatment records occupy both the patient and practitioner account.
     from rehab.native_calendar import therapy_sessions
@@ -412,13 +417,20 @@ def get_planning_options(rehab_order):
     categories = allowed_categories(order.therapy_type)
     resources = frappe.get_list("Rehab Resource", filters={"company": order.company,
         "department": order.clinical_department, "enabled": 1}, fields=["name", "resource_name", "resource_type"],
-        limit_page_length=0 if categories else 500)
+        limit_page_length=0)
+    from rehab.room_policy import profiles,permitted
+    configs=profiles([r.name for r in resources if r.resource_type=="Room"])
+    rooms_before=sum(r.resource_type=="Room" for r in resources)
+    resources=[r for r in resources if r.resource_type!="Room" or permitted(configs.get(r.name,{}),order.therapy_type)]
+    room_notice="该科室场地已暂停预约或未开放此项目，请核对场地预约设置。" if rooms_before and not any(r.resource_type=="Room" for r in resources) else ""
     if categories:
         names = [row.name for row in resources if row.resource_type == "Equipment"]
         devices = frappe.get_all("Rehab Resource", filters={"name": ["in", names]},
                                  fields=["name", "resource_type", "asset", "equipment_category"]) if names else []
         types = resource_categories(devices)
         resources = [row for row in resources if row.resource_type != "Equipment" or types.get(row.name) in categories]
+    from rehab.room_policy import device_choices
+    device_rooms=device_choices(resources)
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":order.company,"department":order.clinical_department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501)
     from rehab.prescription_policy import rules
     from rehab.prescription_rules import saved_duration
@@ -427,7 +439,7 @@ def get_planning_options(rehab_order):
     from rehab.assignment_api import context as assignment_context
     return {"assignment": assignment_context(order), "order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
         "therapy_type", "start_date", "end_date", "sessions_planned", "clinical_notes", "status")},
-        "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,
+        "therapists": users, "resources": resources, "room_notice":room_notice, "device_rooms":device_rooms, "teams":teams, "prescription":prescription,
         "planned_duration":saved_duration(prescription), "timezone": frappe.utils.get_system_timezone()}
 
 
