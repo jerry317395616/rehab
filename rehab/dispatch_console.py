@@ -211,6 +211,7 @@ def get_options():
     scope = department_lead_scope()
     return A.no_store(dict(
         **lead_choices(scope),
+        can_route_consults=bool(scope),
         timezone=frappe.get_system_settings("time_zone"),
         site_now=str(now_datetime()),
         can_write=scope != () and P.native("write") and P.native("create", P.RULE),

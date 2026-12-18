@@ -1,6 +1,6 @@
 # 患者就诊
 
-第一阶段复用 `Patient Encounter` 保存门诊登记与接诊，接入已有 `Inpatient Record`。患者仍使用 `Patient`，康复诊疗过程仍使用 `Rehab Patient Episode`。后台、扩展字段、受控生命周期、菜单及报表在 Rehab；React 源码在 [rehab-console/src/pages/Application/PatientVisits](https://github.com/jerry317395616/rehab-console/tree/main/src/pages/Application/PatientVisits)，构建资源随 Rehab 发布。
+第一阶段复用 `Patient Encounter` 保存门诊登记与接诊，接入已有 `Inpatient Record`。患者仍使用 `Patient`，康复诊疗过程仍使用 `Rehab Patient Episode`。后台、扩展字段、受控生命周期、菜单及报表在 Rehab；React 源码在 [rehab-console/src/pages/Application/PatientVisits](https://github.com/jerry317395616/rehab-console/tree/main/src/pages/Application/PatientVisits)，前端独立构建和发布。
 
 界面采用 ProTable、DrawerForm、ProDescriptions、Tabs、ModalForm，保持官方默认外观，无新 UI 库。只设置容器宽度与滚动；DrawerForm 按断点重建以正确应用桌面宽度与手机全屏。
 
@@ -19,3 +19,11 @@
 - 原生 Patient Encounter 也可记录住院、急诊内的接诊；统一门诊列表仅纳入未绑定住院或急诊的接诊。住院内接诊按其明确的住院关联、患者和机构，在对应住院详情的接诊记录中只读查看；不把床旁接诊重复登记成门诊。
 
 验证使用隔离站点的合成患者、账号和接诊：覆盖登记、重复提交、权限分离、日期级别、患者范围、预约保留与完成、来源身份保护、原生提交及作废、跨账号并发、桌面与390px手机操作。安装重复执行核对原有业务与其他权限不变。生产只读验收，不新建就诊。
+
+## 候诊、住院康复与会诊
+
+- 门诊候诊沿用原生门诊接诊和 Rehab Patient Operation。签到时用 Frappe 站点日期序列生成候诊号。就诊身份、最新候诊事件、就诊版本及当前权限在服务端重新检查，重复请求可取回原办理结果。门诊签到和治疗预约签到分别办理。
+- 默认保留登记后直接接诊。院方如需强制签到，可将站点配置 `rehab_require_outpatient_checkin` 设为 `1`。该设置适用于尚未开展诊疗的康复门诊，已启动的就诊和已有康复业务的记录可继续办理。未到诊或过号后须重新排队。退诊保留原门诊记录及原因，禁止通过普通编辑更换队列中的就诊身份。
+- 住院康复接收只写入受控操作记录，关联当前住院、机构、科室和主管医生。住院源数据及原有权限均保持不变。
+- 会诊复用 Rehab Referral 和操作历史。申请人须为本次医生。接收人限同机构且获授权的具名医生。会诊办理使用独立接口，科室负责人按本科室范围改派，不提供患者、申请正文与会诊意见。原生就诊和病历读取仍分别鉴权。
+- 发布先更新康复应用，再切换独立前端。无需新增角色或迁移表结构。旧窗口请保存编辑内容后刷新。

@@ -47,6 +47,7 @@ def visit(patient,encounter,user=None,expected_company=None):
     return doc
 
 def participant(doc,user=None):
+    if (doc.request_key or "").startswith("consult:"):return False
     user=user or frappe.session.user
     if not enabled(user):return False
     requester=user==doc.requester and clinical_physician(user)
@@ -111,7 +112,7 @@ def list_referrals(box='received',page=1):
     except (ValueError,TypeError):frappe.throw('页码无效。')
     if not 1<=page<=10000:frappe.throw('页码无效。')
     field={'received':'recipient','sent':'requester','feedback':'feedback_recipient'}[box]
-    filters={field:user}
+    filters={field:user,"request_key":["not like","consult:%"]}
     if box=='feedback':filters['status']='Feedback'
     names=frappe.get_all(REFERRAL,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=MAX+1)
     if len(names)>MAX:frappe.throw('转介候选超过安全核对范围，请联系管理员。')
@@ -169,6 +170,8 @@ def submit(patient,encounter,recipient,target_department,content,request_id,feed
 @atomic
 def act(name,expected_modified,action,reason='',content=None,recipient='',target_department=''):
     doc=read(name,True);version(doc,expected_modified);user=frappe.session.user
+    if (doc.request_key or "").startswith("consult:"):
+        frappe.throw("请在康复会诊中办理该申请。",frappe.PermissionError)
     checked(transition,doc.status,action,is_requester=doc.requester==user and clinical_physician(user),
         is_recipient=doc.recipient==user,is_rehab_clinician=rehab_clinician(user))
     reason=checked(text,reason,'操作依据',4000,action in ('return','transfer','correct_feedback'))

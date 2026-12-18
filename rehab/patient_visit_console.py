@@ -101,10 +101,11 @@ def limitation(doc):
     return ""
 
 
-def writable(doc=None):
+def writable(doc=None, *, queue_redirect=False):
+    from rehab.outpatient_queue import current
     fields = A.fields(PE, BASE + CLINICAL, "write")
     if doc and not clinical_actor(doc):fields = [k for k in fields if k not in CLINICAL]
-    if doc and (started(doc.name) or has_rehab_links(doc.name)):fields = [k for k in fields if k not in ("patient", "company", "practitioner", "appointment", "encounter_date", "encounter_time")]
+    if doc and (started(doc.name) or has_rehab_links(doc.name) or (not queue_redirect and current(doc))):fields = [k for k in fields if k not in ("patient", "company", "practitioner", "appointment", "encounter_date", "encounter_time")]
     if doc:fields = [k for k in fields if k not in ("patient", "company")]
     return fields
 
@@ -141,7 +142,13 @@ def public(doc,person=None):
     row["can_edit"] = doc.doctype == PE and not row["limitation"] and source_dictionaries() and P.can_access_encounter(doc, "write") and bool(writable(doc))
     ready = bool(row["can_edit"] and occurred(doc) and clinical_actor(doc))
     row["can_complete"] = bool(ready and A.can(PE, "submit", doc))
-    if ready and not row["can_complete"]:
+    if ready and row["can_complete"]:
+        from rehab.outpatient_queue import current, strict
+        event = current(doc).get("event")
+        if (event in ("withdraw", "miss", "absent") or strict() and event in (None,"redirect")) and not started(doc.name) and not has_rehab_links(doc.name):
+            row["can_complete"] = False
+            row["completion_blocker"] = "请先在候诊管理核实到诊，再办理接诊。"
+    if ready and not row["can_complete"] and not row.get("completion_blocker"):
         row["completion_blocker"] = (
             "完成接诊需要门诊接诊（Patient Encounter）的提交权限。请联系医院管理员核对本次接诊的授权。"
         )
@@ -159,7 +166,8 @@ def choices(dt, fields=("name",), filters=None, keyword="", limit=31):
 def get_options():
     access()
     def simple(dt):return [dict(value=r.name,label=r.name) for r in choices(dt,limit=None)]
-    return A.no_store(dict(can_create=readable(PE) and A.can(PE,"create") and source_dictionaries() and set(("patient","company","practitioner","appointment_type","encounter_date","encounter_time","rehab_visit_reason")).issubset(writable()),can_read_outpatient=readable(PE),can_read_inpatient=readable(IP),write_fields=[k for k in writable() if k not in CLINICAL],clinical_fields=list(CLINICAL),companies=simple("Company"),departments=simple("Medical Department"),appointment_types=simple("Appointment Type"),site_now=str(now_datetime()),states={PE:frappe.get_meta(PE).get_field("status").options.strip().splitlines(),IP:frappe.get_meta(IP).get_field("status").options.strip().splitlines()}))
+    from rehab.role_catalog import PHYSICIAN
+    return A.no_store(dict(can_consult=PHYSICIAN in A.roles(),can_create=readable(PE) and A.can(PE,"create") and source_dictionaries() and set(("patient","company","practitioner","appointment_type","encounter_date","encounter_time","rehab_visit_reason")).issubset(writable()),can_read_outpatient=readable(PE),can_read_inpatient=readable(IP),write_fields=[k for k in writable() if k not in CLINICAL],clinical_fields=list(CLINICAL),companies=simple("Company"),departments=simple("Medical Department"),appointment_types=simple("Appointment Type"),site_now=str(now_datetime()),states={PE:frappe.get_meta(PE).get_field("status").options.strip().splitlines(),IP:frappe.get_meta(IP).get_field("status").options.strip().splitlines()}))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -198,7 +206,7 @@ def get_visits(keyword="",patient="",company="",department="",practitioner="",ki
             kind = "outpatient" if outpatient_date else "inpatient"
             included, excluded = ("门诊", "住院") if outpatient_date else ("住院", "门诊")
             notice = f"按日期仅显示{included}记录。当前账号无权按{excluded}日期查询，可在「全部就诊」清除日期条件后查看已授权记录。"
-    state = status.removeprefix("reception:") if isinstance(status, str) and status in ("reception:waiting", "reception:active") else ""
+    state = status.removeprefix("reception:") if isinstance(status, str) and status in tuple("reception:" + k for k in ("waiting","active","called","absent","missed","withdrawn","registered")) else ""
     rows = visit_rows(keyword, patient, company, department, (practitioner,) if practitioner else (),
                       kind, view, "" if state else status, date_from, date_to)
     result = visit_page(rows, current, page_size, state)
@@ -356,13 +364,21 @@ def get_detail(key):
         child="Patient Encounter Symptom" if field=="symptoms" else "Patient Encounter Diagnosis"
         if field in fields and child_key in A.fields(child,(child_key,),parent=PE):values[field]=[r.get(child_key) for r in doc.get(field)]
     if "encounter_comment" in fields:values["encounter_comment"]=strip_html(doc.encounter_comment or "")
-    events=[];allowed=set(fields)
+    events=[];allowed=set(fields) | {"queue_ticket","mode"}
     for r in frappe.get_all(R.OP,filters={"encounter_key":key,"action":["like","patient_visit_%"]},fields=["name","actor","creation","action","extra_json"],order_by="creation desc",limit_page_length=100):
+        if r.action=="patient_visit_ward_accept" and r.actor!=frappe.session.user:continue
         extra=json.loads(r.extra_json or "{}");events.append(dict(name=r.name,actor=r.actor,date=str(r.creation),action=r.action.removeprefix("patient_visit_"),reason=extra.get("reason"),changes=[c for c in extra.get("changes",[]) if c["field"] in allowed]))
     row = public(doc)
+    from rehab.role_catalog import PHYSICIAN
     if doc.doctype == PE:
         from rehab.doctor_reception import reception_states
         row["reception_state"] = reception_states([(doc, None, "")])[0][doc.name]
+        candidate = (not doc.docstatus and row["reception_state"] in ("waiting","called","active")
+                     and occurred(doc) and clinical_actor(doc))
+    else:
+        candidate = (doc.status in ("Admitted","Discharge Scheduled") and not doc.discharge_datetime
+                     and row["practitioner"] and frappe.db.get_value("Healthcare Practitioner",row["practitioner"],"user_id")==frappe.session.user)
+    row["can_request_consult"] = bool(candidate and doc.medical_department and PHYSICIAN in A.roles())
     return A.no_store(dict(row=row,values=values,related=related(doc),history=events))
 
 
@@ -385,8 +401,11 @@ def prepare(data,lock=False):
     else:
         doc=checked(data["key"],"write",lock);A.version(doc,data.get("modified"))
         if limitation(doc):A.fail(limitation(doc))
-    values=A.payload(data.get("values",{}),BASE+CLINICAL);allowed=writable(doc if not new else None)
+    values=A.payload(data.get("values",{}),BASE+CLINICAL);allowed=writable(doc if not new else None, queue_redirect=data.get("queue_redirect", False))
     if any(k not in allowed for k in values):A.fail("提交包含未授权修改的接诊字段。",frappe.PermissionError)
+    if not new and set(values).intersection(CLINICAL):
+        from rehab.outpatient_queue import check_care
+        check_care(doc,lock)
     before={k:("[]" if new else json.dumps([r.as_dict() for r in doc.get(k) or []],default=str)) if k in ("diagnosis","symptoms") else ("" if new else str(doc.get(k) or "")) for k in values}
     before["medical_department"]="" if new else str(doc.medical_department or "")
     for key,value in values.items():
@@ -428,6 +447,12 @@ def prepare(data,lock=False):
         duplicates=frappe.db.sql("select name from `tabPatient Encounter` where appointment=%s and name!=%s and docstatus!=2"+(" for update" if lock else ""),(doc.appointment,doc.name or ""),pluck=True)
         if duplicates:A.fail("该预约已有接诊，请使用已有记录。")
         appointment_state=str(apt.modified)
+    if not new and any(field in values and before[field] != str(doc.get(field) or "") for field in ("patient","company","appointment","practitioner","encounter_date","encounter_time")):
+        from rehab.outpatient_queue import current
+        flow = current(doc,lock)
+        if flow and (flow["event"]=="call" or flow["event"]=="recall" or
+                     not data.get("queue_redirect") or set(values)!={"practitioner"}):
+            A.fail("该门诊已有候诊记录，请在候诊管理中办理调整。")
     if not P.can_access_encounter(doc, "create" if new else "write"):
         A.fail("当前账号无权保存此门诊接诊。", frappe.PermissionError)
     return doc,before,new,appointment_state
@@ -472,9 +497,9 @@ def cached(data):
 
 def record(doc,request_id,action,fingerprint,reason,delta):
     from rehab.patient_v7_models import controlled
-    key="pe:"+doc.name
+    key=("ip:" if doc.doctype==IP else "pe:")+doc.name
     with controlled():
-        frappe.get_doc(dict(doctype=R.OP,actor=frappe.session.user,request_id="visit:"+request_id,action="patient_visit_"+action,request_digest=fingerprint,patient=doc.patient,encounter_key=key,target=doc.name,refs_json=json.dumps([dict(doctype=PE,name=doc.name)]),receipt_json=json.dumps(dict(key=key)),extra_json=json.dumps(dict(reason=reason,changes=delta),ensure_ascii=False))).insert(ignore_permissions=True)
+        frappe.get_doc(dict(doctype=R.OP,actor=frappe.session.user,request_id="visit:"+request_id,action="patient_visit_"+action,request_digest=fingerprint,patient=doc.patient,encounter_key=key,target=doc.name,refs_json=json.dumps([dict(doctype=doc.doctype,name=doc.name)]),receipt_json=json.dumps(dict(key=key)),extra_json=json.dumps(dict(reason=reason,changes=delta),ensure_ascii=False))).insert(ignore_permissions=True)
     A.audit(doc,"患者就诊："+action,reason)
 
 
@@ -544,6 +569,8 @@ def confirm_complete(data):
     apt=A.checked("Patient Appointment",doc.appointment,"write",True) if doc.appointment else None
     if (str(apt.modified) if apt else None)!=value["appointment"]:A.fail("关联预约已变化，请重新预览。")
     if action == "complete":
+        from rehab.outpatient_queue import check_care
+        check_care(doc, True)
         from rehab.intake_review import completion
         checks, stamp = completion(doc)
         if not value.get("chart_stamp") or stamp != value["chart_stamp"]:

@@ -13,8 +13,11 @@ from rehab.outpatient_checks import visit_state
 from rehab.function_access import business_whitelist
 from rehab.screening_api import atomic
 
+from rehab import outpatient_queue as queue_flow, waiting_rules
+
 START = "patient_visit_start"
-OUTPATIENT = ("waiting", "active", "completed", "cancelled", "other")
+
+OUTPATIENT = ("called", "waiting", "registered", "active", "missed", "absent", "completed", "withdrawn", "cancelled", "other")
 INPATIENT = ("Admitted", "Discharge Scheduled", "Discharged", "Cancelled", "other")
 
 
@@ -68,13 +71,16 @@ def _clinical_work(visits, started):
     return active
 
 
-def reception_states(visits):
+def reception_states(visits, info=None):
     """Project workflow state only after applying the caller's visit permissions."""
     outpatient = [row for row in visits if row[0].doctype == V.PE]
     starts = _starts(outpatient)
     work = _clinical_work(outpatient, starts) if outpatient else set()
+    if info is None:
+        info = queue_flow.events(outpatient)
     return {
-        doc.name: visit_state(doc.docstatus, doc.status, doc.name in starts, doc.name in work)
+        doc.name: waiting_rules.state(visit_state(doc.docstatus, doc.status, doc.name in starts, doc.name in work),
+                                      info.get(doc.name, {}).get("event"), queue_flow.strict())
         for doc, _, _ in outpatient
     }, starts
 
@@ -104,8 +110,8 @@ def _row(doc, person, state, started, practitioners, fields, doctors):
         return str(doc.get(field) or "") if field in fields else ""
 
     action = "view"
-    if state in ("waiting", "active") and _eligible(doc, practitioners):
-        action = "start" if state == "waiting" else "continue"
+    if state in ("waiting", "called", "active") and _eligible(doc, practitioners):
+        action = "continue" if state == "active" else "start"
     elif state in ("Admitted", "Discharge Scheduled") and doctor in practitioners:
         action = "enter"
     return dict(
@@ -178,24 +184,29 @@ def queue(data):
     visits = W._picker_visits(
         kind, scope, "all" if view == "day" else view, keyword=data.get("keyword", ""), **filters
     )
-    projected, starts = reception_states(visits)
+    flow = queue_flow.events(visits) if outpatient else {}
+    projected, starts = reception_states(visits, flow)
     counts = dict.fromkeys(states, 0)
     filtered = []
     for doc, person, order in visits:
         status = projected[doc.name] if outpatient else (doc.status if doc.status in INPATIENT else "other")
-        if outpatient and view == "current" and status not in ("waiting", "active"):
+        if outpatient and view == "current" and status not in ("registered", "waiting", "called", "active", "missed", "absent"):
             continue
         counts[status] += 1
         if not state or status == state:
             filtered.append((doc, person, order, status))
     if outpatient and view != "history":
-        filtered.sort(key=lambda item: (states.index(item[3]), item[2], item[0].name))
+        filtered.sort(key=lambda item: queue_flow.order(item[0], item[3], flow.get(item[0].name, {}), item[2]))
     offset = (page - 1) * size
     doctors = {}
     rows = [
         _row(d, p, status, starts, physicians, fields, doctors)
         for d, p, _, status in filtered[offset : offset + size]
     ]
+    if outpatient:
+        for row, (doc, _, _, phase) in zip(rows, filtered[offset:offset + size]):
+            row["flow"] = flow.get(doc.name, {})
+            row["actions"] = queue_flow.available(doc, phase, row["flow"])
     return A.no_store(
         dict(
             rows=rows,
@@ -223,6 +234,7 @@ def start(data):
     ):
         A.fail("仅本次已到接诊时间的门诊接诊医师本人可以开始接诊。", frappe.PermissionError)
     A.version(doc, data.get("modified"))
+    queue_flow.check_care(doc, True)
     W.source(key, active=True)
     existing = frappe.db.sql(
         """select name from `tabRehab Patient Operation`

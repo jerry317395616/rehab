@@ -37,6 +37,9 @@ def context(patient,encounter,episode='',active=False):
         e,_,_=E.read_episode(V.ident(episode))
         if (e.patient,e.company,e.encounter_key)!=(patient,visit.company,encounter):deny('疗程与患者、本次就诊不一致。')
         if active and e.status!='Active':frappe.throw('本康复疗程已结束，不能新建在治业务。')
+    if active and visit.doctype == "Patient Encounter":
+        from rehab.outpatient_queue import check_care
+        check_care(visit)
     if active and visit.doctype=='Inpatient Record' and visit.status=='Discharged':frappe.throw('本次住院已出院，不能新建在院诊疗业务。')
     return visit
 

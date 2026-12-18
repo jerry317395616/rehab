@@ -673,6 +673,51 @@ class WorkstationTests(unittest.TestCase):
         self.assertTrue(key.startswith("pe:"))
 
         self.assertEqual(frappe.db.get_value("Patient Encounter", key[3:], "patient"), patient)
+        frappe.db.savepoint("queue_actions")
+        def queue_row():
+            return post("outpatient_queue.board", keyword=key[3:])["rows"][0]
+        def move(action,row=None,**extra):
+            r=row or queue_row()
+            return dict(key=key,patient=patient,modified=r["modified"],version=r["flow"].get("version",""),
+                        action=action,reason="隔离核对",request_id=uuid4().hex,**extra)
+        try:
+            with patch.dict(frappe.conf,rehab_require_outpatient_checkin=1):
+                self.assertEqual(queue_row()["reception_state"],"registered")
+                frappe.set_user(doctor.user_id)
+                with self.assertRaises(frappe.ValidationError):
+                    post("doctor_reception.start",key=key,patient=patient,modified=visit.get("modified") or queue_row()["modified"])
+                frappe.set_user(nurse.user_id)
+            original=queue_row()
+            arrive=move("arrive",original)
+            self.assertIn("arrive",original["actions"])
+            ticket=post("outpatient_queue.change",**arrive)["ticket"]
+            self.assertTrue(ticket.isdigit())
+            self.assertIn(key,[r["key"] for r in post("outpatient_queue.board",keyword="#"+ticket)["rows"]])
+            self.assertEqual(queue_row()["flow"]["ticket"],ticket)
+            self.assertTrue(post("outpatient_queue.change",**arrive)["replayed"])
+            with self.assertRaises(frappe.ValidationError):
+                post("outpatient_queue.change",**move("absent",original))
+            for action in ("priority","tail","call","recall","miss"):
+                post("outpatient_queue.change",**move(action))
+            self.assertEqual(queue_row()["reception_state"],"missed")
+            frappe.set_user(doctor.user_id)
+            with self.assertRaises(frappe.ValidationError):
+                post("doctor_reception.start",key=key,patient=patient,modified=original["modified"])
+            frappe.set_user(nurse.user_id)
+            post("outpatient_queue.change",**move("requeue"))
+            self.assertEqual(queue_row()["reception_state"],"waiting")
+            self.assertEqual(queue_row()["flow"]["ticket"],ticket)
+            alternate=practitioner(PHYSICIAN,"Doctor")
+            frappe.set_user(nurse.user_id)
+            post("outpatient_queue.change",**move("redirect",doctor=alternate.name))
+            self.assertEqual(frappe.db.get_value("Patient Encounter",key[3:],"practitioner"),alternate.name)
+            self.assertEqual(queue_row()["flow"]["ticket"],ticket)
+            post("outpatient_queue.change",**move("withdraw"))
+            self.assertEqual(queue_row()["reception_state"],"withdrawn")
+            self.assertEqual(rpc("patient_visit_console.get_visits", patient=patient,view="current")["total"],0)
+        finally:
+            frappe.db.rollback(save_point="queue_actions")
+            frappe.set_user(nurse.user_id)
         rows = rpc("patient_visit_console.get_visits", patient=patient)["data"]
         self.assertIn(key, {r["key"] for r in rows})
         with self.assertRaises(frappe.PermissionError):
@@ -726,6 +771,65 @@ class WorkstationTests(unittest.TestCase):
                     rpc("doctor_workstation.get_context",key=key)
         frappe.db.rollback(save_point="additional_scope_test")
         self._reception_checks(patient, doctor, key)
+        frappe.db.savepoint("clinical_consult")
+        try:
+            consultant = practitioner(PHYSICIAN, "Doctor",other_dept.name)
+            alternate_consultant = practitioner(PHYSICIAN, "Doctor",other_dept.name)
+            router = practitioner(LEAD,"Other",other_dept.name)
+            unrelated = practitioner(LEAD,"Other")
+            frappe.set_user(doctor.user_id)
+            self.assertTrue(rpc("patient_visit_console.get_detail",key=key)["row"]["can_request_consult"])
+            departments=post("consult_console.directory",key=key,patient=patient)["departments"]
+            self.assertIn(dict(value=other_dept.name,label=other_dept.name),departments)
+            options=post("consult_console.directory",key=key,patient=patient,department=other_dept.name)
+            self.assertIn(consultant.name,{d["value"] for d in options["doctors"]})
+            application=dict(key=key,patient=patient,modified=current["context"]["modified"],request=uuid4().hex,
+                             doctor=consultant.name,department=other_dept.name,content=dict(reason="专科会诊",
+                             clinical_question="隔离站合成测试",contact="原科室",expected_at=str(now)))
+            submitted=post("consult_console.submit",**application)
+            ref=submitted["name"]
+            self.assertEqual(post("consult_console.submit",**application)["name"],ref)
+            with self.assertRaises(frappe.ValidationError):
+                post("consult_console.submit",**dict(application,request=uuid4().hex))
+            def detail(box):
+                return post("consult_console.detail",name=ref,box=box)
+            def action(box,command,**kwargs):
+                return post("consult_console.process",name=ref,box=box,modified=detail(box)["modified"],
+                            action=command,reason="隔离验证",**kwargs)
+            frappe.set_user(nurse.user_id)
+            self.assertFalse(rpc("patient_visit_console.get_detail",key=key)["row"]["can_request_consult"])
+            with self.assertRaises(frappe.PermissionError):
+                detail("received")
+            frappe.set_user(unrelated.user_id)
+            with self.assertRaises(frappe.PermissionError):
+                detail("department")
+            frappe.set_user(consultant.user_id)
+            action("received","return")
+            frappe.set_user(doctor.user_id)
+            action("sent","resubmit",content=application["content"])
+            frappe.set_user(router.user_id)
+            routing=detail("department")
+            self.assertNotIn("patient",routing)
+            self.assertNotIn("application",routing)
+            self.assertIn(ref,[r["name"] for r in post("consult_console.inbox",box="department")["rows"]])
+            action("department","transfer",doctor=alternate_consultant.name)
+            frappe.set_user(consultant.user_id)
+            with self.assertRaises(frappe.PermissionError):
+                detail("received")
+            frappe.set_user(alternate_consultant.user_id)
+            self.assertIn(ref,[r["name"] for r in post("consult_console.inbox",box="received")["rows"]])
+            self.assertEqual(detail("received")["application"]["reason"],"专科会诊")
+            with self.assertRaises(frappe.PermissionError):
+                rpc("doctor_workstation.get_context",key=key)
+            action("received","accept")
+            action("received","feedback",content=dict(outcome="Suitable",assessment="合成",plan="模拟后续方案",
+                                                       reason="",reassessment=""))
+            frappe.set_user(doctor.user_id)
+            self.assertEqual(detail("sent")["feedback"]["assessment"],"合成")
+            self.assertEqual(len(detail("sent")["events"]),6)
+        finally:
+            frappe.db.rollback(save_point="clinical_consult")
+            frappe.set_user(doctor.user_id)
         frappe.set_user(nurse.user_id)
         scoped = rpc("patient_visit_console.get_visits", patient=patient, status="reception:active")
         self.assertEqual([r["key"] for r in scoped["data"]], [key])
@@ -2055,6 +2159,13 @@ class WorkstationTests(unittest.TestCase):
         self.assertIn(patient, {r["patient"] for r in choices["data"]})
         ward, = post("doctor_reception.queue", keyword=patient, kind="inpatient")["rows"]
         self.assertEqual((ward["key"], ward["action"]), (key, "enter"))
+        entry=post("ward_intake.board",keyword=patient)["rows"][0]
+        self.assertTrue(entry["can_receive"])
+        ip=dict(key=key,patient=patient,modified=entry["modified"],request_id=uuid4().hex,mode="床旁康复",reason="隔离核对")
+        self.assertEqual(post("ward_intake.receive",**ip)["key"],key)
+        self.assertTrue(post("ward_intake.receive",**ip)["replayed"])
+        self.assertEqual(post("ward_intake.board",keyword=patient)["rows"][0]["accepted"]["mode"],"床旁康复")
+        self.assertEqual(frappe.db.get_value("Inpatient Record",admission.name,"status"),"Admitted")
         with self.assertRaises(frappe.ValidationError):
             post("doctor_reception.start", key=key, patient=patient, modified=str(ward["modified"]))
         visits = rpc("doctor_workstation.get_patient_encounters", patient=patient, kind="inpatient")
