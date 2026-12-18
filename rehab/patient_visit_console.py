@@ -198,12 +198,25 @@ def get_visits(keyword="",patient="",company="",department="",practitioner="",ki
             kind = "outpatient" if outpatient_date else "inpatient"
             included, excluded = ("门诊", "住院") if outpatient_date else ("住院", "门诊")
             notice = f"按日期仅显示{included}记录。当前账号无权按{excluded}日期查询，可在「全部就诊」清除日期条件后查看已授权记录。"
+    state = status.removeprefix("reception:") if isinstance(status, str) and status in ("reception:waiting", "reception:active") else ""
     rows = visit_rows(keyword, patient, company, department, (practitioner,) if practitioner else (),
-                      kind, view, status, date_from, date_to)
-    result = visit_page(rows, current, page_size)
+                      kind, view, "" if state else status, date_from, date_to)
+    result = visit_page(rows, current, page_size, state)
     if notice:
         result["scope_notice"] = notice
     return result
+
+
+@frappe.whitelist(methods=["GET"])
+def intake_advice(patient, company):
+    """Read-only guidance. Never infer authority from a prior encounter or create a link."""
+    from rehab.intake_review import advice
+    access()
+    A.require(PE, "create")
+    patient, company = A.text(patient), A.text(company)
+    R.checked(patient)
+    A.checked("Company", company)
+    return A.no_store(advice(patient, company))
 
 
 def visit_rows(keyword="", patient="", company="", department="", practitioners=(), kind="all",
@@ -274,9 +287,19 @@ def visit_rows(keyword="", patient="", company="", department="", practitioners=
     return rows
 
 
-def visit_page(rows, current, page_size):
-    size=A.integer(page_size);offset=(A.integer(current,1,100000)-1)*size
-    return A.no_store(dict(data=[public(doc,person) for doc,person,_ in rows[offset:offset+size]],total=len(rows),success=True))
+def visit_page(rows, current, page_size, state=""):
+    from rehab.doctor_reception import reception_states
+
+    size = A.integer(page_size)
+    offset = (A.integer(current, 1, 100000) - 1) * size
+    states, _ = reception_states(rows if state else rows[offset:offset + size])
+    if state:
+        rows = [row for row in rows if row[0].doctype == PE and states[row[0].name] == state]
+    data = [public(doc, person) for doc, person, _ in rows[offset:offset + size]]
+    for row in data:
+        if row["kind"] == "outpatient":
+            row["reception_state"] = states[row["name"]]
+    return A.no_store(dict(data=data, total=len(rows), success=True))
 
 
 def related(doc):
@@ -336,7 +359,11 @@ def get_detail(key):
     events=[];allowed=set(fields)
     for r in frappe.get_all(R.OP,filters={"encounter_key":key,"action":["like","patient_visit_%"]},fields=["name","actor","creation","action","extra_json"],order_by="creation desc",limit_page_length=100):
         extra=json.loads(r.extra_json or "{}");events.append(dict(name=r.name,actor=r.actor,date=str(r.creation),action=r.action.removeprefix("patient_visit_"),reason=extra.get("reason"),changes=[c for c in extra.get("changes",[]) if c["field"] in allowed]))
-    return A.no_store(dict(row=public(doc),values=values,related=related(doc),history=events))
+    row = public(doc)
+    if doc.doctype == PE:
+        from rehab.doctor_reception import reception_states
+        row["reception_state"] = reception_states([(doc, None, "")])[0][doc.name]
+    return A.no_store(dict(row=row,values=values,related=related(doc),history=events))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -496,16 +523,18 @@ def preview_complete(data):
     doc=checked(data["key"],"submit" if action=="complete" else "cancel");A.version(doc,data.get("modified"))
     if not public(doc)["can_complete" if action=="complete" else "can_cancel"]:A.fail("当前接诊状态或临床权限不允许此操作。",frappe.PermissionError)
     apt=A.checked("Patient Appointment",doc.appointment,"write") if doc.appointment else None
-    token=frappe.generate_hash(length=40);frappe.cache.set_value("rehab_visit:"+token,dict(user=frappe.session.user,sid=frappe.session.sid,intent=data,action=action,appointment=str(apt.modified) if apt else None),expires_in_sec=300)
+    from rehab.intake_review import completion
+    checks, stamp = completion(doc) if action == "complete" else (None, None)
+    token=frappe.generate_hash(length=40);frappe.cache.set_value("rehab_visit:"+token,dict(user=frappe.session.user,sid=frappe.session.sid,intent=data,action=action,appointment=str(apt.modified) if apt else None,chart_stamp=stamp),expires_in_sec=300)
     notice=("完成后接诊资料将按原生流程提交归档"+("，关联预约将结束。" if apt else "，原生复诊有效性按现有配置处理。")+"康复医嘱、评估和治疗仍各自按业务流程办理。") if action=="complete" else "作废将保留接诊历史，按原生流程恢复关联预约并处理复诊有效性；存在关联康复业务时禁止作废。"
-    return A.no_store(dict(token=token,notice=notice))
+    return A.no_store(dict(token=token,notice=notice,checks=checks))
 
 
 @frappe.whitelist(allow_guest=True,methods=["POST"])
 @atomic_task_action
 @controlled_write
 def confirm_complete(data):
-    data=A.payload(data,("token",));value=cached(data);intent=value["intent"]
+    data=A.payload(data,("token","chart_checked"));value=cached(data);intent=value["intent"]
     action=value.get("action")
     if action not in ("complete","cancel"):A.fail("预览操作不一致。")
     previous=replay(intent)
@@ -514,6 +543,18 @@ def confirm_complete(data):
     if not public(doc)["can_complete" if action=="complete" else "can_cancel"]:A.fail("接诊状态或临床权限已变化，请重新核对。",frappe.PermissionError)
     apt=A.checked("Patient Appointment",doc.appointment,"write",True) if doc.appointment else None
     if (str(apt.modified) if apt else None)!=value["appointment"]:A.fail("关联预约已变化，请重新预览。")
+    if action == "complete":
+        from rehab.intake_review import completion
+        checks, stamp = completion(doc)
+        if not value.get("chart_stamp") or stamp != value["chart_stamp"]:
+            A.fail("病历或核对要求已变化，请重新预览完成接诊。")
+        if checks["blocked"]:
+            A.fail(checks["blocked"])
+        if checks["ack_required"] and data.get("chart_checked") is not True:
+            A.fail("请核对本次门诊病历并确认后再完成接诊。")
     with operation(doc,action):doc.submit() if action=="complete" else doc.cancel()
-    record(doc,intent["request_id"],action,digest(intent),intent["reason"],[])
+    reason = intent["reason"]
+    if action == "complete" and checks["ack_required"]:
+        reason += "（已人工核对本次病历，核对版本 " + stamp[:12] + "）"
+    record(doc,intent["request_id"],action,digest(intent),reason,[])
     return A.no_store(dict(key="pe:"+doc.name,replayed=False))

@@ -56,7 +56,7 @@ def visible_task(row, names):
 
 
 @business_whitelist(methods=["GET"])
-def day(date=None, company="", department="", keyword="", therapist="", status=""):
+def day(date=None, company="", department="", keyword="", therapist="", status="", patient=""):
     from rehab.medical_staff import lead_calendar_scope
 
     require_workstation(TREATMENT_BOOKING)
@@ -75,7 +75,7 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
     therapist = A.text(therapist, empty=True)
     if status and status not in (*S.ACTIVE, *S.CLOSED):
         A.fail("预约状态无效。")
-    board = W.get_board(date=date, company=company, department=department, admission_view="all")
+    board = W.get_board(date=date, company=company, department=department, patient=A.text(patient, empty=True), admission_view="all")
     names = labels([row["key"] for row in board["rows"] if row["key"] != "__unassigned__"])
     rows, records, therapists = [], [], []
     for row in board["rows"]:
@@ -140,12 +140,13 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
 
 @business_whitelist(methods=["GET"])
 def pending_orders(company="", department="", keyword="", therapist="",
-                   include_blocked=0, current=1, page_size=20):
-    return _orders(company, department, keyword, therapist, include_blocked, current, page_size)
+                   include_blocked=0, current=1, page_size=20, patient=""):
+    return _orders(company, department, keyword, therapist, include_blocked, current, page_size,
+                   patient=A.text(patient, empty=True))
 
 
 def _orders(company, department, keyword, therapist, include_blocked, current, page_size,
-            date=None, at=None):
+            date=None, at=None, *, patient=""):
     planner()
     now = now_datetime()
     today = now.date()
@@ -155,7 +156,7 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
     target = get_datetime(at) if at else None
     if target and not day_start <= target < day_end:
         A.fail("所选时段与预约日期不一致。")
-    filters = W.common(company, department)
+    filters = W.common(company, department, patient)
     if "department" in filters:
         filters["clinical_department"] = filters.pop("department")
     filters["status"] = ["in", ["Pending Review", "Awaiting Signature", "Authorized"]]

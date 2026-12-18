@@ -9,6 +9,7 @@ from rehab import charge_access as A
 from rehab import doctor_workstation as W
 from rehab import patient_visit_console as V
 from rehab.assessment_rules import digest
+from rehab.outpatient_checks import visit_state
 from rehab.function_access import business_whitelist
 from rehab.screening_api import atomic
 
@@ -67,18 +68,15 @@ def _clinical_work(visits, started):
     return active
 
 
-def _state(doc, started, work):
-    if doc.doctype == V.IP:
-        return doc.status if doc.status in INPATIENT else "other"
-    if doc.docstatus == 2 or doc.status == "Cancelled":
-        return "cancelled"
-    if doc.docstatus == 1 or doc.status == "Completed":
-        return "completed"
-    if doc.status == "Ordered":
-        return "active"
-    if doc.status not in ("Open", "", None):
-        return "other"
-    return "active" if doc.name in started or doc.name in work else "waiting"
+def reception_states(visits):
+    """Project workflow state only after applying the caller's visit permissions."""
+    outpatient = [row for row in visits if row[0].doctype == V.PE]
+    starts = _starts(outpatient)
+    work = _clinical_work(outpatient, starts) if outpatient else set()
+    return {
+        doc.name: visit_state(doc.docstatus, doc.status, doc.name in starts, doc.name in work)
+        for doc, _, _ in outpatient
+    }, starts
 
 
 def _eligible(doc, practitioners):
@@ -180,12 +178,11 @@ def queue(data):
     visits = W._picker_visits(
         kind, scope, "all" if view == "day" else view, keyword=data.get("keyword", ""), **filters
     )
-    starts = _starts(visits) if outpatient else {}
-    work = _clinical_work(visits, starts) if outpatient else set()
+    projected, starts = reception_states(visits)
     counts = dict.fromkeys(states, 0)
     filtered = []
     for doc, person, order in visits:
-        status = _state(doc, starts, work)
+        status = projected[doc.name] if outpatient else (doc.status if doc.status in INPATIENT else "other")
         if outpatient and view == "current" and status not in ("waiting", "active"):
             continue
         counts[status] += 1

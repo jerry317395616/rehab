@@ -462,6 +462,22 @@ def _body(value):
 
 
 @business_whitelist(methods=["POST"])
+def check_outpatient(data):
+    """Review the exact editor snapshot before locking it. No draft or visit writes."""
+    from rehab.intake_review import check_sections
+
+    v = A.payload(data, {"key", "patient", "html"})
+    doc = visit(A.text(v.get("key"), 160), v.get("patient"))
+    if doc.doctype != station.V.PE:
+        deny()
+    body = _body(v.get("html"))
+    result = check_sections(doc, body)
+    text = plain_text(body)
+    result["unresolved"] = bool(not text or re.search(r"\{\{|\}\}", text))
+    return A.no_store(result)
+
+
+@business_whitelist(methods=["POST"])
 @atomic
 def save(data):
     v = A.payload(

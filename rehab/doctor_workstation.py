@@ -166,8 +166,8 @@ def get_patient_choices(keyword="", kind="outpatient", scope="mine", view="today
 def get_patient_encounters(patient, kind="outpatient", scope="mine", current=1, page_size=10):
     rows = _picker_visits(kind, scope, "all", patient=A.text(patient))
     page = V.visit_page(rows, current, page_size)
-    fields = ("key", "name", "kind", "patient_name", "company", "department", "date", "time", "status")
-    page["data"] = [{key: row[key] for key in fields} for row in page["data"]]
+    fields = ("key", "name", "kind", "patient_name", "company", "department", "date", "time", "status", "reception_state")
+    page["data"] = [{key: row.get(key) for key in fields} for row in page["data"]]
     return page
 
 
@@ -390,7 +390,10 @@ def get_context(key):
             task=quiet(lambda:_public_task(_read_task(row.name)))
             if task:
                 history.append(overview.assessment_point(task))
-    return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc, has_identity),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
+    from rehab.intake_review import allergy
+    risk_source = quiet(lambda: allergy(doc)) if has_identity and S.doctor() else None
+    return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc, has_identity),
+        allergy=risk_source,can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
 
 
 def _interruption_visit(key):

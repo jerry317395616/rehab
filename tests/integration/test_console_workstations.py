@@ -545,10 +545,15 @@ class WorkstationTests(unittest.TestCase):
             post("doctor_reception.start", **start)
         frappe.set_user(doctor.user_id)
         self.assertEqual(queue()["counts"]["waiting"], 1)
+        self.assertEqual(rpc("patient_visit_console.get_visits", patient=patient, status="reception:waiting")["total"], 1)
         for _ in range(2):
             visit = post("doctor_reception.start", **start)
             self.assertEqual(visit["context"]["key"], key)
             self.assertEqual(visit["visit"]["row"]["docstatus"], 0)
+            self.assertEqual(visit["visit"]["row"]["reception_state"], "active")
+            self.assertIn(visit["allergy"]["state"], ("unknown", "recorded", "unavailable"))
+        self.assertEqual(rpc("patient_visit_console.get_visits", patient=patient, status="reception:waiting")["total"], 0)
+        self.assertEqual(rpc("patient_visit_console.get_visits", patient=patient, status="reception:active")["total"], 1)
         self.assertEqual(frappe.db.count("Rehab Patient Operation",
             {"action":"patient_visit_start", "actor":doctor.user_id, "target":key[3:]}), 1)
         self.assertEqual(queue(state="waiting")["total"], 0)
@@ -721,6 +726,11 @@ class WorkstationTests(unittest.TestCase):
                     rpc("doctor_workstation.get_context",key=key)
         frappe.db.rollback(save_point="additional_scope_test")
         self._reception_checks(patient, doctor, key)
+        frappe.set_user(nurse.user_id)
+        scoped = rpc("patient_visit_console.get_visits", patient=patient, status="reception:active")
+        self.assertEqual([r["key"] for r in scoped["data"]], [key])
+        self.assertNotIn("allergy", scoped["data"][0])
+        frappe.set_user(doctor.user_id)
         self.assertEqual(self._counts()["myVisits"], 1)
         self.assertEqual(current["context"]["key"], key)
 
@@ -889,6 +899,10 @@ class WorkstationTests(unittest.TestCase):
         )
         note = dict(**chart_args, client_id=uuid4().hex, expected=0, title="门诊康复病历", complete=False,
                     html=first_html, refs=[ref], template=rendered["template"])
+        checked = post("physician_chart.check_outpatient", **chart_args, html="<p>主诉：隔离核对</p>")
+        self.assertNotIn("主诉", checked["review"])
+        self.assertIn("诊断", checked["review"])
+        self.assertFalse(checked["unresolved"])
         saved = post("physician_chart.save", **note)
         self.assertEqual(saved["revision"], 1)
         stored = frappe.db.get_value(physician_chart.NOTE, saved["name"], ["payload_json", "payload_digest"], as_dict=True)
@@ -900,6 +914,11 @@ class WorkstationTests(unittest.TestCase):
         with self.assertRaises(frappe.ValidationError):
             physician_chart._payload(frappe._dict(payload_json=legacy.replace("初始正文", "其他正文"),
                                                  payload_digest=stored.payload_digest))
+        from rehab.intake_review import completion
+        with patch.dict(frappe.conf, rehab_require_outpatient_chart=1):
+            review, _ = completion(frappe.get_doc("Patient Encounter",key[3:]))
+            self.assertEqual(review["drafts"], 1)
+            self.assertTrue(review["blocked"])
         self.assertEqual(post("physician_chart.save", **note)["revision"], 1)
         with self.assertRaises(frappe.ValidationError):
             post("physician_chart.save", **{**note, "html":"<p>冲突</p>"})
@@ -1254,13 +1273,28 @@ class WorkstationTests(unittest.TestCase):
         if done(MARKER):
             self._check_visit_scope(key, linked["name"], doctor.user_id)
         preview = post("patient_visit_console.preview_complete", **finish)
-        completed = post("patient_visit_console.confirm_complete", token=preview["token"])
+        self.assertTrue(preview["checks"]["completed"])
+        self.assertTrue(preview["checks"]["ack_required"])
+        with self.assertRaises(frappe.ValidationError):
+            post("patient_visit_console.confirm_complete", token=preview["token"])
+        with patch.dict(frappe.conf, rehab_require_outpatient_chart=1):
+            with patch("rehab.intake_review.completion", return_value=(preview["checks"], "stale")):
+                with self.assertRaises(frappe.ValidationError):
+                    post("patient_visit_console.confirm_complete", token=preview["token"], chart_checked=True)
+        completed = post("patient_visit_console.confirm_complete", token=preview["token"], chart_checked=True)
         self.assertEqual(completed["key"], key)
         finished, = post("doctor_reception.queue", keyword=key[3:], state="completed")["rows"]
         self.assertEqual(finished["action"], "view")
         with self.assertRaises(frappe.PermissionError):
             post("doctor_reception.start", key=key, patient=patient, modified=str(finished["modified"]))
         frappe.set_user(nurse.user_id)
+        advice = rpc("patient_visit_console.intake_advice", patient=patient, company=company)
+        self.assertEqual(advice["recent"]["key"], key)
+        self.assertEqual(advice["recent"]["doctor"]["value"], doctor.name)
+        self.assertNotIn("diagnosis", advice["recent"])
+        self.assertIsNotNone(advice["booking"])
+        self.assertIsNotNone(advice["booking"]["times"])
+        self.assertIsNotNone(advice["booking"]["pending"])
         followup, _ = save("patient_visit_console", dict(
             patient=patient, company=company, practitioner=doctor.name, appointment_type=appointment.name,
             encounter_date=str(now.date()), encounter_time=str(now.time()), rehab_visit_type="复诊",
@@ -1295,6 +1329,9 @@ class WorkstationTests(unittest.TestCase):
 
         frappe.set_user(nurse.user_id)
         due = rpc("booking_console.pending_orders", keyword=order)
+        targeted = rpc("booking_console.pending_orders", patient=patient, company=company)
+        self.assertEqual([r["name"] for r in targeted["data"]], [order])
+        self.assertEqual(rpc("patient_visit_console.intake_advice",patient=patient,company=company)["booking"]["pending"]["total"],1)
 
         planning = rpc("booking_console.planning", name=order, date=str(day))
 
@@ -1348,6 +1385,7 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user(nurse.user_id)
 
         self.assertEqual([r["name"] for r in rpc("booking_console.day", date=str(day), department=dept.name)["records"]], [task])
+        self.assertEqual([r["name"] for r in rpc("booking_console.day", date=str(day), patient=patient, company=company)["records"]], [task])
         appointment_detail = rpc("therapy_scheduling.get_task", name=task)
         self.assertTrue(appointment_detail["capabilities"]["can_reschedule"])
         self.assertFalse(appointment_detail["can_read_events"])
