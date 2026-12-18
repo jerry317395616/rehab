@@ -1,6 +1,7 @@
 """Safe rich text and placeholder rendering for medical templates."""
 
 import re
+from html import escape
 
 import nh3
 from bs4 import BeautifulSoup, NavigableString
@@ -14,6 +15,62 @@ SAMPLE = {
     "patient_name": "示例患者", "patient": "P-DEMO-001", "encounter": "VISIT-DEMO-001",
     "episode": "EPISODE-DEMO-001", "date": "2026-01-15",
 }
+FIELD_GROUPS = {
+    "患者资料": ("patient_name", "patient", "sex", "age"),
+    "就诊信息": ("company", "department", "encounter", "visit_kind", "visit_date", "doctor", "reason"),
+    "文书与疗程": ("episode", "date"),
+    "引用明细表": ("assessment_table", "order_table", "session_table"),
+}
+TABLE_FIELDS = {"assessment_table": "assessment", "order_table": "order", "session_table": "session"}
+CHART_ONLY = {"sex", "age", "visit_kind", "visit_date", "doctor", "reason", *TABLE_FIELDS}
+PLACEHOLDERS.update(
+    sex="性别", age="年龄", company="所属机构", department="就诊科室", doctor="接诊医生",
+    visit_kind="就诊类型", visit_date="就诊日期", reason="就诊原因",
+    assessment_table="已选评估结果", order_table="已选康复医嘱", session_table="已选治疗记录",
+)
+SAMPLE.update(
+    sex="女", age="42 岁", company="示例医院", department="康复医学科", doctor="示例医生",
+    visit_kind="门诊", visit_date="2026-01-15", reason="示例就诊原因",
+    **{k: [("示例" + PLACEHOLDERS[k][2:], "仅展示排版，实际内容来自本次就诊已授权的所选资料。")] for k in TABLE_FIELDS},
+)
+
+
+def check_fields(body, kind):
+    verify_tokens(body)
+    keys = set(TOKEN.findall(body))
+    if kind != "Chart" and keys & CHART_ONLY:
+        raise ValueError("就诊详情与引用明细表仅可用于康复病历，请调整字段或文书用途。")
+    for line in body.splitlines():
+        if TABLE_FIELDS.keys() & set(TOKEN.findall(line)) and not TOKEN.fullmatch(line.strip()):
+            raise ValueError("每个引用明细表字段需要单独占一行。")
+
+
+def render_text(body, fields):
+    def field(match):
+        value = fields.get(match[1])
+        if match[1] in TABLE_FIELDS:
+            return "\n".join(f"{title}　{details}" for title, details in (value or []))
+        return str(value) if value is not None else ""
+    return TOKEN.sub(field, body)
+
+
+def chart_values(row, refs, keys):
+    fields = dict(
+        sex=row.get("sex"), age=row.get("age"), doctor=row.get("practitioner_name"),
+        visit_kind="门诊" if row.get("kind") == "outpatient" else "住院",
+        visit_date=str(row.get("date") or "")[:10], reason=row.get("rehab_visit_reason"),
+    )
+    for key in keys.intersection(TABLE_FIELDS):
+        fields[key] = [(r["title"], r["body"]) for r in refs if r["kind"] == TABLE_FIELDS[key]]
+        if not fields[key]:
+            raise ValueError(f"此模板需要「{PLACEHOLDERS[key]}」，请先在引用资料中选择对应的本次就诊记录。")
+    return {k: v if v is not None and v != "" else "{{" + k + "}}" for k, v in fields.items()}
+
+
+def plain_html(body):
+    return "".join("<p>" + escape(line) + "</p>" for line in body.splitlines())
+
+
 TAGS = {
     "p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s", "sub", "sup",
     "ul", "ol", "li", "table", "tbody", "thead", "tfoot", "tr", "td", "th", "blockquote", "span", "div", "hr",
@@ -58,6 +115,10 @@ def validated_html(value):
     for node in soup.find_all(string=True):
         if type(node) is NavigableString:
             verify_tokens(str(node))
+            if set(TOKEN.findall(node)) & TABLE_FIELDS.keys():
+                block = node.find_parent("p")
+                if not block or block.get_text().strip() != str(node).strip() or block.find_parent(["table", "li"]):
+                    raise ValueError("请将每个引用明细表放在独立的普通段落中。")
     return markup, body
 
 
@@ -65,5 +126,20 @@ def render_html(markup, values):
     soup = BeautifulSoup(markup, "html.parser")
     for node in soup.find_all(string=True):
         if type(node) is NavigableString and TOKEN.search(node):
-            node.replace_with(TOKEN.sub(lambda match: str(values.get(match[1]) or ""), node))
+            match = TOKEN.fullmatch(str(node).strip())
+            if match and match[1] in TABLE_FIELDS:
+                table = soup.new_tag("table")
+                for i, cells in enumerate([("项目", "内容"), *values[match[1]]]):
+                    row = soup.new_tag("tr")
+                    for value in cells:
+                        cell = soup.new_tag("th" if i == 0 else "td")
+                        for n, line in enumerate(str(value).splitlines()):
+                            if n:
+                                cell.append(soup.new_tag("br"))
+                            cell.append(NavigableString(line))
+                        row.append(cell)
+                    table.append(row)
+                (node.find_parent("p") or node).replace_with(table)
+            else:
+                node.replace_with(render_text(str(node), values))
     return str(soup)

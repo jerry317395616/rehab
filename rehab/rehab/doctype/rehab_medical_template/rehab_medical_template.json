@@ -68,7 +68,7 @@
    "fieldname": "scope",
    "label": "适用范围",
    "fieldtype": "Select",
-   "options": "Personal\nDepartment",
+   "options": "Personal\nDepartment\nInstitution",
    "reqd": 1,
    "search_index": 1,
    "read_only": 1

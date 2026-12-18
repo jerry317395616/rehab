@@ -11,14 +11,18 @@ from rehab.assessment_api import _query_for, _visible_link
 from rehab.assessment_rules import digest, validate_note
 from rehab.care_catalog import check_version, rule
 from rehab.care_rules import parse_object
-from rehab.medical_template_format import PLACEHOLDERS, SAMPLE, TOKEN, render_html, verify_tokens
+from rehab.function_access import business_whitelist, company_function, business_functions
+from rehab.medical_template_format import (
+    PLACEHOLDERS, SAMPLE, TOKEN, FIELD_GROUPS, TABLE_FIELDS, CHART_ONLY,
+    render_html, render_text, check_fields, plain_html, chart_values, validated_html,
+)
 from rehab.permissions import is_manager
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 from rehab.system_admin_bootstrap import ROLE as SYSTEM_ADMIN_ROLE
 
 TEMPLATE = "Rehab Medical Template"
 CATEGORY = "Rehab Medical Template Category"
-SCOPES = ("Personal", "Department")
+SCOPES = ("Personal", "Department", "Institution")
 KINDS = ("Chart", "Communication", "Plan", "Consent", "Treatment")
 TEXT_LIMITS = {"Chart": 10000, "Communication": 10000, "Plan": 10000, "Consent": 4000, "Treatment": 4000}
 KIND_SQL = "COALESCE(NULLIF(document_kind,''),'Communication')"
@@ -46,8 +50,22 @@ def access():
         deny()
 
 
-def reviewer():
-    return is_manager() or "Rehab Clinical Reviewer" in frappe.get_roles()
+def reviewer(company=None):
+    return (is_manager() or "Rehab Clinical Reviewer" in business_functions()
+            or bool(company and company_function("Rehab Clinical Reviewer", company)))
+
+
+def review_companies():
+    if reviewer():
+        return None
+    grants = frappe.get_all("Rehab Individual Authorization", filters={
+        "account": frappe.session.user, "function_key": "Rehab Clinical Reviewer", "enabled": 1,
+    }, pluck="grant_company")
+    return sorted({c for c in grants if c and reviewer(c) and _visible_link("Company", c)})
+
+
+def preference_key():
+    return digest([frappe.local.site, frappe.session.user])
 
 
 class Protected(Document):
@@ -91,7 +109,7 @@ def document_kind(value=None):
 
 def verify_body(value, kind):
     body = text(value, "模板正文", min(8000, TEXT_LIMITS[kind]))
-    rule(verify_tokens, body)
+    rule(check_fields, body, kind)
     return body
 
 
@@ -117,10 +135,10 @@ def read(name, lock=False):
     own = doc.authored_by == frappe.session.user
     if doc.scope == "Personal" and not own:
         deny()
-    reviewed = doc.status == "Rejected" and doc.reviewed_by == frappe.session.user and reviewer()
-    if doc.scope == "Department" and doc.status in ("Draft", "Rejected", "Discarded") and not (own or reviewed):
+    reviewed = doc.status == "Rejected" and doc.reviewed_by == frappe.session.user and reviewer(doc.company)
+    if doc.scope in ("Department", "Institution") and doc.status in ("Draft", "Rejected", "Discarded") and not (own or reviewed):
         deny()
-    if doc.status == "In Review" and not (own or reviewer()):
+    if doc.status == "In Review" and not (own or reviewer(doc.company)):
         deny()
     return doc
 
@@ -136,16 +154,18 @@ def category_rows(company=None):
         order_by="category_title asc,name asc", limit_page_length=0)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def options(company=None):
     access()
     return dict(companies=frappe.get_list("Company", fields=["name as label", "name as value"], limit_page_length=0),
         departments=frappe.get_list("Medical Department", fields=["name as label", "name as value"], limit_page_length=0),
         categories=category_rows(company), placeholders=PLACEHOLDERS, can_manage_categories=catalog_admin(),
+        can_review=bool(reviewer() or review_companies()), field_groups=FIELD_GROUPS,
+        chart_only=sorted(CHART_ONLY), preference_key=preference_key(), sample=SAMPLE,
         writer_ready="suite" in frappe.get_installed_apps())
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save_category(values, name=None, expected=None):
@@ -181,17 +201,27 @@ def save_category(values, name=None, expected=None):
     return dict(name=doc.name, modified=str(doc.modified))
 
 
-def visible_filters(company=None, scope=None, status=None, search=None, category_name=None, kind=None):
+def visible_filters(company=None, scope=None, status=None, search=None, category_name=None, kind=None, view=None):
     user = frappe.session.user
     actor = frappe.db.escape(user).replace("%", "%%")
     company_scope = _query_for("Company", user).replace("%", "%%")
     department_scope = _query_for("Medical Department", user).replace("%", "%%")
-    reviewed = f"OR status='In Review' OR (status='Rejected' AND reviewed_by={actor})" if reviewer() else ""
+    companies = review_companies()
+    review_scope = "1=1" if companies is None else "0=1"
+    if companies:
+        review_scope = "company IN (" + ",".join(frappe.db.escape(c).replace("%", "%%") for c in companies) + ")"
+    reviewed = f"OR (({review_scope}) AND (status='In Review' OR (status='Rejected' AND reviewed_by={actor})))"
     clauses = [f"company IN ({company_scope})",
         f"""((scope='Personal' AND authored_by={actor}) OR
-          (scope='Department' AND department IN ({department_scope})
+          ((scope='Institution' OR (scope='Department' AND department IN ({department_scope})))
           AND (authored_by={actor} OR status IN ('Published','Superseded','Withdrawn') {reviewed})))"""]
     params = []
+    if view == "mine":
+        clauses.append(f"authored_by={actor}")
+    elif view == "review":
+        clauses.append(f"status='In Review' AND authored_by!={actor} AND ({review_scope})")
+    elif view not in (None, "", "all"):
+        frappe.throw("模板视图无效。")
     if company:
         check_org(company)
     for column, value, allowed in (("company", company, None), ("scope", scope, SCOPES), ("status", status, STATES)):
@@ -216,17 +246,19 @@ def visible_filters(company=None, scope=None, status=None, search=None, category
     return " AND ".join(clauses), params
 
 
-@frappe.whitelist(methods=["GET"])
-def directory(company=None, category_name=None, scope=None, status=None, search=None, page=1, page_size=20, document_kind=None):
+@business_whitelist(methods=["GET"])
+def directory(company=None, category_name=None, scope=None, status=None, search=None, page=1, page_size=20, document_kind=None, view=None):
     access()
-    where, params = visible_filters(company, scope, status, search, category_name, document_kind)
+    where, params = visible_filters(company, scope, status, search, category_name, document_kind, view)
+    base, args = visible_filters(company, scope, status, search, None, document_kind, view) if category_name else (where, params)
+    counts = dict(frappe.db.sql(f"SELECT category,COUNT(*) FROM `tab{TEMPLATE}` WHERE {base} GROUP BY category", tuple(args)))
     size = max(1, min(cint(page_size) or 20, 100))
     rows = frappe.db.sql(f"SELECT {','.join(HEADERS)} FROM `tab{TEMPLATE}` WHERE {where} "
         "ORDER BY modified DESC,name DESC LIMIT %s OFFSET %s", (*params, size, (max(1, cint(page))-1)*size), as_dict=True)
     total = frappe.db.sql(f"SELECT COUNT(*) FROM `tab{TEMPLATE}` WHERE {where}", tuple(params))[0][0]
     for row in rows:
         row.document_kind = row.document_kind or "Communication"
-    return dict(rows=rows, total=total)
+    return dict(rows=rows, total=total, category_counts=counts)
 
 
 def family(doc, lock=False):
@@ -234,7 +266,7 @@ def family(doc, lock=False):
         + (" FOR UPDATE NOWAIT" if lock else ""), (doc.family_key,), as_dict=True)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def detail(name):
     doc = read(name)
     own = doc.authored_by == frappe.session.user
@@ -243,16 +275,16 @@ def detail(name):
     out.update(
         reviewed_by_name=frappe.db.get_value("User", doc.reviewed_by, "full_name") if doc.reviewed_by else None,
         history=[row for row in family(doc) if own or row.name == doc.name or row.status in ("Published", "Superseded", "Withdrawn")
-                 or row.status == "In Review" and reviewer()],
+                 or row.status == "In Review" and reviewer(doc.company)],
         can_edit=own and doc.status in ("Draft", "Rejected"),
-        can_review=not own and reviewer() and doc.status == "In Review",
-        can_withdraw=doc.status == "Published" and (own or doc.scope == "Department" and reviewer()),
+        can_review=not own and reviewer(doc.company) and doc.status == "In Review",
+        can_withdraw=doc.status == "Published" and (own or doc.scope in ("Department", "Institution") and reviewer(doc.company)),
         can_revise=own and doc.status in ("Published", "Superseded", "Withdrawn"),
     )
     return out
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def save(values, name=None, expected=None, copied_from=None, writer="0"):
@@ -261,6 +293,8 @@ def save(values, name=None, expected=None, copied_from=None, writer="0"):
     kind = document_kind(values.get("document_kind"))
     company = rule(identifier, values.get("company"), "机构")
     scope = values.get("scope")
+    if scope == "Institution" and not catalog_admin():
+        deny()
     if scope not in SCOPES:
         frappe.throw("模板适用范围无效。")
     department = rule(identifier, values.get("department"), "科室") if scope == "Department" else None
@@ -294,7 +328,7 @@ def save(values, name=None, expected=None, copied_from=None, writer="0"):
     return detail(doc.name)
 
 
-@frappe.whitelist(methods=["POST"])
+@business_whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
 def transition(name, expected, action, note=None):
@@ -303,6 +337,8 @@ def transition(name, expected, action, note=None):
     doc = read(name, lock=True)
     check_version(doc, expected)
     own = doc.authored_by == frappe.session.user
+    if doc.scope == "Institution" and action in ("revise", "submit") and not catalog_admin():
+        deny()
     if action == "revise" and own and doc.status in ("Published", "Superseded", "Withdrawn"):
         if rows[-1].status in ("Draft", "In Review", "Rejected"):
             frappe.throw("本系列已有未办结版本，请先处理该版本。")
@@ -312,9 +348,9 @@ def transition(name, expected, action, note=None):
                           previous_template=rows[-1].name, revision=rows[-1].revision+1))
         persist(newer)
         return detail(newer.name)
-    if action == "submit" and own and doc.scope == "Department" and doc.status in ("Draft", "Rejected"):
+    if action == "submit" and own and doc.scope in ("Department", "Institution") and doc.status in ("Draft", "Rejected"):
         state = "In Review"
-    elif action in ("approve", "reject") and not own and reviewer() and doc.status == "In Review":
+    elif action in ("approve", "reject") and not own and reviewer(doc.company) and doc.status == "In Review":
         state = "Published" if action == "approve" else "Rejected"
         doc.update(dict(reviewed_by=frappe.session.user, reviewed_at=now_datetime(),
                         review_note=text(note, "审核意见", 2000)))
@@ -322,7 +358,7 @@ def transition(name, expected, action, note=None):
         state = "Published"
     elif action == "discard" and own and doc.status in ("Draft", "Rejected"):
         state = "Discarded"
-    elif action == "withdraw" and doc.status == "Published" and (own or doc.scope == "Department" and reviewer()):
+    elif action == "withdraw" and doc.status == "Published" and (own or doc.scope in ("Department", "Institution") and reviewer(doc.company)):
         state = "Withdrawn"
     else:
         deny()
@@ -346,15 +382,28 @@ def applicable(doc, company, department):
     category(doc.category, company, active=True)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def preview(name):
     doc = read(name)
-    return dict(name=doc.name, revision=doc.revision,
-                body=TOKEN.sub(lambda match: SAMPLE[match[1]], doc.body or ""),
-                html=render_html(doc.rich_body, SAMPLE) if doc.get("rich_body") else None)
+    return sample_preview(doc, doc.body or "", doc.get("rich_body"))
 
 
-def snapshot(name, company, department, patient, encounter, episode, lock=True, kind="Communication"):
+def sample_preview(doc, body, markup):
+    return dict(name=doc.name, revision=doc.revision, body=render_text(body, SAMPLE),
+                html=render_html(markup or plain_html(body), SAMPLE))
+
+
+@business_whitelist(methods=["POST"])
+def preview_body(name, html):
+    doc = read(name)
+    if doc.authored_by != frappe.session.user or doc.status not in ("Draft", "Rejected"):
+        deny()
+    markup, body = rule(validated_html, html)
+    verify_body(body, document_kind(doc.document_kind))
+    return sample_preview(doc, body, markup)
+
+
+def snapshot(name, company, department, patient, encounter, episode, lock=True, kind="Communication", visit_row=None, refs=()):
     from rehab.protocol_permissions import fields_allowed
 
     doc = read(name, lock=lock)
@@ -365,31 +414,38 @@ def snapshot(name, company, department, patient, encounter, episode, lock=True, 
         deny()
     fields = dict(patient_name=frappe.db.get_value("Patient", patient, "patient_name"), patient=patient,
                   encounter=encounter, episode=episode or "", date=nowdate())
-    rendered = TOKEN.sub(lambda match: str(fields.get(match[1]) or ""), doc.body)
+    fields.update(company=company, department=department or "")
+    keys = set(TOKEN.findall(doc.body))
+    if keys & CHART_ONLY:
+        if kind != "Chart" or not visit_row or visit_row["patient"] != patient or visit_row["name"] != encounter or visit_row["company"] != company:
+            deny()
+        fields.update(rule(chart_values, visit_row, refs, keys))
+    rendered = render_text(doc.body, fields)
     rendered = text(rendered, "填入后的模板正文", TEXT_LIMITS[kind])
     result = dict(template=doc.name, title=doc.template_title, revision=doc.revision,
                   document_kind=kind, body=doc.body, rendered=rendered)
-    if doc.get("rich_body"):
-        result["rendered_html"] = render_html(doc.rich_body, fields)
+    if doc.get("rich_body") or keys & TABLE_FIELDS.keys():
+        result["rendered_html"] = render_html(doc.rich_body or plain_html(doc.body), fields)
     return result
 
 
-def usable(company, department, kind="Communication"):
+def usable(company, department, kind="Communication", *, with_scope=False):
     check_org(company)
     if department and not _visible_link("Medical Department", department):
         department = None
-    rows = frappe.db.sql(f"""SELECT t.name,t.template_title,t.revision FROM `tab{TEMPLATE}` t
+    rows = frappe.db.sql(f"""SELECT t.name,t.template_title,t.revision,t.scope,c.category_title,t.family_key FROM `tab{TEMPLATE}` t
         JOIN `tab{CATEGORY}` c ON c.name=t.category AND c.company=t.company AND c.enabled=1
         LEFT JOIN `tab{CATEGORY}` p ON p.name=c.parent_category
         WHERE t.company=%s AND t.status='Published'
           AND COALESCE(NULLIF(t.document_kind,''),'Communication')=%s
           AND (COALESCE(c.parent_category,'')='' OR p.enabled=1)
-          AND ((t.scope='Personal' AND t.authored_by=%s) OR (t.scope='Department' AND t.department=%s))
+          AND ((t.scope='Personal' AND t.authored_by=%s) OR (t.scope='Department' AND t.department=%s) OR t.scope='Institution')
         ORDER BY t.template_title,t.name""", (company, document_kind(kind), frappe.session.user, department), as_dict=True)
-    return [dict(value=row.name, label=f"{row.template_title} V{row.revision}") for row in rows]
+    return [dict(value=row.name, label=f"{row.template_title} V{row.revision}",
+                 **(dict(scope=row.scope, category=row.category_title, family=row.family_key) if with_scope else {})) for row in rows]
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def document_options(patient, encounter, episode=None, template=None, kind="Communication"):
     access()
     kind = document_kind(kind)
@@ -409,7 +465,7 @@ def document_options(patient, encounter, episode=None, template=None, kind="Comm
     return usable(visit.company, visit.medical_department, kind)
 
 
-@frappe.whitelist(methods=["GET"])
+@business_whitelist(methods=["GET"])
 def treatment_options(name, template=None):
     from rehab.execution_api import _own, _read
     from rehab.execution_draft_api import latest, resolved_template

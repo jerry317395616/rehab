@@ -76,7 +76,7 @@ def episode_options(patient, key):
     return [dict(value=row["name"], label=row.get("title") or row["name"]) for row in rows]
 
 
-def template_choice(doc, key, name, kind, episode, lock=False):
+def template_choice(doc, key, name, kind, episode, lock=False, refs=()):
     templates.access()
     if kind not in TYPES:
         deny()
@@ -94,6 +94,8 @@ def template_choice(doc, key, name, kind, episode, lock=False):
         episode or "",
         lock=lock,
         kind=kind,
+        visit_row=station.V.public(doc),
+        refs=refs,
     )
     if "{{episode}}" in snap["body"] and not episode:
         A.fail("此模板包含疗程编号，请先选择本次就诊关联的疗程。")
@@ -118,12 +120,24 @@ def preview_template(key, patient, name, kind, episode=""):
     return A.no_store(template_choice(doc, key, name, kind, episode))
 
 
+@business_whitelist(methods=["POST"])
+def preview_selection(data):
+    v = A.payload(data, {"key", "patient", "name", "kind", "episode", "refs"})
+    key = A.text(v.get("key"), 160)
+    doc = visit(key, v.get("patient"))
+    refs = references_for(doc, v.get("refs"))
+    if any(current["stamp"] != requested["stamp"] for current, requested in zip(refs, v["refs"])):
+        A.fail("引用内容已更新，请重新选择后再套用模板。")
+    return A.no_store(template_choice(doc, key, A.text(v.get("name")), A.text(v.get("kind")),
+                                      A.text(v.get("episode"), 140, True), refs=refs))
+
+
 def options(doc):
     templates.access()
     return [
         dict(**row, kind=k, group=label)
         for k, label in TYPES.items()
-        for row in templates.usable(doc.company, doc.medical_department, k)
+        for row in templates.usable(doc.company, doc.medical_department, k, with_scope=True)
     ]
 
 
@@ -372,6 +386,7 @@ def workspace(key, patient):
             patient=patient,
             key=key,
             identity=identity(doc),
+            preference_key=templates.preference_key(),
             writable=writable,
             **_history(doc, 0),
             templates=station.quiet(lambda: options(doc), validation=True) if writable else [],
@@ -507,6 +522,7 @@ def save(data):
             A.text(template.get("kind")),
             A.text(template.get("episode"), 140, True),
             True,
+            refs=refs,
         )
         if origin["template"] != template:
             A.fail("模板已更新，请重新选择。")

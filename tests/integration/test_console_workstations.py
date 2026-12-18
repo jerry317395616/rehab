@@ -829,6 +829,43 @@ class WorkstationTests(unittest.TestCase):
         refs = rpc("physician_chart.references", **chart_args, kind="order")["rows"]
         self.assertEqual([r["name"] for r in refs], [order])
         ref = {field: refs[0][field] for field in ("name", "stamp", "kind")}
+        shared = post_fields("medical_templates.save", values=dict(template_title=label, company=company,
+            scope="Department", department=dept.name, document_kind="Chart", category=category["name"],
+            body="{{company}} {{department}} {{visit_kind}}\n{{order_table}}"))
+        pending = post_fields("medical_templates.transition", name=shared["name"],
+            expected=str(shared["modified"]), action="submit")
+        self.assertFalse(pending["can_review"])
+        self.assertFalse(rpc("medical_templates.directory", view="review")["rows"])
+        mine = rpc("medical_templates.directory", view="mine", category_name=category["name"])
+        self.assertEqual(mine["category_counts"][category["name"]], 2)
+        frappe.set_user("Administrator")
+        self.assertTrue(rpc("medical_templates.detail", name=pending["name"])["can_review"])
+        self.assertEqual(rpc("medical_templates.directory", view="review", category_name=category["name"])["total"], 1)
+        post_fields("medical_templates.transition", name=pending["name"], expected=str(pending["modified"]),
+                    action="approve", note="隔离审核")
+        hospital = post_fields("medical_templates.save", values=dict(template_title=label, company=company,
+            scope="Institution", document_kind="Chart", category=category["name"], body="{{visit_kind}}"))
+        hospital = post_fields("medical_templates.transition", name=hospital["name"],
+            expected=str(hospital["modified"]), action="submit")
+        self.assertFalse(hospital["can_review"])
+        frappe.set_user(doctor.user_id)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("medical_templates.detail", name=hospital["name"])
+        with patch("rehab.medical_templates.company_function", side_effect=lambda k, c: c == company):
+            post_fields("medical_templates.transition", name=hospital["name"],
+                        expected=str(hospital["modified"]), action="approve", note="院级模板审核")
+        self.assertIn(hospital["name"], [t["value"] for t in rpc("physician_chart.workspace", **chart_args)["templates"]])
+        scoped = dict(**chart_args, name=shared["name"], kind="Chart", episode="", refs=[ref])
+        table = post("physician_chart.preview_selection", **scoped)
+        self.assertIn("<table>", table["html"])
+        self.assertIn(company, table["html"])
+        self.assertNotIn("{{", table["html"])
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.preview_selection", **dict(scoped, refs=[]))
+        with self.assertRaises(frappe.ValidationError):
+            post("physician_chart.preview_selection", **dict(scoped, refs=[dict(ref, stamp="bad")]))
+        with self.assertRaises(frappe.PermissionError):
+            post("physician_chart.preview_selection", **dict(scoped, patient="another"))
         note = dict(**chart_args, client_id=uuid4().hex, expected=0, title="门诊康复病历", complete=False,
                     html="<p>初始正文</p>", refs=[ref], template=rendered["template"])
         saved = post("physician_chart.save", **note)

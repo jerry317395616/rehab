@@ -31,5 +31,26 @@ class TestMedicalTemplateFormat(unittest.TestCase):
             validated_html('<p>正文</p><img src="https://example.invalid/patient.png">')
 
 
+    def test_scoped_tables_and_missing_fields(self):
+        from rehab.medical_template_format import chart_values, check_fields, plain_html
+        keys = {"order_table"}
+        with self.assertRaises(ValueError):
+            check_fields("{{order_table}}", "Treatment")
+        with self.assertRaises(ValueError):
+            check_fields("医嘱 {{order_table}}", "Chart")
+        with self.assertRaises(ValueError):
+            chart_values({}, [], keys)
+        with self.assertRaises(ValueError):
+            validated_html("<h1>{{order_table}}</h1>")
+        fields = chart_values({"age": 0}, [{"kind": "order", "title": "<img>", "body": "A&B"},
+                                           {"kind": "assessment", "title": "hidden", "body": "hidden"}], keys)
+        result = render_html(plain_html("{{age}}\n{{doctor}}\n{{order_table}}"), fields)
+        self.assertIn("<p>0</p>", result)
+        self.assertIn("{{doctor}}", result)
+        self.assertIn("<td>&lt;img&gt;</td>", result)
+        self.assertIn("A&amp;B", result)
+        self.assertNotIn("hidden", result)
+
+
 if __name__ == "__main__":
     unittest.main()
