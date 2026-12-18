@@ -76,6 +76,9 @@ class RehabDepartmentMapping(Document):
         dept = parent(self.department, write=True, lock=True)
         lock_company(dept.company)
         A.checked("Medical Department", self.medical_department, lock=True)
+        if old and not old.disabled and self.disabled:
+            from rehab.department_clinical import ensure_unused
+            ensure_unused(old.medical_department, dept.company)
         if old and self.company != dept.company:
             A.fail("对应关系的机构必须与组织部门所属公司一致。")
         self.company = dept.company

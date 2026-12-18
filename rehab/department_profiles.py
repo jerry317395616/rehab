@@ -7,7 +7,7 @@ from rehab import charge_access as A
 
 PROFILE = "Rehab Department Profile"
 CHANGE = "Rehab Department Change"
-CATEGORIES = ("临床", "医技", "护理", "行政", "后勤", "其他")
+CATEGORIES = ("临床", "康复治疗", "医技", "护理", "行政", "财务", "后勤", "其他")
 SCOPES = ("本人", "本部门", "本部门及下级", "指定部门", "本机构")
 LABELS = dict(
     short_name="简称",

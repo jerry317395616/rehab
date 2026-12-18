@@ -3,11 +3,12 @@
 from collections import Counter, defaultdict
 from datetime import date
 import frappe
-from frappe.utils import now_datetime, getdate
+from frappe.utils import getdate
 from rehab.console import console_departments as native, console_employees as hr
 from rehab.console.navigation import require_staff
 from rehab import charge_access as A, department_mapping as links, department_profiles as P
 from rehab.medical_departments import enabled
+from rehab import department_clinical as clinical, medical_departments as medical_api
 from rehab.role_catalog import LEAD
 from rehab.screening_api import atomic
 
@@ -193,7 +194,7 @@ def _decorate(nodes):
                 issues.append("默认科室不可用")
             elif len(active) > 1:
                 issues.append("待选默认科室")
-            if profile.get("category") in ("临床", "护理", "医技") and not active:
+            if profile.get("category") in ("临床", "康复治疗", "医技") and not active:
                 issues.append("未关联医疗科室")
         if not profile.get("category"):
             issues.append("未分类")
@@ -204,6 +205,13 @@ def _decorate(nodes):
         staff=staff,
         can_manage_scope=is_admin,
         can_map=link_creation(),
+        today=str(getdate()),
+        can_create_medical=(
+            link_creation()
+            and A.can(links.TYPE, "write")
+            and A.can("Medical Department", "create")
+            and "department" in A.fields("Medical Department", ["department"], "write")
+        ),
         can_default=mappings is not None and A.can(links.TYPE, "write"),
         can_read_map=mappings is not None,
     )
@@ -255,37 +263,23 @@ def medical_choices(company, keyword=""):
 
 def _workload(dept, medical):
     # Totals are for the visible linked clinical departments, never patient-level data.
-    result = {}
-    if not medical:
-        return result
-    now = now_datetime()
-    for key, dt, more in [
-        ("plans", "Rehab Staff Roster Plan", dict(enabled=1, ends_on=[">=", getdate()])),
-        ("slots", "Rehab Staff Roster Slot", dict(enabled=1, ends_at=[">=", now])),
-        (
-            "tasks",
-            "Rehab Treatment Task",
-            dict(status=["in", ["Scheduled", "Accepted"]], ends_at=[">=", now]),
-        ),
-        (
-            "sessions",
-            "Therapy Session",
-            dict(
-                start_date=["between", [frappe.utils.add_days(getdate(), -29), getdate()]],
-                docstatus=1,
-            ),
-        ),
-    ]:
-        filters = dict(company=dept.company, department=["in", medical], **more)
-        if readable(dt, set(filters) - {"docstatus"}):
+    result = clinical.workload(dept.company, medical)
+    if medical:
+        filters = dict(
+            company=dept.company,
+            department=["in", medical],
+            start_date=["between", [frappe.utils.add_days(getdate(), -29), getdate()]],
+            docstatus=1,
+        )
+        if readable("Therapy Session", set(filters) - {"docstatus"}):
             rows = A.query(
-                dt,
+                "Therapy Session",
                 fields=[{"COUNT": "name", "as": "total"}],
                 filters=filters,
                 limit=1,
                 order_by=None,
             )
-            result[key] = int(rows[0].total) if rows else 0
+            result["sessions"] = int(rows[0].total) if rows else 0
     return result
 
 
@@ -446,23 +440,39 @@ def _validated(dept, profile):
 @frappe.whitelist(methods=["POST"])
 @atomic
 def create(data):
-    data = A.payload(data, {"values", "profile", "medical", "first_confirmed"})
+    data = A.payload(data, {"values", "profile", "medical", "first_confirmed", "new_medical"})
     medical = data.get("medical") or []
+    create_medical = data.get("new_medical", False)
+    if not isinstance(create_medical, bool) or (create_medical and medical):
+        A.fail("请在新建同名医疗科室与关联已有科室中选择一种方式。")
+    if (medical or create_medical) and not link_creation():
+        A.fail("缺少新增科室关联权限。", frappe.PermissionError)
     if not isinstance(medical, list) or len(medical) > 50:
         A.fail("一次最多关联 50 个医疗科室。")
     created = native.create_department({"values": data.get("values")})
-    if medical or data.get("profile"):
+    if create_medical or medical or data.get("profile"):
         dept = _department(created["name"], write=True, lock=True)
         links.lock_company(dept.company)
         if (
-            medical
+            (medical or create_medical)
             and not links.configured(dept.company, lock=True)
             and data.get("first_confirmed") is not True
         ):
             A.fail("首条关联会将本机构可选科室限制为启用的关联，请先核对影响。")
+        if create_medical:
+            A.require("Medical Department", "create")
+            if "department_name" not in A.fields("Department", ["department_name"]):
+                A.fail("缺少部门名称读取权限。", frappe.PermissionError)
+            label = A.text(dept.department_name)
+            if frappe.db.exists("Medical Department", label):
+                A.fail("同名医疗科室已存在，请选择关联已有科室，或核对其启用状态及权限。")
+            medical = [medical_api.save_entry(dict(values=dict(department=label)))["name"]]
         for m in medical:
             links.save_mapping(dict(department=dept.name, medical_department=A.text(m), disabled=0))
-        P.write(dept.name, _validated(dept, data.get("profile", {})))
+        updates = _validated(dept, data.get("profile", {}))
+        if len(medical) == 1 and (create_medical or A.can(links.TYPE, "write")):
+            updates.update(_validated(dept, {"default_medical": medical[0]}))
+        P.write(dept.name, updates)
     return created
 
 

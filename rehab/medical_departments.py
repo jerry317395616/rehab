@@ -43,6 +43,10 @@ def validate(doc, method=None):
     if doc.get(STATE) != (old.get(STATE) if old else 0):
         if not state_right(doc):
             A.fail("缺少医疗科室全局启停权限（第 1 级写入）。", frappe.PermissionError)
+        if old and doc.get(STATE):
+            from rehab.department_clinical import ensure_unused
+            frappe.db.get_value(TYPE, old.name, "name", for_update=True)
+            ensure_unused(old.name)
 
 
 def protect_identity(doc, method=None, *args, **kwargs):
@@ -149,9 +153,13 @@ def preview_action(name, action):
         A.fail("缺少医疗科室全局启停权限。", frappe.PermissionError)
     if action != "state":
         protect_identity(doc)
+    blocked = []
+    if action == "state" and not doc.get(STATE):
+        from rehab.department_clinical import blockers
+        blocked = blockers(doc.name)
     # Only an integrity flag, never counts/names from unreadable clinical records.
     return A.no_store(dict(name=doc.name, modified=str(doc.modified),
-        disabled=int(doc.get(STATE) or 0),
+        disabled=int(doc.get(STATE) or 0), blocked=blocked,
         message=("全局状态适用于所有机构。停用后，该科室不能被新的基础资料或临床开立选择；"
                  "已有记录和组织部门对应关系仍保留。重新启用不会启用已停用的对应关系。"
                  if action == "state" else "仅未被引用的科室可执行此操作，提交时会再次检查。")))

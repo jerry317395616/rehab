@@ -39,6 +39,101 @@ class WorkstationTests(unittest.TestCase):
             )
         )
 
+    def test_one_step_clinical_creation(self):
+        from rehab import department_clinical as clinical, department_mapping, personnel_directory
+
+        org = self.new(profile=dict(category="康复治疗"), new_medical=True, first_confirmed=True)[
+            "name"
+        ]
+        label = frappe.db.get_value("Department", org, "department_name")
+        profile = api.detail(org)["profile"]
+        self.assertTrue(profile["code"])
+        self.assertEqual(profile["default_medical"], label)
+        self.assertEqual(profile["medical"], [label])
+        self.assertTrue(personnel_directory.mapped_departments(self.company, org)[0]["is_default"])
+        for section in ["teams", "resources", "roster", "projects"]:
+            data = clinical.workspace(org, section)
+            self.assertIn("rows", data)
+            if section != "projects":
+                self.assertEqual(data["rows"], [])
+        mapping = department_mapping.get_mappings(department=org)["data"][0]
+        self.assertFalse(clinical.mapping_impact(mapping.name)["blocked"])
+        other = self.new(medical=[label], first_confirmed=True)["name"]
+        self.assertTrue(clinical.mapping_impact(mapping.name)["shared"])
+        self.assertEqual(profiles.default_for(other), label)
+
+    def test_clinical_create_is_atomic(self):
+        name = "QA" + uuid4().hex[:10]
+        payload = dict(
+            values=dict(company=self.company, department_name=name, is_group=0, disabled=0),
+            first_confirmed=True,
+            new_medical=True,
+        )
+        with self.assertRaises(frappe.ValidationError):
+            api.create(dict(payload, profile={"category": "错误类型"}))
+        self.assertFalse(frappe.db.exists("Medical Department", name))
+        self.assertFalse(frappe.db.exists("Department", {"department_name": name}))
+        from rehab import medical_departments
+
+        medical_departments.save_entry(dict(values=dict(department=name)))
+        with self.assertRaisesRegex(frappe.ValidationError, "同名"):
+            api.create(payload)
+        self.assertFalse(frappe.db.exists("Department", {"department_name": name}))
+        with self.assertRaises(frappe.ValidationError):
+            api.create(dict(payload, medical=[name]))
+
+    def test_last_mapping_and_global_state_recheck_at_save(self):
+        from rehab import (
+            department_mapping as links,
+            department_clinical as clinical,
+            medical_departments as master,
+        )
+
+        org = self.new(new_medical=True, first_confirmed=True)["name"]
+        unit = profiles.default_for(org)
+        row = links.get_mappings(department=org)["data"][0]
+        self.assertFalse(clinical.mapping_impact(row.name)["blocked"])
+        state = master.preview_action(unit, "state")
+        self.assertFalse(state["blocked"])
+        room = frappe.get_doc(
+            dict(
+                doctype="Rehab Resource",
+                resource_name="QA" + uuid4().hex[:8],
+                enabled=1,
+                resource_type="Room",
+                company=self.company,
+                department=unit,
+            )
+        ).insert()
+        impact = clinical.mapping_impact(row.name)
+        self.assertIn("启用的治疗资源", impact["blocked"])
+        self.assertEqual(impact["impact"]["resources"], 1)
+        self.assertEqual(
+            [r.name for r in clinical.workspace(org, "resources")["rows"]], [room.name]
+        )
+        change = dict(department=org, name=row.name, modified=str(row.modified), disabled=1)
+        with self.assertRaisesRegex(frappe.ValidationError, "治疗资源"):
+            links.save_mapping(change)
+        with self.assertRaisesRegex(frappe.ValidationError, "治疗资源"):
+            master.run_action(
+                dict(
+                    name=unit,
+                    action="state",
+                    disabled=1,
+                    confirmed=True,
+                    modified=state["modified"],
+                )
+            )
+        self.assertTrue(master.enabled(unit))
+        self.assertEqual(profiles.default_for(org), unit)
+        other = self.new(medical=[unit], first_confirmed=True)["name"]
+        self.assertTrue(clinical.mapping_impact(row.name)["shared"])
+        links.save_mapping(change)
+        self.assertFalse(profiles.default_for(org))
+        self.assertEqual(profiles.default_for(other), unit)
+        self.assertFalse(clinical.workspace(org, "resources")["rows"])
+        self.assertIn("启用的治疗资源", master.preview_action(unit, "state")["blocked"])
+
     def test_directory(self):
         created = self.new(profile=dict(category="行政", short_name="管理"))
         name = created["name"]
