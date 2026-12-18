@@ -17,20 +17,20 @@ SAMPLE = {
 }
 FIELD_GROUPS = {
     "患者资料": ("patient_name", "patient", "sex", "age"),
-    "就诊信息": ("company", "department", "encounter", "visit_kind", "visit_date", "doctor", "reason"),
+    "就诊信息": ("company", "department", "encounter", "visit_kind", "visit_date", "visit_time", "visit_phase", "doctor", "reason"),
     "文书与疗程": ("episode", "date"),
     "引用明细表": ("assessment_table", "order_table", "session_table"),
 }
 TABLE_FIELDS = {"assessment_table": "assessment", "order_table": "order", "session_table": "session"}
-CHART_ONLY = {"sex", "age", "visit_kind", "visit_date", "doctor", "reason", *TABLE_FIELDS}
+CHART_ONLY = {"sex", "age", "visit_kind", "visit_date", "visit_time", "visit_phase", "doctor", "reason", *TABLE_FIELDS}
 PLACEHOLDERS.update(
     sex="性别", age="年龄", company="所属机构", department="就诊科室", doctor="接诊医生",
-    visit_kind="就诊类型", visit_date="就诊日期", reason="就诊原因",
+    visit_kind="就诊类型", visit_date="就诊日期", visit_time="就诊时间（时分）", visit_phase="初诊或复诊", reason="就诊原因",
     assessment_table="已选评估结果", order_table="已选康复医嘱", session_table="已选治疗记录",
 )
 SAMPLE.update(
     sex="女", age="42 岁", company="示例医院", department="康复医学科", doctor="示例医生",
-    visit_kind="门诊", visit_date="2026-01-15", reason="示例就诊原因",
+    visit_kind="门诊", visit_date="2026-01-15", visit_time="09:30", visit_phase="初诊", reason="示例就诊原因",
     **{k: [("示例" + PLACEHOLDERS[k][2:], "仅展示排版，实际内容来自本次就诊已授权的所选资料。")] for k in TABLE_FIELDS},
 )
 
@@ -55,9 +55,13 @@ def render_text(body, fields):
 
 
 def chart_values(row, refs, keys):
+    clock = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?", str(row.get("time") or ""))
+    phase = row.get("rehab_visit_type")
     fields = dict(
         sex=row.get("sex"), age=row.get("age"), doctor=row.get("practitioner_name"),
         visit_kind="门诊" if row.get("kind") == "outpatient" else "住院",
+        visit_time=f"{int(clock[1]):02}:{clock[2]}" if clock else None,
+        visit_phase=phase if phase in ("初诊", "复诊") else None,
         visit_date=str(row.get("date") or "")[:10], reason=row.get("rehab_visit_reason"),
     )
     for key in keys.intersection(TABLE_FIELDS):

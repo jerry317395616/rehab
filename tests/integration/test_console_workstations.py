@@ -848,10 +848,24 @@ class WorkstationTests(unittest.TestCase):
         hospital = post_fields("medical_templates.transition", name=hospital["name"],
             expected=str(hospital["modified"]), action="submit")
         self.assertFalse(hospital["can_review"])
+        self.assertTrue(hospital["can_recall"])
+        prior = hospital
+        revised = post_fields("medical_templates.transition", name=prior["name"],
+                              expected=str(prior["modified"]), action="recall")
+        self.assertEqual((revised["status"], revised["revision"], revised["previous_template"]),
+                         ("Draft", 2, prior["name"]))
+        archived = rpc("medical_templates.detail", name=prior["name"])
+        self.assertEqual((archived["status"], archived["body"]), ("Discarded", prior["body"]))
+        hospital = post_fields("medical_templates.transition", name=revised["name"],
+                               expected=str(revised["modified"]), action="submit")
         frappe.set_user(doctor.user_id)
         with self.assertRaises(frappe.PermissionError):
             rpc("medical_templates.detail", name=hospital["name"])
         with patch("rehab.medical_templates.company_function", side_effect=lambda k, c: c == company):
+            self.assertFalse(rpc("medical_templates.detail",name=hospital["name"])["previous_template"])
+            with self.assertRaises(frappe.PermissionError):
+                post_fields("medical_templates.transition", name=hospital["name"],
+                            expected=str(hospital["modified"]), action="recall")
             post_fields("medical_templates.transition", name=hospital["name"],
                         expected=str(hospital["modified"]), action="approve", note="院级模板审核")
         self.assertIn(hospital["name"], [t["value"] for t in rpc("physician_chart.workspace", **chart_args)["templates"]])

@@ -31,6 +31,15 @@ class TestMedicalTemplateFormat(unittest.TestCase):
             validated_html('<p>正文</p><img src="https://example.invalid/patient.png">')
 
 
+    def test_outpatient_time_and_phase_are_not_invented(self):
+        from rehab.medical_template_format import chart_values, check_fields, render_text
+        raw = "{{visit_date}} {{visit_time}} {{visit_phase}}"
+        fields = chart_values({"date": "2026-12-01", "time": "9:03:04.000001", "rehab_visit_type": "复诊"}, [], set())
+        self.assertEqual(render_text(raw, fields), "2026-12-01 09:03 复诊")
+        self.assertEqual(render_text(raw, chart_values({"time": "24:61", "rehab_visit_type": "other"}, [], set())), raw)
+        with self.assertRaises(ValueError):
+            check_fields(raw, "Plan")
+
     def test_scoped_tables_and_missing_fields(self):
         from rehab.medical_template_format import chart_values, check_fields, plain_html
         keys = {"order_table"}

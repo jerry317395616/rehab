@@ -279,8 +279,14 @@ def detail(name):
         can_edit=own and doc.status in ("Draft", "Rejected"),
         can_review=not own and reviewer(doc.company) and doc.status == "In Review",
         can_withdraw=doc.status == "Published" and (own or doc.scope in ("Department", "Institution") and reviewer(doc.company)),
+        can_recall=own and doc.status == "In Review" and (doc.scope == "Department" or catalog_admin()),
         can_revise=own and doc.status in ("Published", "Superseded", "Withdrawn"),
     )
+    if out.get("previous_template") and not any(
+        r.name == out["previous_template"] for r in out["history"]
+    ):
+        # A recalled draft remains private to its author. Review against the last visible version.
+        out["previous_template"] = next((r.name for r in reversed(out["history"]) if r.revision < doc.revision), None)
     return out
 
 
@@ -337,10 +343,16 @@ def transition(name, expected, action, note=None):
     doc = read(name, lock=True)
     check_version(doc, expected)
     own = doc.authored_by == frappe.session.user
-    if doc.scope == "Institution" and action in ("revise", "submit") and not catalog_admin():
+    if doc.scope == "Institution" and action in ("revise", "submit", "recall") and not catalog_admin():
         deny()
-    if action == "revise" and own and doc.status in ("Published", "Superseded", "Withdrawn"):
-        if rows[-1].status in ("Draft", "In Review", "Rejected"):
+    if action == "recall":
+        if not own or doc.status != "In Review" or doc.scope not in ("Institution", "Department") or rows[-1].name != doc.name:
+            deny()
+        # Retain the exact submitted body and Writer file, never reuse the revision or its review stamp.
+        doc.status = "Discarded"
+        persist(doc)
+    if action == "recall" or (action == "revise" and own and doc.status in ("Published", "Superseded", "Withdrawn")):
+        if action != "recall" and rows[-1].status in ("Draft", "In Review", "Rejected"):
             frappe.throw("本系列已有未办结版本，请先处理该版本。")
         newer = frappe.get_doc(dict(doctype=TEMPLATE, **{key: doc.get(key) for key in
             ("template_title", "company", "category", "scope", "department", "authored_by", "body", "rich_body", "family_key")}))
