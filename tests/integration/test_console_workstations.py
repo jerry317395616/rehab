@@ -1993,6 +1993,30 @@ class WorkstationTests(unittest.TestCase):
             assignee=therapist, role=THERAPIST, notes="隔离验收初评",
         )
         context = rpc("doctor_workstation.get_context", key=key)["context"]
+        if stage == "Initial" and key.startswith("pe:"):
+            # Run a separate multi-scale order, then restore the single-scale fixture.
+            frappe.db.savepoint("initial_pair")
+            try:
+                frappe.set_user("Administrator")
+                second = create("Patient Assessment Template", assessment_name=label + "ScaleTwo",
+                                assessment_description="隔离组合", scale_min=0, scale_max=4,
+                                parameters=[dict(assessment_parameter=parameter.name)])
+                frappe.set_user(doctor.user_id)
+                self.assertFalse(rpc("initial_assessment.check_scale",key=key,template=second.name)["required"])
+                pair = post("doctor_workstation.save_draft", key=key, source_modified=context["modified"],
+                            items=[assessment, dict(assessment,template=second.name)], request_id=str(uuid4()))
+                checked = post("doctor_workstation.preview_submit", name=pair["name"], modified=pair["modified"])
+                self.assertEqual(checked["summary"]["new_count"], 2)
+                sent = post("doctor_workstation.confirm", token=checked["token"], request_id=str(uuid4()))
+                self.assertEqual(len(sent["results"]), 2)
+                frappe.set_user(therapist)
+                jobs = rpc("assessment_workbench_api.get_tasks",patient=patient,scope="mine")["tasks"]
+                self.assertEqual(len(jobs), 2)
+                scope = rpc("assessment_workbench_api.get_workspace",name=jobs[0]["name"])["related_tasks"]
+                self.assertEqual({r["name"] for r in scope},{r["name"] for r in jobs})
+            finally:
+                frappe.db.rollback(save_point="initial_pair")
+                frappe.set_user(doctor.user_id)
         assessment_draft = post(
             "doctor_workstation.save_draft", key=key, source_modified=context["modified"],
             items=[assessment], request_id=str(uuid4()),
@@ -2045,6 +2069,22 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual([(row["name"], row["status"]) for row in pending], [(task_id, "Assigned")])
         opened = rpc(workbench + "get_workspace", name=task_id)
         self.assertTrue(opened["capabilities"]["can_submit"])
+        self.assertEqual([r["name"] for r in opened["related_tasks"]], [task_id])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("initial_assessment.report", patient=patient, key=key)
+        if stage == "Initial":
+            frappe.set_user(doctor.user_id)
+            catalog = rpc("initial_assessment.picker", key=key)
+            self.assertIn((template.name, 1), [(r["value"], r["count"]) for r in catalog["scales"]])
+            saved = post("initial_assessment.preference", key=key, version=catalog["version"],
+                         action="save", projects=[template.name], title="隔离套餐")
+            self.assertEqual(saved["bundles"][0]["projects"], [template.name])
+            state = rpc("initial_assessment.report", patient=patient, key=key)
+            self.assertEqual(state["rows"][0]["status"], "Assigned")
+            with self.assertRaises(frappe.ValidationError):
+                post("initial_assessment.save_report", patient=patient, key=key, version=state["version"],
+                     confirm=True, request_id=str(uuid4()), report=dict(conclusion="待完成", problems=[]))
+            frappe.set_user(therapist)
         question, = opened["task"]["responses"]
         self.assertEqual(question["parameter"], parameter.name)
         self.assertIsNone(question["score"])
@@ -2079,6 +2119,32 @@ class WorkstationTests(unittest.TestCase):
         self.assertIn(task_id,[r["name"] for r in cited])
         self.assertIn(answers["conclusion"],cited[0]["body"])
         self.assertEqual(reviewed["recommendations"], answers["recommendations"])
+        if stage == "Initial":
+            with self.assertRaises(frappe.PermissionError):
+                rpc("initial_assessment.report", patient=patient + "wrong", key=key)
+            state = rpc("initial_assessment.report", patient=patient, key=key)
+            self.assertEqual(state["rows"][0]["total_score"], 2)
+            problem = dict(title="功能问题", selected=True, observation="隔离基线", source=task_id)
+            request = dict(patient=patient, key=key, version=state["version"], request_id=str(uuid4()),
+                           confirm=False, report=dict(conclusion="综合评定", problems=[problem]))
+            endpoint = "initial_assessment.save_report"
+            with self.assertRaises(frappe.ValidationError):
+                post(endpoint, **{**request, "report":dict(problems=[dict(problem, source="wrong")])})
+            draft = post(endpoint, **request)
+            self.assertEqual(post(endpoint, **request)["number"], draft["number"])
+            with self.assertRaises(frappe.ValidationError):
+                post(endpoint, **{**request, "request_id":str(uuid4())})
+            signed = post(endpoint, **{**request, "version":draft["version"], "confirm":True, "request_id":str(uuid4())})
+            current = rpc("initial_assessment.report", patient=patient, key=key)
+            self.assertTrue(current["confirmed"])
+            self.assertEqual(current["version"], signed["version"])
+            self.assertEqual(current["report"]["problems"], [problem])
+            with patch("rehab.assessment_report_api.options", return_value={"can_print":False}):
+                with self.assertRaises(frappe.PermissionError):
+                    post("initial_assessment.prepare_print", key=key, patient=patient,
+                         version=current["version"], request_id=str(uuid4()))
+            with self.assertRaises(frappe.ValidationError):
+                post(endpoint, **{**request, "version":signed["version"], "request_id":str(uuid4())})
 
     def _interruption(self, task, key, doctor, detail, perform, clock):
         """Exercise an alternative outcome, then restore the running synthetic task."""

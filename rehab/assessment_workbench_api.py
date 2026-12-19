@@ -162,11 +162,38 @@ def identity(task):
     return result
 
 
+def _related_tasks(doc):
+    """Never group patient-only tasks or borrow tasks from another encounter."""
+    links = [k for k in ("inpatient_record", "patient_encounter") if doc.get(k)]
+    if len(links) != 1 or doc.status == "Cancelled":
+        return []
+    filters = {k: doc.get(k) for k in ("patient", "company", "stage", *links)}
+    filters["status"] = ["in", ["Assigned", "In Progress", "Completed"]]
+    rows = frappe.get_list(A.TASK, fields=["name"], filters=filters,
+                           order_by="creation asc,name asc", limit_page_length=101)
+    if len(rows) > 100:
+        return []
+    result = []
+    for row in rows:
+        try:
+            task = A._read_task(row.name)
+            if any(task.get(k) != doc.get(k) for k in
+                   ("patient", "company", "stage", "inpatient_record", "patient_encounter")):
+                continue
+            task.apply_fieldlevel_read_permissions()
+            result.append(dict(name=task.name, status=task.status,
+                               assessment_template=task.get("template_name_snapshot") or task.assessment_template))
+        except (frappe.PermissionError, frappe.DoesNotExistError):
+            continue
+    return result
+
+
 @business_whitelist()
 def get_workspace(name):
     access(detail=True); doc = A._read_task(name)
+    related = _related_tasks(doc)
     data = A._task_result(doc)
-    data.update(identity=identity(doc), timezone=get_system_timezone(), now=str(now_datetime()))
+    data.update(related_tasks=related, identity=identity(doc), timezone=get_system_timezone(), now=str(now_datetime()))
     return data
 
 

@@ -53,18 +53,19 @@ def _catalog(visit, care):
     return {item["value"]: item for item in rows}
 
 
-def _preference_key(company):
-    return "rehab_order_picker_v1_" + digest(company)[:24]
+def _preference_key(company, assessment=False):
+    prefix = "rehab_scale_picker_v1_" if assessment else "rehab_order_picker_v1_"
+    return prefix + digest(company)[:24]
 
 
-def _preferences(company, lock=False):
+def _preferences(company, lock=False, assessment=False):
     user = frappe.session.user
     if lock:
         frappe.db.sql("select name from tabUser where name=%s for update", user)
     result = frappe.db.sql(
         "select defvalue from tabDefaultValue where parent=%s and defkey=%s"
         + (" for update" if lock else ""),
-        (user, _preference_key(company)),
+        (user, _preference_key(company, assessment)),
     )
     if not result:
         return {"favorites": [], "bundles": []}
@@ -153,7 +154,11 @@ def preference(data):
     )
     visit = _visit(values.get("key"))
     catalog = _catalog(visit, values.get("care_setting"))
-    prefs = _preferences(visit.company, True)
+    return _update(visit, catalog, values)
+
+
+def _update(visit, catalog, values, assessment=False):
+    prefs = _preferences(visit.company, True, assessment)
     if values.get("version") != digest(prefs):
         A.fail("其他窗口已修改常用项目或套餐，请刷新项目列表。")
     action = values.get("action")
@@ -165,7 +170,7 @@ def preference(data):
             A.fail("当前场景下此项目已不可用，请刷新。")
         if action == "favorite" and project not in favorites:
             if len(favorites) >= 100:
-                A.fail("最多收藏100个治疗项目。")
+                A.fail("最多收藏100个项目。")
             favorites.insert(0, project)
         elif action == "unfavorite" and project in favorites:
             favorites.remove(project)
@@ -178,7 +183,7 @@ def preference(data):
             or not all(isinstance(p, str) and p in catalog for p in projects)
             or len(projects) != len(set(projects))
         ):
-            A.fail("请选择1至30个不重复且当前可用的治疗项目。")
+            A.fail("请选择1至30个不重复且当前可用的项目。")
         edit = values.get("id")
         if edit and not any(b["id"] == edit for b in bundles):
             A.fail("原套餐已不存在，请刷新。")
@@ -198,7 +203,7 @@ def preference(data):
     raw = json.dumps(prefs, ensure_ascii=False, separators=(",", ":"))
     if len(raw.encode()) > 60000:
         A.fail("个人设置容量不足，请清理不再使用的套餐。")
-    frappe.defaults.set_user_default(_preference_key(visit.company), raw, user=frappe.session.user)
+    frappe.defaults.set_user_default(_preference_key(visit.company, assessment), raw, user=frappe.session.user)
     return A.no_store(_personal(prefs, catalog))
 
 
