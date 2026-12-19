@@ -573,6 +573,221 @@ class WorkstationTests(unittest.TestCase):
         with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
             self._handoff()
 
+    def test_intake_services(self):
+        from frappe.utils import now_datetime
+
+        label = "QA" + uuid4().hex[:10]
+        sample = next(
+            (row for row in rpc("execution_charging.get_queue")["data"] if row["can_review"]), None
+        )
+        if not sample:
+            self.skipTest(
+                "Provide an orderable, priced synthetic therapy project and completed session"
+            )
+        company = sample["company"]
+
+        def create(doctype, **fields):
+            return frappe.get_doc(dict(doctype=doctype, **fields)).insert()
+
+        dept = create("Medical Department", department=label)
+        other_dept = create("Medical Department", department=label + "Alt")
+        appointment = create("Appointment Type", appointment_type=label, default_duration=20)
+
+        def practitioner(job, kind, department=dept.name):
+            self.account(job)
+            account = frappe.session.user
+            frappe.set_user("Administrator")
+            return create(
+                "Healthcare Practitioner",
+                first_name=label + kind,
+                status="Active",
+                rehab_staff_kind=kind,
+                rehab_staff_company=company,
+                user_id=account,
+                department=department,
+                enable_free_follow_ups=0,
+            )
+
+        doctor = practitioner(PHYSICIAN, "Doctor")
+        nurse = practitioner(BOOKING, "Nurse")
+        frappe.set_user(nurse.user_id)
+
+        from rehab import intake_hub as hub
+
+        context = dict(company=company, department=dept.name)
+        profile = dict(first_name=label + "Tester", sex="Female", dob="1990-05-04")
+
+        def grant(kind, **args):
+            return post("intake_pass.issue", kind=kind, **context, **args)["token"]
+
+        def scan(code, action="open", **args):
+            user = frappe.session.user
+            try:
+                frappe.set_user("Guest")
+                return post("intake_pass.portal", token=code, action=action, **args)
+            finally:
+                frappe.set_user(user)
+
+        def pending():
+            return post("intake_hub.inbox", **context)["rows"]
+
+        def accept(row):
+            return dict(
+                name=row["name"],
+                stamp=row["stamp"],
+                action="accept",
+                confirm=True,
+                reason="现场核对",
+                practitioner=doctor.name,
+                appointment_type=appointment.name,
+                visit_type="初诊",
+            )
+
+        self.assertTrue(rpc("patient_visit_console.get_options")["can_intake_services"])
+        with self.assertRaises(frappe.PermissionError):
+            post("intake_hub.inbox", company=company, department=other_dept.name)
+        with self.assertRaises(frappe.PermissionError):
+            post("intake_hub.exchange", action="status", registration_id=label)
+        first = grant("register")
+        code = grant("register")
+        with self.assertRaises(frappe.PermissionError):
+            scan(first)
+        self.assertEqual(scan(code)["kind"], "register")
+        with self.assertRaises(frappe.PermissionError):
+            scan(code, "arrive", confirm=True)
+        receipt = scan(code, "register", confirm=True, profile=profile)
+        with self.assertRaises(frappe.PermissionError):
+            scan(code, "register", confirm=True, profile=profile)
+        (row,) = pending()
+        self.assertEqual(receipt["number"], row["code"])
+        with self.assertRaises(frappe.PermissionError):
+            scan(code)
+        self.assertNotIn(
+            profile["first_name"], frappe.db.get_value(hub.R.OP, row["name"], "extra_json")
+        )
+        detail = post("intake_hub.inspect", name=row["name"])
+        self.assertIn(
+            doctor.name, [d["value"] for d in post("intake_hub.doctors", name=row["name"])]
+        )
+        data = accept(dict(**detail, name=row["name"]))
+        with self.assertRaises(frappe.ValidationError):
+            post("intake_hub.resolve", **dict(data, confirm=False))
+        key = post("intake_hub.resolve", **data)["key"]
+        self.assertEqual(post("intake_hub.resolve", **data)["key"], key)
+        self.assertFalse(pending())
+        record = post("outpatient_queue.board", keyword=key[3:])["rows"][0]
+        arrival = grant("arrive", key=key, modified=record["modified"])
+        with self.assertRaises(frappe.PermissionError):
+            scan(arrival, "arrive", name="wrong", confirm=True)
+        ticket = scan(arrival, "arrive", name=profile["first_name"], confirm=True)["ticket"]
+        with self.assertRaises(frappe.PermissionError):
+            scan(arrival, "arrive", name=profile["first_name"], confirm=True)
+        screen = grant("screen")
+        self.assertFalse(scan(screen)["tickets"])
+
+        def queue(action):
+            now = post("outpatient_queue.board", keyword=key[3:])["rows"][0]
+            post(
+                "outpatient_queue.change",
+                key=key,
+                modified=now["modified"],
+                version=now["flow"]["version"],
+                patient=record["patient"],
+                request_id=uuid4().hex,
+                action=action,
+                reason="隔离验收",
+            )
+
+        queue("call")
+        response = scan(screen)
+        self.assertEqual(response["tickets"][0]["number"], ticket)
+        self.assertNotIn(profile["first_name"], str(response))
+        self.assertNotIn(record["patient"], str(response))
+        queue("miss")
+        self.assertFalse(scan(screen)["tickets"])
+        post("intake_pass.issue", kind="screen", revoke=True, **context)
+        with self.assertRaises(frappe.PermissionError):
+            scan(screen)
+        frappe.set_user(doctor.user_id)
+        with self.assertRaises(frappe.PermissionError):
+            grant("register")
+        frappe.set_user(nurse.user_id)
+        config = {
+            nurse.user_id: dict(enabled=1, source="QA", company=company, departments=[dept.name])
+        }
+        with patch.dict(frappe.conf, rehab_intake_his=config):
+            registration = dict(
+                action="register",
+                registration_id=label,
+                mpi_id=label + "patient",
+                department=dept.name,
+                profile=dict(profile, first_name=label + "HIS"),
+                practitioner=doctor.name,
+                appointment_type=appointment.name,
+                visit_type="初诊",
+                date=str(now_datetime().date()),
+            )
+
+            def exchange(**args):
+                return post("intake_hub.exchange", **dict(registration, **args))["status"]
+
+            self.assertEqual(exchange(), "pending")
+            self.assertEqual(exchange(), "pending")
+            with self.assertRaises(frappe.ValidationError):
+                exchange(mpi_id="different")
+            with self.assertRaises(frappe.PermissionError):
+                exchange(registration_id=label + "other", department=other_dept.name)
+            (his,) = pending()
+            info = post("intake_hub.inspect", name=his["name"])
+            self.assertFalse(info["known"])
+            entry = post("intake_hub.resolve", **accept(dict(**info, name=his["name"])))
+            self.assertEqual(exchange(action="status"), "accepted")
+            self.assertEqual(exchange(action="cancel"), "accepted")
+            self.assertEqual(exchange(registration_id=label + "repeat"), "pending")
+            (again,) = pending()
+            index = post("intake_hub.inspect", name=again["name"])
+            self.assertTrue(index["known"])
+            self.assertEqual(index["candidates"][0]["value"], hub.V.checked(entry["key"]).patient)
+            bound = hub.V.checked(entry["key"])
+            confirm = dict(**accept(dict(**index, name=again["name"])), patient=bound.patient)
+            with self.assertRaises(frappe.ValidationError):
+                post("intake_hub.resolve", **confirm)
+            post(
+                "outpatient_queue.change",
+                key=entry["key"],
+                patient=bound.patient,
+                action="withdraw",
+                version="",
+                request_id=uuid4().hex,
+                modified=str(bound.modified),
+                reason="隔离核对",
+            )
+            next_visit = post("intake_hub.resolve", **confirm)
+            self.assertEqual(hub.V.checked(next_visit["key"]).patient, bound.patient)
+            self.assertNotEqual(next_visit["key"], entry["key"])
+            self.assertEqual(exchange(registration_id=label + "cancel"), "pending")
+            self.assertEqual(
+                exchange(action="cancel", registration_id=label + "cancel"), "cancelled"
+            )
+            self.assertFalse(pending())
+            self.assertEqual(
+                exchange(registration_id=label + "conflict", profile=profile), "pending"
+            )
+            (conflict,) = pending()
+            with self.assertRaises(frappe.ValidationError):
+                post("intake_hub.inspect", name=conflict["name"])
+            post(
+                "intake_hub.resolve",
+                action="reject",
+                confirm=True,
+                name=conflict["name"],
+                reason="资料冲突",
+            )
+            self.assertEqual(
+                exchange(action="status", registration_id=label + "conflict"), "rejected"
+            )
+            self.assertFalse(pending())
+
     def _handoff(self):
         from frappe.utils import now_datetime
         from datetime import timedelta

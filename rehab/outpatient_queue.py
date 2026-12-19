@@ -247,12 +247,16 @@ def change(data):
             A.fail("原生就诊状态已变化，未办理退诊。")
     ticket = info.get("ticket")
     if action in ("arrive", "requeue") and not ticket:
-        from frappe.model.naming import make_autoname
-
-        # One sequence per site day. Tickets contain no patient identifiers.
-        ticket = make_autoname("RHC-" + getdate().strftime("%Y%m%d") + "-.####").rsplit("-", 1)[-1]
+        ticket = issue_ticket()
         delta.append(dict(field="queue_ticket", label="候诊号", before="", after=ticket))
     if action == "redirect" and info.get("arrival"):
         action = "redirect_signed"
     V.record(doc, p["request_id"], "queue_" + action, digest(p), reason, delta)
     return A.no_store(dict(key=p["key"], replayed=False, ticket=ticket))
+
+
+def issue_ticket():
+    from frappe.model.naming import make_autoname
+
+    # One sequence per site day. Tickets contain no patient identifiers.
+    return make_autoname("RHC-" + getdate().strftime("%Y%m%d") + "-.####").rsplit("-", 1)[-1]

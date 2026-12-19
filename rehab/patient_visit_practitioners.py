@@ -98,10 +98,10 @@ def readable_doctor_fields():
     return A.can(staff.TYPE, "read") and set(DISPLAY).issubset(A.fields(staff.TYPE, DISPLAY))
 
 
-def options(company, patient, department, keyword):
+def options(company, patient, department, keyword, *, intake_scope=None):
     if not readable_doctor_fields():
         return []
-    scope = selection_scope(company, patient)
+    scope = selection_scope(company, patient) or intake_scope
     names = candidate_names(department, keyword=keyword)
     if scope and (not department or scope.includes(company, department)):
         names = list(dict.fromkeys([*names, *candidate_names(department, scoped=scope, keyword=keyword)]))

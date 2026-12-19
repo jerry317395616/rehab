@@ -167,7 +167,9 @@ def get_options():
     access()
     def simple(dt):return [dict(value=r.name,label=r.name) for r in choices(dt,limit=None)]
     from rehab.role_catalog import PHYSICIAN
-    return A.no_store(dict(can_consult=PHYSICIAN in A.roles(),can_create=readable(PE) and A.can(PE,"create") and source_dictionaries() and set(("patient","company","practitioner","appointment_type","encounter_date","encounter_time","rehab_visit_reason")).issubset(writable()),can_read_outpatient=readable(PE),can_read_inpatient=readable(IP),write_fields=[k for k in writable() if k not in CLINICAL],clinical_fields=list(CLINICAL),companies=simple("Company"),departments=simple("Medical Department"),appointment_types=simple("Appointment Type"),site_now=str(now_datetime()),states={PE:frappe.get_meta(PE).get_field("status").options.strip().splitlines(),IP:frappe.get_meta(IP).get_field("status").options.strip().splitlines()}))
+    from rehab.intake_hub import operator
+    intake_scope=P.registrar_scope(frappe.session.user)
+    return A.no_store(dict(intake_scope=dict(company=intake_scope.company,departments=intake_scope.departments) if intake_scope else None,can_intake_services=operator() and A.can(PE,"create") and {"sex","dob"}.issubset(R.fields()),can_consult=PHYSICIAN in A.roles(),can_create=readable(PE) and A.can(PE,"create") and source_dictionaries() and set(("patient","company","practitioner","appointment_type","encounter_date","encounter_time","rehab_visit_reason")).issubset(writable()),can_read_outpatient=readable(PE),can_read_inpatient=readable(IP),write_fields=[k for k in writable() if k not in CLINICAL],clinical_fields=list(CLINICAL),companies=simple("Company"),departments=simple("Medical Department"),appointment_types=simple("Appointment Type"),site_now=str(now_datetime()),states={PE:frappe.get_meta(PE).get_field("status").options.strip().splitlines(),IP:frappe.get_meta(IP).get_field("status").options.strip().splitlines()}))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
