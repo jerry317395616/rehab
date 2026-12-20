@@ -1343,6 +1343,7 @@ class WorkstationTests(unittest.TestCase):
             goal=dict(
                 title="隔离目标",
                 goal_type="Short Term",
+                metric=dict(label="测试距离",unit="米",baseline=10,target=0),
                 description="核对基线",
                 baseline=base,
                 initial_problem=link,
@@ -1637,6 +1638,7 @@ class WorkstationTests(unittest.TestCase):
                 evaluation=dict(
                     assessment=assessment["name"],
                     observation=stage,
+                    actual=5 if stage=="Interim" else 0,
                     observed_at=str(observed),
                     outcome="Achieved",
                     recommendations="隔离复核",
@@ -1646,6 +1648,15 @@ class WorkstationTests(unittest.TestCase):
                 rpc("doctor_pathway.workspace", **path)["goals"][0]["evaluation"]["observation"],
                 stage,
             )
+            history = rpc("goal_followup.history", **path, name=goal["name"])
+            self.assertFalse(history["restricted"])
+            entry = history["entries"][0]
+            self.assertEqual(entry["percent"], 50 if stage == "Interim" else 100)
+            self.assertEqual(entry["actual"], 5 if stage == "Interim" else 0)
+            self.assertEqual(len(history["entries"]), 1 if stage == "Interim" else 2)
+            live = rpc("patient_course_console.workspace", patient=patient, encounter_key=key)
+            self.assertEqual(live["goals"][0]["evaluation"]["percent"], entry["percent"])
+            self.assertEqual(live["goals"][0]["metric"]["target"], 0)
             reviewed = rpc("assessment_progress.view", patient=patient, key=key)
             check = [
                 g
@@ -2112,9 +2123,58 @@ class WorkstationTests(unittest.TestCase):
                 return query(doctype, **kwargs)
 
             if physician:
-                for hidden in (["Rehab Treatment Task", "Therapy Session"] if completed else ["Rehab Treatment Task"]):
+                from rehab import plan_progress, plan_execution
+                from types import SimpleNamespace
+
+                visit = station.source(key)
+                plan = SimpleNamespace(
+                    patient=visit.patient,
+                    company=visit.company,
+                    encounter_key=key,
+                    content_json=json.dumps(
+                        {
+                            "items": [
+                                dict(
+                                    therapy_type=frappe.db.get_value(
+                                        "Rehab Order", order, "therapy_type"
+                                    ),
+                                    sessions=1,
+                                    ends_on=frappe.utils.today(),
+                                )
+                            ]
+                        }
+                    ),
+                )
+
+                def projected():
+                    with patch.object(
+                        plan_execution, "_links", return_value=[dict(line=1, order=order)]
+                    ):
+                        return plan_progress._rows(plan, visit)[0]
+
+                actual = projected()
+                sources = station._progress_sources
+
+                def missing_sessions(dt, *args):
+                    if dt == "Therapy Session":
+                        raise frappe.PermissionError()
+                    return sources(dt, *args)
+
+                with patch.object(station, "_progress_sources", side_effect=missing_sessions):
+                    partial = projected()
+                    self.assertEqual(partial["state"], "incomplete")
+                    self.assertEqual(partial["booked"], reserved)
+                    self.assertNotIn("progress", partial)
+                self.assertEqual(actual["progress"]["booked"], reserved)
+                self.assertEqual(actual["progress"]["completed"], completed)
+                for hidden in (
+                    ["Rehab Treatment Task", "Therapy Session"]
+                    if completed
+                    else ["Rehab Treatment Task"]
+                ):
                     with patch.object(access, "query", hide_source):
                         self.assertIsNone(progress())
+                        self.assertEqual(projected()["state"], "incomplete")
                 frappe.set_user(physician)
                 # A nurse booked another practitioner's task. Read access to the order alone
                 # must not disclose that task or present an incorrect zero.
@@ -2317,6 +2377,26 @@ class WorkstationTests(unittest.TestCase):
         )
         linked = current()
         self.assertEqual(linked["content"]["items"][0]["linked"]["name"], order)
+        projection = dict(**path, name=linked["name"], modified=linked["modified"])
+        item = rpc("plan_progress.view", **projection)["rows"][0]
+        self.assertEqual(item["order"], order)
+        reference = next(
+            r
+            for r in rpc("doctor_workstation.get_context", key=path["key"])["records"]
+            if r["name"] == order
+        )
+        self.assertEqual(
+            item["state"], "tracked" if reference["progress"] is not None else "incomplete"
+        )
+        frappe.set_user("Administrator")
+        item = rpc("plan_progress.view", **projection)["rows"][0]
+        self.assertEqual(item["state"], "tracked")
+        self.assertEqual(item["progress"]["booked"], 0)
+        frappe.set_user(doctor)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("plan_progress.view", **dict(projection, patient="other"))
+        with self.assertRaises(frappe.TimestampMismatchError):
+            rpc("plan_progress.view", **dict(projection, modified="old"))
         with self.assertRaises(frappe.ValidationError):
             preview(save(ref))
         impact = rpc(

@@ -42,10 +42,13 @@ def baseline(reference,patient,encounter):
 
 def normalize_goal(value,patient,encounter,episode,complete=False):
     value=dict(value)
-    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target','initial_problem'}:frappe.throw('目标包含不可编辑字段。')
+    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target','initial_problem','metric'}:frappe.throw('目标包含不可编辑字段。')
     value['title']=S.rule(text,value.get('title',''),'目标名称',True,160)
     if value.get('goal_type') not in ('Short Term','Long Term'):frappe.throw('请选择短期或长期目标。')
     for key,label in [('description','目标描述'),('method','评价方式'),('baseline_observation','基线表现'),('target','经临床确认的目标表现')]:value[key]=S.rule(text,value.get(key,''),label,complete,4000)
+    if "metric" in value:
+        from rehab.goal_metrics import metric
+        value["metric"]=S.rule(metric,value["metric"])
     if value.get('baseline'):value['baseline_evidence']=baseline(value['baseline'],patient,encounter)
     elif complete:frappe.throw('请关联本次就诊的基线报告。')
     if "initial_problem" in value:
@@ -293,7 +296,23 @@ def command(action,data,request):
         S.rule(text,value.get('observed_at',''),'实际评价时间')
         if get_datetime(value['observed_at'])>now_datetime():frappe.throw('评价时间不能晚于当前医院时间。')
         value['evidence']=S.evidence(value['evidence'],patient,encounter)
-        content=json.loads(doc.content_json);content['evaluation']=dict(value,actor=frappe.session.user)
+        from rehab.goal_metrics import progress
+        content=json.loads(doc.content_json)
+        S.rule(progress,content.get("metric"),value.get("actual"))
+        if content.get("metric"):
+            previous_at=(content.get("evaluation") or {}).get("observed_at")
+            if previous_at and get_datetime(value["observed_at"])<get_datetime(previous_at):
+                frappe.throw("本次实测时间早于已有评价，请核对评价时间。")
+            from rehab import assessment_api, assessment_progress
+            evidence=value["evidence"]
+            if evidence["doctype"]!=assessment_api.TASK:
+                frappe.throw("量化目标需要已完成的中期或终期评估。")
+            task=assessment_api._read_task(evidence["name"])
+            if task.stage not in ("Interim","Final") or assessment_progress._course(task) not in ("",doc.patient_episode):
+                frappe.throw("评估阶段或疗程不匹配，请选择当前疗程的复评依据。")
+            if task.assessed_at and get_datetime(value["observed_at"])<get_datetime(task.assessed_at):
+                frappe.throw("目标评价不能早于评估时间。")
+        content['evaluation']=dict(value,actor=frappe.session.user)
         S.edit(doc,data['expected_modified'],content,'Goal Evaluated')
     elif action=='summary_save':
         if not S.doctor():S.deny()

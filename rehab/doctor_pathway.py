@@ -139,17 +139,8 @@ def _outline(row):
         if value.get("initial_problem") and visible(lambda: store.evidence(
                 dict(doctype="Rehab Assessment Task",name=value["baseline"]),row.patient,row.encounter_key)):
             result["initial_problem"]=value["initial_problem"]
-        evaluation = value.get("evaluation")
-        if evaluation:
-            evidence = evaluation.get("evidence")
-            if evidence and visible(
-                lambda: store.evidence(evidence, row.patient, row.encounter_key)
-            ):
-                result["outcome"] = evaluation.get("outcome")
-                result["evaluation"] = {
-                    k: evaluation.get(k)
-                    for k in ("outcome", "observed_at", "observation", "reason", "recommendations")
-                }
+        from rehab.goal_followup import project
+        result.update(project(row,value))
     else:
         result["content"] = {
             k: value.get(k)
@@ -659,12 +650,14 @@ def change(data):
     elif action == "goal_evaluate":
         value = access.payload(
             v["evaluation"],
-            {"observation", "outcome", "observed_at", "recommendations", "reason", "assessment"},
+            {"observation", "outcome", "observed_at", "recommendations", "reason", "assessment", "actual"},
         )
         args["evaluation"] = {
             k: value.get(k) or ""
             for k in ("observation", "outcome", "observed_at", "recommendations", "reason")
         }
+        if "actual" in value:
+            args["evaluation"]["actual"]=value["actual"]
         args["evaluation"]["evidence"] = dict(doctype=assessment_api.TASK, name=value["assessment"])
     elif action == "plan_submit":
         if row.author != frappe.session.user:

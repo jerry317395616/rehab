@@ -279,7 +279,7 @@ def _progress_sources(doctype, names, visit, statuses, extra):
     return grouped, {r.rehab_order: r.total for r in totals}
 
 
-def _add_progress(visit, rows):
+def _add_progress(visit, rows, *, include_bookings=False):
     from rehab.schedule_view_rules import OCCUPIED, treatment_progress
 
     orders = {r["name"]: r for r in rows if r["status"] == "Authorized"}
@@ -290,6 +290,14 @@ def _add_progress(visit, rows):
     names = list(orders)
     tasks, task_counts = _progress_sources("Rehab Treatment Task", names, visit,
                                           {"status": ["in", sorted(OCCUPIED)]}, ["status", "therapy_session"])
+    if include_bookings and tasks is not None:
+        # A missing Therapy Session permission must not obscure fully visible appointments.
+        for name,row in orders.items():
+            visible=tasks.get(name,[])
+            if len(visible)==task_counts.get(name,0) and all(
+                b.therapy_type==row["order_items"][0]["therapy_type"] for b in visible
+            ):
+                row["booked"]=sum(b.status in ("Scheduled","Accepted") for b in visible)
     sessions, session_counts = _progress_sources("Therapy Session", names, visit,
                                                 {"docstatus": ["!=", 2]}, ["rehab_treatment_task"])
     if tasks is None or sessions is None:
@@ -306,6 +314,8 @@ def _add_progress(visit, rows):
             continue
         if progress["used"] <= progress["planned"]:
             row["progress"] = {k: progress[k] for k in ("completed", "planned", "reserved", "remaining")}
+            if include_bookings:
+                row["progress"]["booked"] = row["booked"]
             row["execution_stage"] = overview.execution_stage(bookings, progress)
     quiet(lambda: overview.live_stages(visit, orders.values(), tasks), validation=True)
     quiet(lambda: overview.routing_stages(orders.values(), now_datetime()), validation=True)

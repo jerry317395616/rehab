@@ -110,12 +110,15 @@ def workspace(patient, encounter_key):
                 ), validation=True
             ):
                 problem = None
+            from rehab.goal_followup import project
             goals.append(dict(name=doc.name, title=doc.title, episode=doc.patient_episode,
+                              **project(doc,content),
                               goal_type=content.get("goal_type"),parent=content.get("parent"),
                               baseline_observation=content.get("baseline_observation"),method=content.get("method"),
                               initial_problem={k: problem.get(k) for k in ("scale", "score")} if problem else None,
                               target=content.get("target"), due_on=content.get("due_on")))
-    return access.no_store(dict(episodes=courses, orders=_orders(visit, [e["name"] for e in courses]),
+    from frappe.utils import today
+    return access.no_store(dict(today=today(),episodes=courses, orders=_orders(visit, [e["name"] for e in courses]),
         goals=goals, teams=teams, editable=editable, **_plan_permissions(editable)))
 
 
@@ -157,7 +160,7 @@ def save_goal(data):
     value = access.payload(data, ("patient","encounter_key","episode","request","goal"))
     _visit(value["patient"], value["encounter_key"], write=True)
     content = access.payload(value["goal"], ("title","goal_type","description","baseline","method","due_on",
-                                             "baseline_observation","target","initial_problem","parent"))
+                                             "baseline_observation","target","initial_problem","parent","metric"))
     content = dict(content, responsible=frappe.session.user)
     return clinical.command("goal_save", value["request"], dict(patient=value["patient"],
         encounter=value["encounter_key"], episode=access.text(value["episode"]), content=content))
