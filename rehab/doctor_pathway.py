@@ -134,6 +134,9 @@ def _outline(row):
             method=value.get("method"),
             baseline_observation=value.get("baseline_observation"),
         )
+        if value.get("initial_problem") and visible(lambda: store.evidence(
+                dict(doctype="Rehab Assessment Task",name=value["baseline"]),row.patient,row.encounter_key)):
+            result["initial_problem"]=value["initial_problem"]
         evaluation = value.get("evaluation")
         if evaluation:
             evidence = evaluation.get("evidence")

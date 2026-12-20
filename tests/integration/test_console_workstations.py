@@ -1321,7 +1321,7 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
 
-        self._assess(create, label, key, patient, doctor, therapist, day, now, leads=(lead,other_lead))
+        self._assess(create, label, key, patient, doctor, therapist, day, now, leads=(lead,other_lead,alternate))
         # A plan is a clinical proposal. Only the original order should exist after review and revision.
         path = dict(patient=patient, key=key, episode=episode["name"])
         snapshot = rpc("doctor_pathway.workspace", **path)
@@ -1329,6 +1329,11 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(snapshot["focus"], episode["name"])
         self.assertEqual([a["stage"] for a in snapshot["reports"]], ["Initial"])
         base = snapshot["reports"][0]["name"]
+        initial_state = rpc("initial_assessment.report", patient=patient, key=key)
+        link = dict(number=initial_state["number"], index=0)
+        refs = rpc("physician_chart.references", key=key, patient=patient, kind="initial_report")
+        self.assertEqual(refs["rows"][0]["name"], link["number"])
+        self.assertIn("隔离基线", refs["rows"][0]["body"])
         post(
             "patient_course_console.save_goal",
             **source,
@@ -1339,6 +1344,7 @@ class WorkstationTests(unittest.TestCase):
                 goal_type="Short Term",
                 description="核对基线",
                 baseline=base,
+                initial_problem=link,
                 method="评估",
                 due_on=str(day),
                 baseline_observation="初评",
@@ -1346,6 +1352,8 @@ class WorkstationTests(unittest.TestCase):
             ),
         )
         (goal,) = rpc("doctor_pathway.workspace", **path)["goals"]
+        self.assertEqual(goal["initial_problem"]["number"],link["number"])
+        self.assertEqual(goal["initial_problem"]["score"],2)
         item = dict(
             therapy_type=project["value"],
             sessions=1,
@@ -1463,6 +1471,63 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user("Administrator")
         frappe.clear_cache(user=second_doctor.user_id)
         frappe.set_user(doctor.user_id)
+        frappe.db.savepoint("initial_amend")
+        try:
+            who = second_doctor.user_id
+            bound = dict(patient=patient, key=key)
+            options = rpc("assessment_amendments.reviewers", **bound, keyword=who)
+            self.assertIn(who, [r["value"] for r in options])
+            proposed = dict(initial_state["report"], conclusion="更正后结论")
+            proposed["problems"] = [
+                dict(
+                    proposed["problems"][0],
+                    domain="运动功能",
+                    priority="高",
+                    severity="中度",
+                    demand="诉求",
+                )
+            ]
+            args = dict(
+                **bound, version=initial_state["version"], reason="隔离更正", report=proposed
+            )
+            with self.assertRaises(frappe.PermissionError):
+                post(
+                    "assessment_amendments.propose",
+                    **args,
+                    reviewer=doctor.user_id,
+                    request_id=str(uuid4()),
+                )
+            entry = post(
+                "assessment_amendments.propose", **args, reviewer=who, request_id=str(uuid4())
+            )
+            decision = dict(
+                name=entry["name"],
+                version=args["version"],
+                decision="approve",
+                opinion="已核对",
+                request_id=str(uuid4()),
+            )
+            with self.assertRaises(frappe.PermissionError):
+                post("assessment_amendments.decide", **decision)
+            frappe.set_user(who)
+            self.assertIn(entry["name"], [r["name"] for r in rpc("assessment_amendments.inbox")])
+            result = post("assessment_amendments.decide", **decision)
+            with self.assertRaises(frappe.PermissionError):
+                post("assessment_amendments.decide", **decision)
+            frappe.set_user(doctor.user_id)
+            current = rpc("initial_assessment.report", **bound)
+            self.assertEqual(current["number"], result["number"])
+            self.assertEqual(current["report"], proposed)
+            versions = rpc("assessment_amendments.history", **bound)["versions"]
+            self.assertEqual(versions[0]["previous"], link["number"])
+            self.assertEqual(versions[1]["report"], initial_state["report"])
+            self.assertEqual(
+                rpc("doctor_pathway.workspace", **path)["goals"][0]["initial_problem"]["number"],
+                link["number"],
+            )
+        finally:
+            frappe.db.rollback(save_point="initial_amend")
+            frappe.set_user(doctor.user_id)
         self.assertIn(
             second_doctor.user_id,
             [
@@ -2035,6 +2100,131 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(frappe.db.get_value("Rehab Assessment Task",assigned["task"],"status"),"Cancelled")
         finally:
             frappe.db.rollback(save_point="initial_routes")
+            frappe.set_user(doctor.user_id)
+        frappe.db.savepoint("initial_team")
+        try:
+            order = issue(assessment)
+            name = rpc(
+                "doctor_workstation.get_order", name=order["name"], doctype=order["doctype"]
+            )["tasks"][0]["name"]
+            report = rpc("initial_assessment.report", key=key, patient=patient)
+
+            def event(action, version, **kwargs):
+                return post(
+                    "assessment_coordination.record",
+                    name=name,
+                    action=action,
+                    version=version,
+                    request_id=str(uuid4()),
+                    **kwargs,
+                )
+
+            def transfer(action, version, target=name, **kwargs):
+                return post(
+                    "assessment_coordination.transfer",
+                    name=target,
+                    action=action,
+                    version=version,
+                    request_id=str(uuid4()),
+                    **kwargs,
+                )
+
+            team = event(
+                "invite",
+                report["rows"][0]["team"]["version"],
+                key=key,
+                patient=patient,
+                discipline="作业治疗",
+                note="请反馈",
+            )
+            frappe.set_user(therapist)
+            self.assertIn(
+                name, [r["name"] for r in rpc("assessment_coordination.inbox")["pending"]]
+            )
+            stale = team["version"]
+            team = event("reply", stale, note="反馈意见")
+            with self.assertRaises(frappe.ValidationError):
+                event("reply", stale, note="重复反馈")
+            opened = rpc("assessment_workbench_api.get_workspace", name=name)
+            values = dict(
+                name=name,
+                assessed_at=str(frappe.utils.now_datetime()),
+                conclusion="隔离评估",
+                responses=[dict(idx=1, answered=1, score=2)],
+            )
+            draft = post_fields(
+                "assessment_workbench_api.save_draft",
+                expected_modified=str(opened["task"]["modified"]),
+                **values,
+            )
+            team = rpc("assessment_coordination.task_state", name=name)
+            team = event(
+                "issue",
+                team["version"],
+                note="设备故障",
+                reason="人员或设备不可用",
+                plan="等待处理",
+            )
+            self.assertEqual(
+                rpc("assessment_workbench_api.get_workspace", name=name)["coordination"]["issue"],
+                "人员或设备不可用",
+            )
+            frappe.set_user(doctor.user_id)
+            report = rpc("initial_assessment.report", key=key, patient=patient)
+            self.assertIn("异常待处理", report["checks"][0])
+            self.assertEqual(report["rows"][0]["team"]["events"][1]["note"], "反馈意见")
+            frappe.set_user(therapist)
+            values["expected_modified"] = str(draft["task"]["modified"])
+            with self.assertRaisesRegex(frappe.ValidationError, "异常"):
+                post_fields("assessment_workbench_api.submit", **values)
+            team = event("resolve", team["version"], note="已恢复")
+            frappe.set_user(leads[1])
+            with self.assertRaises(frappe.PermissionError):
+                rpc("assessment_coordination.candidates", name=name)
+            frappe.set_user(leads[0])
+            queue = rpc("assessment_coordination.department")
+            row = next(r for r in queue["rows"] if r["name"] == name)
+            self.assertIn(
+                leads[2], [r["value"] for r in rpc("assessment_coordination.candidates", name=name)]
+            )
+
+            def current():
+                return next(
+                    r
+                    for r in rpc("assessment_coordination.department")["rows"]
+                    if r["name"] == name
+                )
+
+            transfer("offer", row["version"], receiver=leads[2], note="调整排班")
+            transfer("cancel", current()["version"], note="撤回重排")
+            self.assertFalse(current()["transfer"])
+            transfer("offer", current()["version"], receiver=leads[2], note="调整排班")
+            frappe.set_user(leads[2])
+            hand = next(
+                r for r in rpc("assessment_coordination.inbox")["transfers"] if r["task"] == name
+            )
+            transfer("decline", hand["version"], hand["name"], note="当日请假")
+            frappe.set_user(leads[0])
+            transfer("offer", current()["version"], receiver=leads[2], note="调整排班")
+            frappe.set_user(therapist)
+            self.assertTrue(
+                rpc("assessment_workbench_api.get_workspace", name=name)["coordination"]["transfer"]
+            )
+            with self.assertRaisesRegex(frappe.ValidationError, "交接"):
+                post_fields("assessment_workbench_api.save_draft", **values)
+            frappe.set_user(leads[2])
+            hand = next(
+                r for r in rpc("assessment_coordination.inbox")["transfers"] if r["task"] == name
+            )
+            transfer("accept", hand["version"], hand["name"])
+            opened = rpc("assessment_workbench_api.get_workspace", name=name)
+            self.assertTrue(opened["capabilities"]["can_edit"])
+            self.assertEqual(opened["task"]["total_score"], 2)
+            frappe.set_user(therapist)
+            with self.assertRaises(frappe.PermissionError):
+                rpc("assessment_coordination.task_state", name=name)
+        finally:
+            frappe.db.rollback(save_point="initial_team")
             frappe.set_user(doctor.user_id)
         frappe.db.savepoint("initial_self")
         try:

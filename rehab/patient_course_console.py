@@ -147,7 +147,7 @@ def save_goal(data):
     value = access.payload(data, ("patient","encounter_key","episode","request","goal"))
     _visit(value["patient"], value["encounter_key"], write=True)
     content = access.payload(value["goal"], ("title","goal_type","description","baseline","method","due_on",
-                                             "baseline_observation","target"))
+                                             "baseline_observation","target","initial_problem"))
     content = dict(content, responsible=frappe.session.user)
     return clinical.command("goal_save", value["request"], dict(patient=value["patient"],
         encounter=value["encounter_key"], episode=access.text(value["episode"]), content=content))

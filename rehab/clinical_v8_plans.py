@@ -42,12 +42,15 @@ def baseline(reference,patient,encounter):
 
 def normalize_goal(value,patient,encounter,episode,complete=False):
     value=dict(value)
-    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target'}:frappe.throw('目标包含不可编辑字段。')
+    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target','initial_problem'}:frappe.throw('目标包含不可编辑字段。')
     value['title']=S.rule(text,value.get('title',''),'目标名称',True,160)
     if value.get('goal_type') not in ('Short Term','Long Term'):frappe.throw('请选择短期或长期目标。')
     for key,label in [('description','目标描述'),('method','评价方式'),('baseline_observation','基线表现'),('target','经临床确认的目标表现')]:value[key]=S.rule(text,value.get(key,''),label,complete,4000)
     if value.get('baseline'):value['baseline_evidence']=baseline(value['baseline'],patient,encounter)
     elif complete:frappe.throw('请关联本次就诊的基线报告。')
+    if "initial_problem" in value:
+        from rehab.initial_assessment import goal_source
+        value["initial_problem"]=goal_source(patient,encounter,value["initial_problem"],value.get("baseline"))
     if value.get('responsible'):S.staff(value['responsible'],patient,encounter)
     elif complete:frappe.throw('请明确目标责任人。')
     if value.get('due_on'):

@@ -162,6 +162,9 @@ def check_link(doc, visit_doc):
 
 
 def summary(kind, name, doc, lock=False):
+    if kind=="initial_report":
+        from rehab.initial_assessment import chart_source
+        return chart_source(doc,name,lock)
     if kind == "assessment":
         require_fields(
             TASK,
@@ -251,6 +254,10 @@ def summary(kind, name, doc, lock=False):
 
 
 def lookup(doc, kind):
+    if kind=="initial_report":
+        from rehab.initial_assessment import chart_source
+        current=chart_source(doc)
+        return [current] if current else []
     field = "inpatient_record" if doc.doctype == station.V.IP else "patient_encounter"
     filters = {"patient": doc.patient, "company": doc.company, field: doc.name}
     if kind == "assessment":

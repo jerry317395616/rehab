@@ -247,6 +247,11 @@ def get_workspace(name):
     access(detail=True,own_task=name); doc = A._read_task(name)
     related = _related_tasks(doc)
     data = A._task_result(doc)
+    if data["capabilities"]["can_edit"] and (doc.get("patient_encounter") or doc.get("inpatient_record")):
+        from rehab.assessment_coordination import state
+        team=state(doc)
+        data.update(coordination=dict(issue=team["issue"]["reason"] if team["issue"] else "",
+                                     transfer=bool(team["transfer"]),consult=bool(team["invite"])))
     data.update(related_tasks=related, identity=identity(doc), timezone=get_system_timezone(), now=str(now_datetime()))
     return data
 

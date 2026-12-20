@@ -454,6 +454,9 @@ def _editable_task(name, expected_modified, capability):
 
 def _save_result(name, responses, conclusion, recommendations, expected_modified, submit, assessed_at=None):
     doc = _editable_task(name, expected_modified, "can_submit" if submit else "can_edit")
+    if doc.get("patient_encounter") or doc.get("inpatient_record"):
+        from rehab.assessment_coordination import guard_save
+        guard_save(doc, submit)
     responses = _json_list(responses, "评估评分")
     from rehab.assessment_runtime import calculate, serialized
     ordered, total, rule_result = _rule(calculate, doc, responses, complete=submit)
