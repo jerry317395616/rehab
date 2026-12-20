@@ -1354,6 +1354,50 @@ class WorkstationTests(unittest.TestCase):
         (goal,) = rpc("doctor_pathway.workspace", **path)["goals"]
         self.assertEqual(goal["initial_problem"]["number"],link["number"])
         self.assertEqual(goal["initial_problem"]["score"],2)
+        report = rpc("assessment_progress.view", patient=patient, key=key)
+        self.assertEqual(report["groups"][0]["goals"][0]["name"], goal["name"])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("assessment_progress.view", patient=patient + "bad", key=key)
+        ref = rpc("physician_chart.references", patient=patient, key=key, kind="progress")["rows"][
+            0
+        ]
+        self.assertEqual(ref["name"], base)
+        self.assertIn("2 分", ref["body"])
+        from rehab import assessment_progress
+
+        with (
+            patch("rehab.assessment_report_api.options", return_value={"can_print": True}),
+            patch.object(assessment_progress, "_goal_data", return_value=[]),
+        ):
+            g = rpc("assessment_progress.view", patient=patient, key=key)["groups"][0]
+            with self.assertRaises(frappe.ValidationError):
+                post(
+                    "assessment_progress.prepare",
+                    patient=patient,
+                    key=key,
+                    id=g["id"],
+                    stamp="stale",
+                    request_id=str(uuid4()),
+                )
+            result = post(
+                "assessment_progress.prepare",
+                patient=patient,
+                key=key,
+                id=g["id"],
+                stamp=g["stamp"],
+                request_id=str(uuid4()),
+            )
+            self.assertEqual(result["groups"][0]["stamp"], g["stamp"])
+        with patch("rehab.assessment_report_api.options", return_value={"can_print": False}):
+            with self.assertRaises(frappe.PermissionError):
+                post(
+                    "assessment_progress.prepare",
+                    patient=patient,
+                    key=key,
+                    id=report["groups"][0]["id"],
+                    stamp=report["groups"][0]["stamp"],
+                    request_id=str(uuid4()),
+                )
         item = dict(
             therapy_type=project["value"],
             sessions=1,
@@ -1564,6 +1608,19 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(
                 rpc("doctor_pathway.workspace", **path)["goals"][0]["evaluation"]["observation"],
                 stage,
+            )
+            reviewed = rpc("assessment_progress.view", patient=patient, key=key)
+            check = [
+                g
+                for series in reviewed["groups"]
+                for g in series["goals"]
+                if g["name"] == goal["name"]
+            ]
+            self.assertEqual(check[0]["observed"], stage)
+            self.assertEqual(check[0]["outcome"], "Achieved")
+            linked = rpc("assessment_progress.view", **path)
+            self.assertIn(
+                assessment["name"], [p["name"] for g in linked["groups"] for p in g["points"]]
             )
             return assessment
 
@@ -2386,6 +2443,11 @@ class WorkstationTests(unittest.TestCase):
         results = rpc(workbench + "get_tasks", **mine, view="results")["tasks"]
         self.assertEqual(len(results), expected_count)
         self.assertIn((task_id, "Completed"), [(row["name"], row["status"]) for row in results])
+        analysis = rpc("assessment_progress.view", patient=patient, anchor=task_id)
+        self.assertIn(task_id, [p["name"] for g in analysis["groups"] for p in g["points"]])
+        self.assertFalse(any(g["goals"] for g in analysis["groups"]))
+        with self.assertRaises(frappe.PermissionError):
+            rpc("assessment_progress.view", patient=patient + "wrong", anchor=task_id)
 
         frappe.set_user(doctor.user_id)
         history = rpc("doctor_workstation.get_context", key=key)["assessment_history"]

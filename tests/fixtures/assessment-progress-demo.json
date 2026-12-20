@@ -1,0 +1,141 @@
+{
+  "purpose": "仅限隔离验收，非临床量表，不得用于患者或生产站",
+  "title": "综合功能评估（模拟）",
+  "min": 0,
+  "max": 20,
+  "labels": [
+    "上肢活动",
+    "坐位控制",
+    "平衡能力",
+    "日常活动",
+    "移动能力",
+    "耐力"
+  ],
+  "rules": {
+    "direction": "HigherBetter",
+    "total_mode": "Dimensions",
+    "minimum_answered": 6,
+    "missing": "Require",
+    "dimensions": [
+      {
+        "id": "demo1",
+        "label": "上肢活动",
+        "items": [
+          "上肢活动"
+        ],
+        "weight": "1"
+      },
+      {
+        "id": "demo2",
+        "label": "坐位控制",
+        "items": [
+          "坐位控制"
+        ],
+        "weight": "1"
+      },
+      {
+        "id": "demo3",
+        "label": "平衡能力",
+        "items": [
+          "平衡能力"
+        ],
+        "weight": "1"
+      },
+      {
+        "id": "demo4",
+        "label": "日常活动",
+        "items": [
+          "日常活动"
+        ],
+        "weight": "1"
+      },
+      {
+        "id": "demo5",
+        "label": "移动能力",
+        "items": [
+          "移动能力"
+        ],
+        "weight": "1"
+      },
+      {
+        "id": "demo6",
+        "label": "耐力",
+        "items": [
+          "耐力"
+        ],
+        "weight": "1"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "day": "11-03",
+      "stage": "Initial",
+      "values": [
+        9,
+        12,
+        7,
+        10,
+        8,
+        6
+      ],
+      "total": 52
+    },
+    {
+      "day": "11-10",
+      "stage": "Interim",
+      "values": [
+        11,
+        13,
+        10,
+        12,
+        10,
+        8
+      ],
+      "total": 64
+    },
+    {
+      "day": "11-17",
+      "stage": "Interim",
+      "values": [
+        12,
+        14,
+        10,
+        13,
+        13,
+        9
+      ],
+      "total": 71
+    },
+    {
+      "day": "11-24",
+      "stage": "Interim",
+      "values": [
+        13,
+        15,
+        11,
+        12,
+        11,
+        9
+      ],
+      "total": 71
+    },
+    {
+      "day": "12-01",
+      "stage": "Final",
+      "values": [
+        15,
+        16,
+        14,
+        15,
+        14,
+        11
+      ],
+      "total": 85
+    }
+  ],
+  "expected": {
+    "delta": 33,
+    "change": "改善"
+  }
+}

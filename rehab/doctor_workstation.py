@@ -387,12 +387,12 @@ def get_context(key):
     can_open=bool(has_identity and S.doctor() and quiet(lambda:source(key,active=True),validation=True))
     history=[]
     if A.can("Rehab Assessment Task","read"):
-        from rehab.assessment_api import _read_task,_public_task
+        from rehab.assessment_progress import overview_point
         order_by = "assessed_at desc,creation desc" if A.fields("Rehab Assessment Task", ["assessed_at"]) else "creation desc"
-        for row in A.query("Rehab Assessment Task",fields=["name"],filters={"patient":doc.patient,"company":doc.company,"status":"Completed"},order_by=order_by,limit=21):
-            task=quiet(lambda:_public_task(_read_task(row.name)))
+        for row in A.query("Rehab Assessment Task",fields=["name"],filters={"patient":doc.patient,"company":doc.company,"status":"Completed","docstatus":1},order_by=order_by,limit=21):
+            task=quiet(lambda:overview_point(row.name,doc),validation=True)
             if task:
-                history.append(overview.assessment_point(task))
+                history.append(task)
     from rehab.intake_review import allergy
     risk_source = quiet(lambda: allergy(doc)) if has_identity and S.doctor() else None
     return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc, has_identity),

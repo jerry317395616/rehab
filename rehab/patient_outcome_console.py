@@ -51,8 +51,10 @@ def assessment_row(name, episode, linked):
         "section": "assessments", "source_name": name, "status": ["in", ["Active", "Pending"]]
     }):
         return None
+    from rehab import assessment_progress
+    version=doctors.quiet(lambda:assessment_progress._observe(name,doc.patient,doc.company,episode.encounter_key,False),validation=True)
     public = assessment_api._public_task(doc)
-    return {**{key: public.get(key) for key in (
+    return {"series_key":version["token"] if version else None,**{key: public.get(key) for key in (
         "name", "stage", "template_name_snapshot", "assessment_template", "assessed_at",
         "total_score", "scale_min", "scale_max", "conclusion", "template_digest", "score_algorithm",
     )}, "linked": linked, "validity":marker(doc.name)["status"]}

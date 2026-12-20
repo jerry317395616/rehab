@@ -162,6 +162,9 @@ def check_link(doc, visit_doc):
 
 
 def summary(kind, name, doc, lock=False):
+    if kind=="progress":
+        from rehab import assessment_progress
+        return assessment_progress.references(doc,name,lock)
     if kind=="initial_report":
         from rehab.initial_assessment import chart_source
         return chart_source(doc,name,lock)
@@ -254,6 +257,9 @@ def summary(kind, name, doc, lock=False):
 
 
 def lookup(doc, kind):
+    if kind=="progress":
+        from rehab import assessment_progress
+        return assessment_progress.references(doc)
     if kind=="initial_report":
         from rehab.initial_assessment import chart_source
         current=chart_source(doc)
