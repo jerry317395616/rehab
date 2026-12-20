@@ -139,7 +139,7 @@ def validate_item(item,patient,encounter,company,complete,*,lock=False):
             _assessment_plan(patient,encounter,item,lock)
             S.rule(S.text,item.get('notes',''),'评估临床目的')
         return dict(item)
-    if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
+    if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label','plan_ref'}:frappe.throw('医嘱项目包含不可编辑字段。')
     value=dict(item)
     if value.get('team') not in (None, ''):
         S.rule(S.text, value['team'], '原建议接收组', False, 140)
@@ -164,13 +164,16 @@ def validate_item(item,patient,encounter,company,complete,*,lock=False):
     if value.get('assigned_therapist'):
         S.staff(value['assigned_therapist'],patient,encounter,company)
         if 'Rehab Therapist' not in S.V.live_roles(value['assigned_therapist']):S.deny('指定人员须为有效康复治疗师。')
+    if 'plan_ref' in value:
+        from rehab.plan_execution import source
+        source(value,patient,encounter,company,complete,lock)
     return value
 
 
 def duplicate_preview(data, *, lock=False):
     doc=S.read(data['name'],kind='OrderDraft');version(doc,data['expected_modified']);content=json.loads(doc.content_json)
     visit = S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
-    result=[];seen={}
+    result=[];seen={};sourced=set()
     from rehab.assessment_packages import check_order
     check_order(visit, content.get('items'),lock)
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
@@ -182,7 +185,14 @@ def duplicate_preview(data, *, lock=False):
             continue
         key=digest([item['therapy_type'],item.get('order_item'),item['start_date'],item['end_date'],item['sessions'],item['prescription']])
         candidates=[]
+        if item.get("plan_ref"):
+            ref=item["plan_ref"]
+            pos=ref["plan"],ref["line"]
+            if pos in sourced:frappe.throw("同一方案项目不能在清单中重复开立。")
+            sourced.add(pos)
         if key in seen:
+            if item.get("plan_ref") or result[seen[key]]["item"].get("plan_ref"):
+                frappe.throw("方案项目与待开清单重复，请核对后保留一条。")
             result.append(dict(index=i,duplicate_of=seen[key],action='Reuse Batch Row',item=item,candidates=[]));continue
         seen[key]=i
         query={'patient':doc.patient,'company':doc.company,'therapy_type':item['therapy_type'],'status':['in',['Pending Review','Awaiting Signature','Authorized']],
@@ -363,7 +373,11 @@ def command(action,data,request):
                     W.issue_by_physician(actual.name)
                 name=actual.name
             created[i]=name;results.append(dict(index=i,name=name,action=row['action'],status=frappe.db.get_value("Rehab Order",name,"status")));refs.append(dict(kind='order',name=name))
-            if doc.patient_episode:S.E.add_source(doc.patient_episode,'orders',name,str(uuid5(NAMESPACE_URL,request+':'+name)),evidence='本疗程医嘱开立或明确引用原医嘱',confirmed=True)
+            if item.get("plan_ref"):
+                from rehab.plan_execution import link_order
+                if doc.patient_episode and doc.patient_episode!=item["plan_ref"]["episode"]:S.deny()
+                link_order(item,name,request)
+            elif doc.patient_episode:S.E.add_source(doc.patient_episode,'orders',name,str(uuid5(NAMESPACE_URL,request+':'+name)),evidence='本疗程医嘱开立或明确引用原医嘱',confirmed=True)
         pending=any(r.get("review_required") for r in previewed["rows"])
         value['native_orders']=results;S.edit(doc,data['expected_modified'],value,'Order Sources Created')
         doc.status='Pending Review' if pending else 'Completed'

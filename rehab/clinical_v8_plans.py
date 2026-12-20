@@ -62,6 +62,7 @@ def normalize_goal(value,patient,encounter,episode,complete=False):
     if value.get('parent'):
         parent=S.read(value['parent'],kind='Goal')
         if (parent.patient,parent.encounter_key,parent.patient_episode)!=(patient,encounter,episode or None):S.deny('上级目标不属于本疗程。')
+        if parent.status=='Superseded' or (value.get("due_on") and getdate(value["due_on"])>getdate(json.loads(parent.content_json)["due_on"])):frappe.throw("上级目标已被替代，或短期目标期限超出长期目标。")
         if json.loads(parent.content_json)['goal_type']!='Long Term' or value['goal_type']!='Short Term':frappe.throw('短期目标只可关联本疗程的长期上级目标。')
     return value
 
@@ -75,14 +76,14 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
         value['clinical_note']=S.rule(text,value.get('clinical_note',''),'方案说明',False,10000)
     items=S.rule(rows,value.get('items',[]),'治疗项目',50,complete)
     for row in items:
-        if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose'}:frappe.throw('治疗项目配置字段无效。')
+        if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose','goal_ids'}:frappe.throw('治疗项目配置字段无效。')
         if row.get('therapy_type'):
             if not S._visible_link('Therapy Type',row['therapy_type']):S.deny()
         elif complete:frappe.throw('请逐项选择治疗项目。')
         if complete:
             for key,label in [('frequency','频次'),('resource','资源与资质要求'),('purpose','临床目的')]:S.rule(text,row.get(key,''),label,True,2000)
             if row.get('responsible_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请逐项目明确实际执行岗位。')
-            if not isinstance(row.get('sessions'),int) or not 1<=row['sessions']<=10000:frappe.throw('计划次数须为1至10000的整数。')
+            if type(row.get('sessions')) is not int or not 1<=row['sessions']<=10000:frappe.throw('计划次数须为1至10000的整数。')
         if row.get('team'):
             if patient:
                 native=S.context(patient,encounter,episode);S.V.team_metadata(row['team'],native.company)
@@ -92,6 +93,8 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
             order=S.evidence(dict(doctype='Rehab Order',name=row['reuse_order']),patient,encounter,complete=False)
             actual=frappe.get_doc('Rehab Order',order['name'])
             if actual.therapy_type!=row['therapy_type'] or actual.status not in ('Pending Review','Awaiting Signature','Authorized'):frappe.throw('复用医嘱须项目一致且为本次未关闭版本。')
+    from rehab.plan_link_rules import line_goals
+    S.rule(line_goals,value.get('goals') or [],items)
     require_active([row.get('therapy_type') for row in items])
     if value.get('starts_on') and value.get('ends_on'):
         start,end=getdate(value['starts_on']),getdate(value['ends_on'])
@@ -112,6 +115,18 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
             if complete and goal.status=='Superseded':frappe.throw('目标已有后继版本，请核对当前目标后再提交方案。')
             if complete:baseline(json.loads(goal.content_json).get('baseline'),patient,encounter)
     return value
+
+
+def _check_predecessor(doc):
+    if not doc.previous_record:
+        return
+    prior = S.read(doc.previous_record, lock=True, kind="Plan")
+    if (prior.company, prior.patient, prior.encounter_key, prior.patient_episode) != (
+        doc.company, doc.patient, doc.encounter_key, doc.patient_episode
+    ):
+        S.deny()
+    if prior.status != "Effective":
+        frappe.throw("原方案当前未生效，请先核对原方案状态。")
 
 
 def validate_saved_plan(doc, patient, encounter, episode):
@@ -228,13 +243,16 @@ def command(action,data,request):
         else:doc=S.create(kind,value['title'],value,visit.company,patient,encounter,episode,previous=data.get('previous'),responsible=value.get('responsible') or value.get('physician',''))
     elif action=='plan_submit':
         if doc.kind!='Plan':S.deny()
+        _check_predecessor(doc)
         validate_saved_plan(doc,patient,encounter,episode)
         if doc.previous_record:
             check=preview('impact',dict(name=doc.previous_record,content=json.loads(doc.content_json)));S.V.validate_token(check['token'],data['token'])
         S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='plan_review':
         if doc.kind!='Plan':S.deny()
-        if data['decision']=='approve':validate_saved_plan(doc,patient,encounter,episode)
+        if data['decision']=='approve':
+            _check_predecessor(doc)
+            validate_saved_plan(doc,patient,encounter,episode)
         S.review(doc,data['expected_modified'],data['decision'],data['note'])
     elif action=='goal_evaluate':
         if not S.doctor() or doc.kind!='Goal':S.deny()

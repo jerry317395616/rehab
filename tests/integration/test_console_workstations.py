@@ -1112,6 +1112,7 @@ class WorkstationTests(unittest.TestCase):
                 ),
             ),
         )
+        source_line = dict(item)
         data = dict(
             key=key, source_modified=current["context"]["modified"], items=[item], request_id=str(uuid4())
         )
@@ -1408,6 +1409,7 @@ class WorkstationTests(unittest.TestCase):
             purpose="隔离验收",
             resource="项目资质",
             frequency="每天一次",
+            goal_ids=[goal["name"]],
         )
         plan = dict(
             title="隔离方案",
@@ -1651,8 +1653,44 @@ class WorkstationTests(unittest.TestCase):
                 reviewer=second_doctor.user_id,
                 request=str(uuid4()),
             )
+            if turn:
+
+                def change_prior(action, modified):
+                    check = dict(**path, name=current["name"], action=action, modified=modified)
+                    impact = rpc("plan_execution.preview", **check)
+                    return post(
+                        "plan_execution.transition",
+                        **check,
+                        token=impact["token"],
+                        note="修订中状态核对",
+                        confirmed=True,
+                        request=str(uuid4()),
+                    )
+
+                paused = change_prior("pause", current["modified"])
+                with self.assertRaises(frappe.ValidationError):
+                    change_prior("terminate", paused["modified"])
+                frappe.set_user(second_doctor.user_id)
+                with self.assertRaises(frappe.ValidationError):
+                    post(
+                        "doctor_pathway.change",
+                        **path,
+                        action="plan_review",
+                        name=saved_plan["name"],
+                        modified=submitted["modified"],
+                        decision="approve",
+                        note="核对中",
+                        request=str(uuid4()),
+                    )
+                frappe.set_user(doctor.user_id)
+                self.assertEqual(change_prior("resume", paused["modified"])["status"], "Effective")
             frappe.set_user(second_doctor.user_id)
-            pending = rpc("doctor_pathway.workspace", **path)["plans"][0]
+            pending = next(
+                row
+                for row in rpc("doctor_pathway.workspace", **path)["plans"]
+                if row["name"] == saved_plan["name"]
+            )
+            self.assertEqual(pending["status"], "Pending Review")
             self.assertTrue(pending["reviewable"])
             decision = post(
                 "doctor_pathway.change",
@@ -1681,6 +1719,12 @@ class WorkstationTests(unittest.TestCase):
                 evaluation={"assessment": base},
                 request=str(uuid4()),
             )
+        frappe.db.savepoint("active_plan")
+        try:
+            self._plan_cycle(path, source_line, second_doctor.user_id)
+        finally:
+            frappe.db.rollback(save_point="active_plan")
+            frappe.set_user(doctor.user_id)
         arguments = dict(
             **source,
             episode=episode["name"],
@@ -2087,6 +2131,105 @@ class WorkstationTests(unittest.TestCase):
         finally:
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
+
+    def _plan_cycle(self, path, treatment, reviewer):
+        doctor = frappe.session.user
+
+        def current():
+            return next(
+                p
+                for p in rpc("doctor_pathway.workspace", **path)["plans"]
+                if p["status"] != "Superseded"
+            )
+
+        def act(op, plan):
+            params = dict(**path, action=op, name=plan["name"], modified=plan["modified"])
+            view = rpc("plan_execution.preview", **params)
+            args = dict(
+                **params,
+                token=view["token"],
+                confirmed=True,
+                request=str(uuid4()),
+                note="隔离状态核对",
+            )
+            result = post("plan_execution.transition", **args)
+            self.assertEqual(result, post("plan_execution.transition", **args))
+            return result["status"]
+
+        plan = current()
+        self.assertEqual(plan["content"]["items"][0]["goal_ids"], plan["content"]["goals"])
+        ref = dict(plan=plan["name"], episode=path["episode"], line=1, modified=plan["modified"])
+
+        def save(src):
+            row = dict(treatment, plan_ref=src, overlap_reason="隔离测试不同范围")
+            return post(
+                "doctor_workstation.save_draft",
+                key=path["key"],
+                source_modified=rpc("doctor_workstation.get_context", key=path["key"])["context"][
+                    "modified"
+                ],
+                items=[row],
+                request_id=str(uuid4()),
+            )
+
+        def preview(draft):
+            return post(
+                "doctor_workstation.preview_submit", name=draft["name"], modified=draft["modified"]
+            )
+
+        def confirm(view):
+            return post("doctor_workstation.confirm", token=view["token"], request_id=str(uuid4()))
+
+        with self.assertRaises(frappe.PermissionError):
+            save(dict(ref, episode="different"))
+        with self.assertRaises(frappe.ValidationError):
+            save(dict(ref, line=0))
+        draft = save(ref)
+        view = preview(draft)
+        frappe.set_user(reviewer)
+        with self.assertRaises(frappe.PermissionError):
+            act("pause", plan)
+        frappe.set_user(doctor)
+        self.assertEqual(act("pause", plan), "Suspended")
+        with self.assertRaises(frappe.ValidationError):
+            confirm(view)
+        suspended = current()
+        with self.assertRaises(frappe.ValidationError):
+            save(dict(ref, modified=suspended["modified"]))
+        self.assertEqual(act("resume", suspended), "Effective")
+        ref["modified"] = current()["modified"]
+        active = save(ref)
+        result = confirm(preview(active))
+        order = result["results"][0]["name"]
+        self.assertTrue(
+            frappe.db.exists(
+                "Rehab Patient Episode Link",
+                dict(episode=path["episode"], source_name=order, section="orders", status="Active"),
+            )
+        )
+        linked = current()
+        self.assertEqual(linked["content"]["items"][0]["linked"]["name"], order)
+        with self.assertRaises(frappe.ValidationError):
+            preview(save(ref))
+        impact = rpc(
+            "plan_execution.preview",
+            **path,
+            action="pause",
+            name=linked["name"],
+            modified=linked["modified"],
+        )
+        self.assertEqual(impact["orders"][0]["name"], order)
+        before = frappe.db.get_value("Rehab Order", order, "status")
+        frappe.db.savepoint("cycle_terminal")
+        try:
+            self.assertEqual(act("complete", linked), "Completed")
+            with self.assertRaises(frappe.ValidationError):
+                act("pause", current())
+        finally:
+            frappe.db.rollback(save_point="cycle_terminal")
+        self.assertEqual(act("terminate", linked), "Exited")
+        self.assertEqual(frappe.db.get_value("Rehab Order", order, "status"), before)
+        self.assertIn("Plan Terminated", [e["action"] for e in current()["history"]])
 
     def _device_capture(self, name, therapist):
         from rehab import assessment_capture as cap

@@ -128,6 +128,8 @@ def _outline(row):
     )
     if row.kind == "Goal":
         result.update(
+            goal_type=value.get("goal_type"),
+            parent=value.get("parent"),
             target=value.get("target"),
             due_on=value.get("due_on"),
             baseline=value.get("baseline"),
@@ -176,10 +178,13 @@ def _outline(row):
                     "ends_on",
                     "review_on",
                     "reuse_order",
+                    "goal_ids",
                 )
             }
             for item in value.get("items", [])
         ]
+        from rehab.plan_execution import annotate
+        annotate(row,result)
         custom = False
         for ref in value.get("evaluations") or []:
             if isinstance(ref, dict) and ref.get("pathway_assessment"):
@@ -233,7 +238,7 @@ def _records(doc, key, episode, kind):
             "patient_episode": episode,
             "status": ["!=", "Superseded"]
             if kind == "Goal"
-            else ["in", ["Draft", "Returned", "Effective", "Superseded", "Pending Review"]],
+            else ["in", ["Draft", "Returned", "Effective", "Superseded", "Pending Review", "Suspended","Completed","Exited"]],
         },
         pluck="name",
         order_by="modified desc",
