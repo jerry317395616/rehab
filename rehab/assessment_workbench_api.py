@@ -18,9 +18,14 @@ def allowed(dt, fields):
     return bool(frappe.has_permission(dt, 'read') and fields_allowed(dt, fields))
 
 
-def access(detail=False):
-    from rehab.console_menu import ASSESSMENT, require_workstation
-    require_workstation(ASSESSMENT)
+def access(detail=False, own_task=None):
+    from rehab.console_menu import ASSESSMENT, DOCTOR_WORKSTATION, require_workstation
+    if own_task and "Rehab Physician" in A._roles() and frappe.db.exists(A.TASK, {
+        "name":text(own_task,"评估任务"), "assigned_to":frappe.session.user, "assigned_role":"Rehab Physician"
+    }):
+        require_workstation(DOCTOR_WORKSTATION)
+    else:
+        require_workstation(ASSESSMENT)
     A._require_access()
     if not allowed(A.TASK, DETAIL_FIELDS if detail else QUEUE_FIELDS) or not allowed('Patient', {'patient_name'}):
         A._deny('当前账号未获授权读取评估工作台所需的患者或评估字段。')
@@ -125,13 +130,58 @@ def get_queue(search='', view='pending', scope='visible', patient='', company=''
 
 
 @business_whitelist()
-def get_tasks(patient, search='', view='pending', scope='visible', company='', department='', stage='', page=1):
+def get_tasks(patient, search='', view='pending', scope='visible', company='', department='', stage='', page=1, layout=''):
+    if layout:
+        return _queue_page(patient, search, view, scope, company, department, stage, page, layout)
     access(); page = page_number(page)
     filters = {**base_filters(scope, patient, company, department, stage), **view_filters(view)}
     fields = [f for f in A.LIST_FIELDS if f in QUEUE_FIELDS or f in ('name', 'modified')]
     rows = query(fields, filters, text(search, '检索词', 100), order_by='submitted_at desc, name desc' if view in ('results', 'completed') else 'due_date asc, name asc',
                  start=(page-1)*PAGE_SIZE, limit_page_length=PAGE_SIZE+1)
     return dict(tasks=rows[:PAGE_SIZE], page=page, has_more=len(rows)>PAGE_SIZE)
+
+
+def _queue_page(patient, search, view, scope, company, department, stage, page, layout):
+    access()
+    if layout not in ("patient", "task"):
+        frappe.throw("请选择患者或任务视图。")
+    base = base_filters(scope, patient, company, department, stage)
+    page = page_number(page)
+    search = text(search, "检索词", 100)
+    counts = {k: _count(base, k, search) for k in ("pending", "progress", "completed", "overdue")}
+    filters = {**base, **view_filters(view)}
+    fields = [f for f in A.LIST_FIELDS if f in QUEUE_FIELDS or f in ("name", "modified")]
+    start = (page-1)*PAGE_SIZE
+    order = "submitted_at desc, name desc" if view in ("results", "completed") else "due_date asc, name asc"
+    if layout == "task":
+        entries = query(fields, filters, search, order_by=order, start=start, limit_page_length=PAGE_SIZE+1)
+        return dict(tasks=entries[:PAGE_SIZE], has_more=len(entries)>PAGE_SIZE, page=page, counts=counts, date=nowdate())
+    groups = query(["patient", {"MIN":"due_date","as":"first_due"}, {"MAX":"submitted_at","as":"last_done"}],
+                   filters, search, group_by="patient", start=start, limit_page_length=PAGE_SIZE+1,
+                   order_by=("last_done desc" if view in ("results","completed") else "first_due asc")+", patient asc")
+    names = [r.patient for r in groups[:PAGE_SIZE]]
+    rows = []
+    if names:
+        # Aggregate over the full authorized patient scope, independently of paging and the status tab.
+        grouped = query(["patient","status",{"COUNT":"name","as":"amount"}],
+                        {**base, "patient":["in",names]}, group_by="patient,status", order_by=None,
+                        limit_page_length=0)
+        stats = {(r.patient,r.status):int(r.amount) for r in grouped}
+        matched = query(fields, {**filters, "patient":["in",names]}, search, order_by=order, limit_page_length=0)
+        by_patient = {name:[] for name in names}
+        for row in matched:
+            by_patient[row.patient].append(row)
+        for name in names:
+            patients = by_patient[name]
+            if not patients:
+                continue
+            first = next((r for r in patients if r.status=="In Progress"), patients[0])
+            total = sum(stats.get((name,status),0) for status in (*ACTIVE_STATES, "Completed"))
+            rows.append(dict(first, due_date=min((r.due_date for r in patients if r.due_date),default=None),
+                             group_size=len(patients), group_total=total,
+                             group_completed=stats.get((name,"Completed"),0),
+                             titles=list(dict.fromkeys(r.assessment_template for r in patients))[:3]))
+    return dict(tasks=rows, has_more=len(groups)>PAGE_SIZE, counts=counts, page=page, date=nowdate())
 
 
 def identity(task):
@@ -180,8 +230,12 @@ def _related_tasks(doc):
             if any(task.get(k) != doc.get(k) for k in
                    ("patient", "company", "stage", "inpatient_record", "patient_encounter")):
                 continue
+            if doc.assigned_role=="Rehab Physician" and doc.assigned_to==frappe.session.user and (
+                    task.assigned_role!=doc.assigned_role or task.assigned_to!=doc.assigned_to):
+                continue
+            editable = A._capabilities(task)["can_edit"]
             task.apply_fieldlevel_read_permissions()
-            result.append(dict(name=task.name, status=task.status,
+            result.append(dict(name=task.name, status=task.status, can_edit=editable,
                                assessment_template=task.get("template_name_snapshot") or task.assessment_template))
         except (frappe.PermissionError, frappe.DoesNotExistError):
             continue
@@ -190,7 +244,7 @@ def _related_tasks(doc):
 
 @business_whitelist()
 def get_workspace(name):
-    access(detail=True); doc = A._read_task(name)
+    access(detail=True,own_task=name); doc = A._read_task(name)
     related = _related_tasks(doc)
     data = A._task_result(doc)
     data.update(related_tasks=related, identity=identity(doc), timezone=get_system_timezone(), now=str(now_datetime()))
@@ -241,12 +295,12 @@ def assign(patient, company, care_setting, department, stage, due_date, assignme
 
 @business_whitelist(methods=['POST'])
 def save_draft(name,responses,conclusion='',recommendations='',expected_modified=None,assessed_at=None):
-    access(detail=True)
+    access(detail=True,own_task=name)
     return A.save_assessment(name,responses,conclusion,recommendations,expected_modified,assessed_at)
 
 
 @business_whitelist(methods=['POST'])
 def submit(name,responses,conclusion='',recommendations='',expected_modified=None,assessed_at=None):
-    access(detail=True)
+    access(detail=True,own_task=name)
     if not assessed_at: frappe.throw('请填写并确认实际评估时间（医院时间）。')
     return A.submit_assessment(name,responses,conclusion,recommendations,expected_modified,assessed_at)

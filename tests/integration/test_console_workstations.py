@@ -1321,7 +1321,7 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
 
-        self._assess(create, label, key, patient, doctor, therapist, day, now)
+        self._assess(create, label, key, patient, doctor, therapist, day, now, leads=(lead,other_lead))
         # A plan is a clinical proposal. Only the original order should exist after review and revision.
         path = dict(patient=patient, key=key, episode=episode["name"])
         snapshot = rpc("doctor_pathway.workspace", **path)
@@ -1966,7 +1966,93 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
 
-    def _assess(self, create, label, key, patient, doctor, therapist, day, now, stage="Initial", episode=None):
+    def _initial_routes(self,assessment,key,patient,context,doctor,therapist,leads):
+        frappe.db.savepoint("initial_routes")
+        company=doctor.rehab_staff_company
+        try:
+            def issue(item):
+                draft=post("doctor_workstation.save_draft",key=key,source_modified=context["modified"],
+                           items=[item],request_id=str(uuid4()))
+                preview=post("doctor_workstation.preview_submit",name=draft["name"],modified=draft["modified"])
+                return post("doctor_workstation.confirm",token=preview["token"],request_id=str(uuid4()))["results"][0]
+            with self.assertRaises(frappe.ValidationError):
+                issue(dict(assessment,due_date="2099-12-31"))
+            with self.assertRaises(frappe.PermissionError):
+                rpc("assessment_packages.options")
+            self.account(ADMIN)
+            options=rpc("assessment_packages.options")
+            self.assertIn(company,options["companies"])
+            values=dict(company=company,department=doctor.department,title="隔离套餐",stages=["Initial"],
+                        enabled=True,items=[dict(template=assessment["template"],role=THERAPIST,required=True)])
+            package=post("assessment_packages.save",**values,request_id=str(uuid4()))
+            self.assertEqual(package["version"],1)
+            revision=dict(values,id=package["id"],version=1)
+            version2=post("assessment_packages.save",**revision,request_id=str(uuid4()))
+            self.assertEqual(version2["version"],2)
+            with self.assertRaises(frappe.ValidationError):
+                post("assessment_packages.save",**revision,request_id=str(uuid4()))
+            listed=rpc("assessment_packages.listing",company=company)
+            self.assertEqual(sorted(r["version"] for r in listed if r["id"]==package["id"]),[1,2])
+            frappe.set_user(doctor.user_id)
+            catalog=rpc("initial_assessment.picker",key=key)
+            self.assertIn(doctor.department,catalog["departments"])
+            self.assertIn(package["id"],[r["id"] for r in catalog["packages"]])
+            routed={k:v for k,v in assessment.items() if k not in ("role","assignee")}
+            with self.assertRaises(frappe.ValidationError):
+                issue(dict(routed,route_department=doctor.department,package_id=package["id"],package_version=1))
+            order=issue(dict(routed,route_department=doctor.department,package_id=package["id"],package_version=2))
+            self.assertEqual(order["status"],"Effective")
+            preview=post("doctor_workstation.preview_action",name=order["name"],doctype=order["doctype"],
+                         modified=str(frappe.db.get_value(order["doctype"],order["name"],"modified")),
+                         action="stop",reason="隔离撤回")
+            self.assertTrue(preview["summary"]["plan"]["awaiting_department"])
+            with self.assertRaises(frappe.ValidationError):
+                issue(assessment)
+            frappe.set_user(leads[1])
+            with self.assertRaises(frappe.PermissionError):
+                rpc("assessment_routing.candidates",name=order["name"])
+            frappe.set_user(leads[0])
+            inbox=rpc("assessment_routing.inbox")
+            row=next(r for r in inbox["rows"] if r["name"]==order["name"])
+            options=rpc("assessment_routing.candidates",name=row["name"])
+            self.assertIn(therapist,[r["value"] for r in options])
+            command=dict(name=row["name"],modified=row["modified"],assignee=therapist,request_id=str(uuid4()))
+            with self.assertRaises(frappe.PermissionError):
+                post("assessment_routing.assign",**dict(command,assignee=doctor.user_id))
+            assigned=post("assessment_routing.assign",**command)
+            self.assertEqual(assigned,post("assessment_routing.assign",**command))
+            with self.assertRaises(frappe.ValidationError):
+                post("assessment_routing.assign",**dict(command,request_id=str(uuid4())))
+            frappe.set_user(therapist)
+            opened=rpc("assessment_workbench_api.get_workspace",name=assigned["task"])
+            self.assertTrue(opened["capabilities"]["can_edit"])
+            frappe.set_user(doctor.user_id)
+            detail=rpc("doctor_workstation.get_order",name=row["name"],doctype=order["doctype"])
+            self.assertEqual(detail["tasks"][0]["name"],assigned["task"])
+            stop=post("doctor_workstation.preview_action",name=row["name"],doctype=order["doctype"],
+                      modified=row["modified"],action="stop",reason="隔离停止")
+            post("doctor_workstation.confirm",token=stop["token"],request_id=str(uuid4()))
+            self.assertEqual(frappe.db.get_value("Rehab Assessment Task",assigned["task"],"status"),"Cancelled")
+        finally:
+            frappe.db.rollback(save_point="initial_routes")
+            frappe.set_user(doctor.user_id)
+        frappe.db.savepoint("initial_self")
+        try:
+            order=issue(dict(assessment,assignee=doctor.user_id,role=PHYSICIAN))
+            target,=rpc("initial_assessment.mine",key=key)
+            opened=rpc("assessment_workbench_api.get_workspace",name=target["name"])
+            self.assertTrue(opened["capabilities"]["can_submit"])
+            values=dict(name=target["name"],assessed_at=str(frappe.utils.now_datetime()),conclusion="本人评估",
+                        responses=[dict(idx=1,answered=1,score=2)])
+            draft=post_fields("assessment_workbench_api.save_draft",expected_modified=str(opened["task"]["modified"]),**values)
+            final=post_fields("assessment_workbench_api.submit",expected_modified=str(draft["task"]["modified"]),**values)
+            self.assertEqual(final["task"]["status"],"Completed")
+            self.assertEqual(rpc("initial_assessment.mine",key=key),[])
+        finally:
+            frappe.db.rollback(save_point="initial_self")
+            frappe.set_user(doctor.user_id)
+
+    def _assess(self, create, label, key, patient, doctor, therapist, day, now, stage="Initial", episode=None, leads=None):
         # Only the isolated fixture uses Administrator. Exercise the two standalone jobs via RPC.
         frappe.set_user("Administrator")
         parameter = create("Patient Assessment Parameter", assessment_parameter=label + "Question")
@@ -1989,12 +2075,15 @@ class WorkstationTests(unittest.TestCase):
         rule = rpc("doctor_workstation.get_review_requirement", key=key, kind="Assessment", template=template.name)
         self.assertFalse(rule["required"], rule["reason"])
         assessment = dict(
-            kind="Assessment", template=template.name, stage=stage, due_date=str(day),
+            kind="Assessment", template=template.name, stage=stage,
+            due_date=str(now.date() if stage=="Initial" and key.startswith("pe:") else day),
             assignee=therapist, role=THERAPIST, notes="隔离验收初评",
         )
         context = rpc("doctor_workstation.get_context", key=key)["context"]
         if stage == "Initial" and key.startswith("pe:"):
             # Run a separate multi-scale order, then restore the single-scale fixture.
+            if leads:
+                self._initial_routes(assessment,key,patient,context,doctor,therapist,leads)
             frappe.db.savepoint("initial_pair")
             try:
                 frappe.set_user("Administrator")
@@ -2012,6 +2101,10 @@ class WorkstationTests(unittest.TestCase):
                 frappe.set_user(therapist)
                 jobs = rpc("assessment_workbench_api.get_tasks",patient=patient,scope="mine")["tasks"]
                 self.assertEqual(len(jobs), 2)
+                grouped=rpc("assessment_workbench_api.get_tasks",patient=patient,scope="mine",layout="patient")
+                self.assertEqual(len(grouped["tasks"]),1)
+                self.assertEqual(grouped["tasks"][0]["group_total"],2)
+                self.assertEqual(grouped["counts"]["pending"],2)
                 scope = rpc("assessment_workbench_api.get_workspace",name=jobs[0]["name"])["related_tasks"]
                 self.assertEqual({r["name"] for r in scope},{r["name"] for r in jobs})
             finally:

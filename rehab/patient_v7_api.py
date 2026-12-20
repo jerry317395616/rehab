@@ -577,6 +577,8 @@ def assignment_plan(patient, encounter, assignments, stage, due_date):
     if not 1<=len(assignments)<=10: frappe.throw('每人须配置1至10项评估。')
     validate_binding(patient, native.company, setting, native.name if setting=='Inpatient' else None,
                      native.name if setting=='Outpatient' else None, assigning=True)
+    from rehab.assessment_context import require_initial_date
+    require_initial_date(native.name if setting=='Outpatient' else None, stage, due_date)
     existing=[]; missing=[]; seen=set(); versions=[]
     for item in assignments:
         if not isinstance(item,dict) or set(item)!={'template','assignee','role'}:frappe.throw('评估配置字段不完整。')

@@ -18,14 +18,20 @@ def ordered_predicate(user):
     escaped=frappe.db.escape(user)
     task='`tabRehab Assessment Task`'
     encounter=f"case when coalesce({task}.inpatient_record,'')!='' then concat('ip:',{task}.inpatient_record) else concat('pe:',{task}.patient_encounter) end"
-    return f"""exists (select 1 from `tabRehab Clinical Workspace` c
+    routed=f"""exists (select 1 from `tabRehab Clinical Workspace` c
+        join `tabRehab Patient Operation` r on r.target=c.name and r.action='assessment_department_assignment'
+        where c.kind='AssessmentOrder' and (c.author={escaped} or c.reviewer={escaped})
+        and c.patient={task}.patient and c.company={task}.company and c.encounter_key={encounter}
+        and r.patient=c.patient and r.encounter_key=c.encounter_key and r.actor={task}.assigned_by
+        and JSON_UNQUOTE(JSON_EXTRACT(r.extra_json,'$.task'))={task}.name)"""
+    return f"""({routed} or exists (select 1 from `tabRehab Clinical Workspace` c
         join `tabRehab Clinical Workspace Operation` o on o.target=c.name
         and o.action in ('order_review','order_issue') and o.actor=c.reviewer
         where c.kind='AssessmentOrder' and c.author={escaped}
         and c.status in ('Pending Signature','Effective','Cancelled','Completed','Superseded')
         and c.patient={task}.patient and c.company={task}.company
         and c.encounter_key={encounter}
-        and JSON_CONTAINS(o.refs_json,JSON_OBJECT('kind','assessment','name',{task}.name)))"""
+        and JSON_CONTAINS(o.refs_json,JSON_OBJECT('kind','assessment','name',{task}.name))))"""
 
 
 def predicate(user):

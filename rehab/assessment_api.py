@@ -163,8 +163,11 @@ def _capabilities(doc):
     roles = _roles()
     active = doc.status in ACTIVE_STATES and not doc.docstatus
     edit = active and doc.assigned_to == frappe.session.user and doc.assigned_role in roles
-    return {"can_edit": edit, "can_submit": edit,
-            "can_cancel": active and (is_manager(roles=roles) or doc.assigned_by == frappe.session.user and 'Rehab Physician' in roles)}
+    can_cancel = is_manager(roles=roles)
+    if active and not can_cancel and 'Rehab Physician' in roles:
+        from rehab.assessment_routing import reviewer_of
+        can_cancel = doc.assigned_by == frappe.session.user or reviewer_of(doc)
+    return {"can_edit": edit, "can_submit": edit, "can_cancel": active and can_cancel}
 
 
 def _public_task(doc):
@@ -322,7 +325,7 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         _deny("您没有所选科室的读取权限。")
     if stage not in STAGES or care_setting not in CARE_SETTINGS:
         frappe.throw("请选择有效的评估阶段与就诊场景。")
-    from rehab.assessment_context import validate_binding, SCHEMA
+    from rehab.assessment_context import validate_binding
     validate_binding(patient, company, care_setting, inpatient_record, patient_encounter, assigning=True)
     if not due_date:
         frappe.throw("请填写评估到期日期。")
@@ -330,6 +333,8 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         due_date = str(getdate(due_date))
     except (ValueError, TypeError):
         frappe.throw("评估到期日期无效。")
+    from rehab.assessment_context import require_initial_date
+    require_initial_date(patient_encounter, stage, due_date)
     remarks = _rule(validate_note, remarks or "", "派工备注", maximum=2000)
     if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id):
         frappe.throw("请提供有效的派工请求编号。")
@@ -391,6 +396,13 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         if context and (not _rule_fields_allowed() or not _rule_fields_allowed(assignment["assignee"])):
             _deny("派工人及执行人须有权读取量表规则结果。")
         prepared.append((assignment, snapshot, context))
+    return _insert_prepared(patient, company, care_setting, department, stage, due_date, remarks,
+                            request_key, payload_digest, prepared, inpatient_record, patient_encounter)
+
+
+def _insert_prepared(patient, company, care_setting, department, stage, due_date, remarks,
+                     request_key, payload_digest, prepared, inpatient_record, patient_encounter, *, routed=False):
+    from rehab.assessment_context import SCHEMA
     # A savepoint also preserves all-or-nothing behavior when a server caller catches errors.
     frappe.db.savepoint("rehab_assessment_batch")
     tasks = []
@@ -418,7 +430,7 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
                     "assignment_index": index, "assignment_key": digest({"request": request_key, "index": index}),
                     "responses": [{**{k:v for k,v in row.items() if k!='allowed_scores'}, **({'allowed_scores_json':json.dumps(row['allowed_scores'],ensure_ascii=False,sort_keys=True,separators=(',',':'))} if 'allowed_scores' in row else {}), "answered": 0, "score": None} for row in snapshot["parameters"]]})
                 task.insert(ignore_permissions=True)
-                tasks.append(_public_task(task))
+                tasks.append(dict(name=task.name) if routed else _public_task(task))
     except Exception:
         frappe.db.rollback(save_point="rehab_assessment_batch")
         raise

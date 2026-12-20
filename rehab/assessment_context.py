@@ -1,6 +1,7 @@
 """Explicit episode links and actual assessment time; historical records stay unbound."""
 import json
 from rehab.function_access import business_functions
+from contextvars import ContextVar
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
 
@@ -176,8 +177,29 @@ def validate_document(doc, operation):
     if doc.get('context_schema') not in (None, '', SCHEMA):
         frappe.throw('评估就诊信息版本无效。')
     if operation in ('assign', 'save', 'submit'):
-        user = frappe.session.user
+        user = assignment_actor(doc) if operation == "assign" else frappe.session.user
         role = doc.get('assigned_role') if doc.get('assigned_to') == user else None
         validate_binding(doc.patient, doc.company, doc.care_setting, doc.get('inpatient_record'),
                          doc.get('patient_encounter'), user=user, assigning=operation == 'assign', assigned_role=role)
         validate_time(doc, writing=True, require=operation == 'submit' and doc.get('context_schema') == SCHEMA)
+
+
+def require_initial_date(encounter, stage, due_date):
+    """A deadline never authorizes a future outpatient initial assessment."""
+    if not encounter or stage != "Initial":
+        return
+    date = frappe.db.get_value("Patient Encounter", encounter, "encounter_date")
+    if not date or not due_date or getdate(due_date) != getdate(date):
+        frappe.throw("门诊初评要求完成日期须与本次接诊日期一致。")
+    if getdate(date) != getdate():
+        frappe.throw("门诊初评须在本次接诊当天开立或分派，请核对接诊记录。")
+
+
+_inserting = ContextVar("assessment_route_insert",default=None)
+
+def assignment_actor(doc):
+    """A routed insert checks the exact recipient's visit binding, never grants the lead visit access."""
+    expected=_inserting.get()
+    if expected is not None and expected==(doc.request_key,doc.patient,doc.assigned_to,doc.assessment_template,doc.department):
+        return doc.assigned_to
+    return frappe.session.user

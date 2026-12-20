@@ -275,6 +275,7 @@ def get_catalog(keyword="", status="", current=1, page_size=20):
             bounds = total_bounds(content_snapshot(json.loads(doc.content_json), doc.name, doc.version))
         data.append({**row, "title": label, "count": len(body["items"]), "range": bounds})
     return A.no_store(dict(data=data, total=len(rows), can_author=P.writer(),
+                           can_packages=frappe.session.user=="Administrator" or "康复系统管理员" in A.roles(),
                            can_new=P.writer() and A.can(TEMPLATE, "create")))
 
 

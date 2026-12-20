@@ -246,8 +246,11 @@ def workspace_row(doc, visible_orders=None, visible_assessments=None, has_identi
             items = [item for index, item in enumerate(items) if index not in represented]
             if not items:
                 return None
+    if doc.kind=="AssessmentOrder" and doc.status=="Effective" and items[0].get("route_department"):
+        from rehab.assessment_routing import receipt
+        row["awaiting_department"]=not bool(receipt(doc.name))
     summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
-                      "template", "stage", "due_date")
+                      "template", "stage", "due_date", "route_department")
     row["order_items"] = [dict({key: item.get(key) for key in summary_fields},
                                **overview.schedule_fields(item.get("prescription")))
                           for item in items if isinstance(item, dict) and item.get("kind") in KINDS]
@@ -634,6 +637,8 @@ def active_policy(doc,items,lock=False):
     orders=frappe.db.sql("select name,modified,therapy_type,rehab_order_item,start_date,end_date from `tabRehab Order` where patient=%s and company=%s and "+field+"=%s and status in ('Pending Review','Awaiting Signature','Authorized') limit 201"+suffix,(doc.patient,doc.company,doc.name),as_dict=True)
     requests=frappe.db.sql("select name,modified,content_json from `tabRehab Clinical Workspace` where patient=%s and company=%s and encounter_key=%s and kind='AssessmentOrder' and status='Pending Review' limit 201"+suffix,(doc.patient,doc.company,current_context(doc)["key"]),as_dict=True)
     if max(len(orders),len(requests))>200:A.fail("本次就诊未结医嘱过多，请先核对现有记录。")
+    from rehab.assessment_routing import waiting
+    requests=list(requests)+list(waiting(doc.patient,current_context(doc)["key"],lock))
     relevant={};seen=set()
     for item in items:
         if item["kind"]=="Assessment":
@@ -813,7 +818,13 @@ def assessment_tasks(doc,lock=False):
     from rehab.assessment_api import _read_task,_public_task,_capabilities
     operations=frappe.db.sql("select request_id,refs_json from `tabRehab Clinical Workspace Operation` where target=%s and actor=%s and action in ('order_review','order_issue') limit 2"+(" for update" if lock else ""),(doc.name,doc.reviewer),as_dict=True)
     if len(operations)>1:A.fail("评估确认凭据不唯一，请先核对原始医嘱。")
+    from rehab.assessment_routing import receipt
+    routed=receipt(doc.name,lock) if json.loads(doc.content_json)["item"].get("route_department") else None
+    if routed:
+        operations=[frappe._dict(request_id=routed.request_id,refs_json=json.dumps([dict(kind="assessment",name=json.loads(routed.extra_json)["task"])]))]
     result=dict(tasks=[],affected=[],retained_count=0,shared_count=0)
+    if not routed and doc.status=="Effective" and json.loads(doc.content_json)["item"].get("route_department"):
+        result["awaiting_department"]=True
     for operation in operations:
         for ref in json.loads(operation.refs_json):
             if ref.get("kind")!="assessment":continue
@@ -821,6 +832,8 @@ def assessment_tasks(doc,lock=False):
             key="ip:"+task.inpatient_record if task.inpatient_record else "pe:"+task.patient_encounter if task.patient_encounter else ""
             if (task.patient,task.company,key)!=(doc.patient,doc.company,doc.encounter_key):A.fail("评估执行来源与医嘱不一致。")
             owned=task.assigned_by==doc.reviewer and task.request_key==digest(dict(actor=doc.reviewer,request_id=operation.request_id))
+            if routed:
+                owned=task.assigned_by==routed.actor and task.request_key==routed.request_id
             item=dict(name=task.name,modified=str(task.modified),status=task.status,due_date=str(task.due_date),can_cancel=_capabilities(task)["can_cancel"],owned=owned)
             if task.status in ("Assigned","In Progress") and not task.docstatus and owned:result["affected"].append(item)
             elif owned:result["retained_count"]+=1
@@ -850,7 +863,7 @@ def preview_action(data):
         payload["reason"]=S.rule(S.text,data.get("reason"),"停止原因",True,2000)
         if doc.doctype==S.RECORD:
             plan=assessment_tasks(doc)
-            if not plan["affected"]:A.fail("本医嘱已无可停止的未完成评估；已完成及引用的其他任务保留。")
+            if not plan["affected"] and not plan.get("awaiting_department"):A.fail("本医嘱已无可停止的未完成评估；已完成及引用的其他任务保留。")
             if any(not t["can_cancel"] for t in plan["affected"]):A.fail("当前账号没有取消原评估派工的权限。",frappe.PermissionError)
         else:
             payload.update(evidence=payload["reason"],effective_at=data.get("effective_at"))
@@ -861,7 +874,11 @@ def preview_action(data):
     public_plan={}
     if "affected" in plan:public_plan["affected"]=[{k:r.get(k) for k in ("name","status","starts_at","ends_at","due_date")} for r in plan["affected"]]
     if doc.doctype==S.RECORD and action=="stop":public_plan.update(kind="Assessment",retained_count=plan["retained_count"],shared_count=plan["shared_count"])
+    if plan.get("awaiting_department"):
+        public_plan["awaiting_department"]=True
     if plan.get("plan"):
+        if plan["plan"].get("department") and not plan["plan"].get("missing") and not plan["plan"].get("existing"):
+            public_plan["route_department"]=plan["plan"]["department"]
         public_plan.update(existing=plan["plan"]["existing"],missing=plan["plan"]["missing"])
     summary = dict(row=row, plan=public_plan, reason=data.get("reason"), decision=data.get("decision"),
                    effective_at=data.get("effective_at"))

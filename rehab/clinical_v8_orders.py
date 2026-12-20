@@ -120,13 +120,23 @@ def detail(name):
     return value
 
 
+def _assessment_plan(patient,key,item,lock=False):
+    if item.get("route_department"):
+        from rehab.assessment_routing import plan
+        return plan(patient,key,item,lock)
+    return assignment_plan(patient,key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+
+
 def validate_item(item,patient,encounter,company,complete,*,lock=False):
     if item.get('kind')=='Assessment':
-        keys={'kind','template','assignee','role','stage','due_date','clinical_reviewer','notes','reuse_assessment'}
+        keys={'kind','template','assignee','role','stage','due_date','clinical_reviewer','notes','reuse_assessment','route_department','package_id','package_version'}
         if set(item)-keys:frappe.throw('评估医嘱字段无效。')
+        if encounter.startswith('pe:') and item.get("stage")=="Initial" and item.get("due_date"):
+            from rehab.assessment_context import require_initial_date
+            require_initial_date(encounter[3:],item["stage"],item["due_date"])
         if complete:
-            for key in ('template','assignee','role','stage','due_date'):S.V.ident(item.get(key),key)
-            assignment_plan(patient,encounter,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+            for key in (('template','stage','due_date') if item.get('route_department') else ('template','assignee','role','stage','due_date')):S.V.ident(item.get(key),key)
+            _assessment_plan(patient,encounter,item,lock)
             S.rule(S.text,item.get('notes',''),'评估临床目的')
         return dict(item)
     if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
@@ -161,10 +171,12 @@ def duplicate_preview(data, *, lock=False):
     doc=S.read(data['name'],kind='OrderDraft');version(doc,data['expected_modified']);content=json.loads(doc.content_json)
     visit = S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
     result=[];seen={}
+    from rehab.assessment_packages import check_order
+    check_order(visit, content.get('items'),lock)
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
         item=validate_item(item,doc.patient,doc.encounter_key,doc.company,True,lock=lock)
         if item.get('kind')=='Assessment':
-            plan=assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+            plan=_assessment_plan(doc.patient,doc.encounter_key,item,lock)
             if plan['existing'] and not item.get('reuse_assessment'):frappe.throw('已有相同评估责任任务，请明确选择引用，不能重复派工。')
             result.append(dict(index=i,item=item,action='Reuse Assessment' if plan['existing'] else 'New Assessment Order',plan=plan,candidates=plan['existing']))
             continue
@@ -214,7 +226,7 @@ def duplicate_preview(data, *, lock=False):
 def preview(action,data):
     if action=='assessment_confirmation':
         doc=S.read(data['name'],kind='AssessmentOrder');value=json.loads(doc.content_json);item=value['item']
-        plan=assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+        plan=_assessment_plan(doc.patient,doc.encounter_key,item)
         return dict(order=S.public(doc),plan=plan,token=digest([doc.name,str(doc.modified),plan]))
     if action=='duplicates':return duplicate_preview(data)
     if action=='stop':
@@ -237,6 +249,12 @@ def preview(action,data):
 
 
 def dispatch_assessment(doc, item, plan, request, *, direct=False, note=""):
+    if item.get("route_department"):
+        from rehab.assessment_routing import queue_request
+        queue_request(doc,item,plan,request)
+        doc.status="Effective"
+        S.save(doc,"Assessment Awaiting Department",note)
+        return []
     tasks = S.V.assign_plan(plan, item["stage"], item["due_date"], item["notes"], request)
     if doc.patient_episode:
         for task in tasks:
@@ -318,7 +336,7 @@ def command(action,data,request):
             if row['action']=='New Assessment Order':
                 direct=not row['review_required']
                 actual=S.create('AssessmentOrder','评估医嘱 · '+item['template'],dict(item=item,template_source_digest=digest(row['plan']['versions']),signers=[item['clinical_reviewer']],issue_method='Direct' if direct else 'Review',review_reason=row['review_reason']),doc.company,doc.patient,doc.encounter_key,doc.patient_episode,
-                    S.RECORD,doc.name,responsible=item['assignee'],reviewer=item['clinical_reviewer'],previous=value.get('previous_assessment_order'),status='Pending Review')
+                    S.RECORD,doc.name,responsible=item.get('assignee'),reviewer=item['clinical_reviewer'],previous=value.get('previous_assessment_order'),status='Pending Review')
                 if direct:
                     task_request = str(uuid5(NAMESPACE_URL, request + ":issue:" + actual.name))
                     tasks = dispatch_assessment(actual, item, row["plan"], task_request, direct=True, note="开立医师本人确认并下达")
@@ -370,7 +388,7 @@ def command(action,data,request):
             tasks=dispatch_assessment(doc,value['item'],checked['plan'],request,note=data.get('note',''))
         elif data['decision']=='reject':doc.status='Returned';S.save(doc,'Assessment Order Returned',S.rule(S.text,data.get('note',''),'具体退回原因'))
         else:frappe.throw('确认结论无效。')
-        message = '评估医嘱已确认，评估任务已派工。' if data['decision']=='accept' else '评估医嘱已退回开立人补充。'
+        message = ('医嘱已确认，等待科室分派。' if value['item'].get('route_department') else '评估医嘱已确认，评估任务已派工。') if data['decision']=='accept' else '评估医嘱已退回开立人补充。'
         return dict(name=doc.name,status=doc.status,tasks=tasks,message=message),S.refs_for(doc)+[dict(kind='assessment',name=t['name']) for t in tasks],dict(patient=doc.patient,encounter=doc.encounter_key)
     doc,key=native(data['name'],True);version(doc,data['expected_modified'])
     if not key:frappe.throw('原医嘱缺少明确就诊，须先按历史核对流程处理。')

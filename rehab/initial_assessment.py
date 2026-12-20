@@ -61,7 +61,10 @@ def picker(key):
                             filters={"company": visit.company, "assigned_by": frappe.session.user,
                                      "status": ["!=", "Cancelled"]}, order_by="creation desc", limit=80)
         recent = list(dict.fromkeys(r.assessment_template for r in rows if r.assessment_template in catalog))[:15]
-    return access.no_store(dict(scales=list(catalog.values()), recent=recent,
+    from rehab import assessment_packages, assessment_routing
+    return access.no_store(dict(scales=list(catalog.values()), recent=recent, user=frappe.session.user,
+                                departments=assessment_routing.departments(visit.company),
+                                packages=assessment_packages.available(visit,catalog),
                                 **library._personal(library._preferences(visit.company, assessment=True), catalog)))
 
 
@@ -191,6 +194,10 @@ def save_report(data):
     confirm = args.get("confirm")
     if not isinstance(confirm, bool) or not state["rows"]:
         access.fail("请核对本次初评任务与保存方式。")
+    if confirm:
+        from rehab.assessment_routing import waiting
+        if any(json.loads(r.content_json)["item"].get("stage")=="Initial" for r in waiting(doc.patient,key,True)):
+            access.fail("尚有初评医嘱等待科室分派，请完成分派与评估后确认。")
     content = _content(args.get("report"), state["rows"], confirm)
     created = intake_hub.append(ACTION, target, rid, dict(report=content, stamp=stamp,
                                 confirmed=confirm, sources=[r["name"] for r in state["rows"]]),
@@ -220,3 +227,17 @@ def prepare_print(data):
                       dict(number=state["number"], version=state["version"]),
                       person=doc.patient, encounter=args["key"])
     return access.no_store(dict(**state, patient_name=person.patient_name, company=doc.company))
+
+
+@business_whitelist(methods=["GET"])
+def mine(key):
+    visit = library._visit(key)
+    filters = dict(course._visit_filters(visit),assigned_role="Rehab Physician",assigned_to=frappe.session.user,
+                   status=["in", ["Assigned","In Progress"]],docstatus=0)
+    result=[]
+    for name in frappe.get_list(tasks.TASK,filters=filters,pluck="name",order_by="due_date asc",limit_page_length=0):
+        doc=tasks._read_task(name)
+        if tasks._capabilities(doc)["can_edit"]:
+            row=tasks._public_task(doc)
+            result.append({k:row.get(k) for k in ("name","assessment_template","stage","status","due_date")})
+    return access.no_store(result)
