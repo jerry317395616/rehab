@@ -3,6 +3,8 @@
 import re
 from datetime import date
 
+from rehab.plan_schedule import check_order
+
 
 def line_goals(goals, items):
     if not any("goal_ids" in line for line in items):
@@ -57,6 +59,7 @@ def order_line(content, ref, item, complete):
             raise ValueError("医嘱日期须在本项治疗计划的有效期内。")
         if line.get("responsible_role") != item.get("execution_role"):
             raise ValueError("执行岗位已变化，请先核对治疗项目及方案。")
+        check_order(line, item, (end - start).days + 1)
         if re.fullmatch(r"(每天|每日)(最多)?(1|一)次", "".join(line.get("frequency", "").split())):
             rx = item.get("prescription") or {}
             if (rx.get("period_kind"), rx.get("period_days"), rx.get("period_limit")) != (

@@ -1409,6 +1409,10 @@ class WorkstationTests(unittest.TestCase):
             purpose="隔离验收",
             resource="项目资质",
             frequency="每天一次",
+            schedule={
+                k: source_line["prescription"][k]
+                for k in ("period_kind", "period_days", "period_limit", "planned_duration")
+            },
             goal_ids=[goal["name"]],
         )
         plan = dict(
@@ -1420,7 +1424,36 @@ class WorkstationTests(unittest.TestCase):
             review_on=str(day),
             assessment=base,
         )
-        first_args = dict(**path, action="plan_save", plan=plan, request=str(uuid4()))
+        template_body = dict(
+            span=2,
+            review_day=2,
+            items=[
+                dict(
+                    therapy_type=item["therapy_type"],
+                    sessions=1,
+                    first=1,
+                    last=2,
+                    review_day=None,
+                    schedule=item["schedule"],
+                )
+            ],
+        )
+        pref = dict(
+            key=key,
+            action="save",
+            scope="personal",
+            title="个人安排",
+            body=template_body,
+            request_id=str(uuid4()),
+        )
+        preset = post("plan_presets.change", **pref)
+        self.assertEqual(preset, post("plan_presets.change", **pref))
+        self.assertEqual(preset["version"], 1)
+        with self.assertRaises(frappe.ValidationError):
+            post("plan_presets.change", **dict(pref, title="另一份"))
+        first_args = dict(
+            **path, action="plan_save", plan=plan, preset=preset, request=str(uuid4())
+        )
         saved_plan = post("doctor_pathway.change", **first_args)
         self.assertEqual(saved_plan["name"], post("doctor_pathway.change", **first_args)["name"])
         with self.assertRaises(frappe.ValidationError):
@@ -1586,6 +1619,8 @@ class WorkstationTests(unittest.TestCase):
                 )
             ],
         )
+
+        self._plan_templates(key, second_doctor.user_id, preset, pref, first_args)
 
         def evaluate_goal(stage):
             observed = now_datetime()
@@ -2132,6 +2167,74 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
 
+    def _plan_templates(self, key, reviewer, preset, pref, first_args):
+        actor = frappe.session.user
+
+        def change(action, **fields):
+            return post(
+                "plan_presets.change", key=key, action=action, request_id=str(uuid4()), **fields
+            )
+
+        def directory():
+            rows = rpc("plan_presets.listing", key=key)["rows"]
+            return {r["id"]: r for r in rows}
+
+        def try_plan(ref):
+            return post(
+                "doctor_pathway.change", **dict(first_args, request=str(uuid4()), preset=ref)
+            )
+
+        self.assertTrue(directory()[preset["id"]]["own"])
+        change("favorite", ref=preset, favorite=True)
+        self.assertTrue(directory()[preset["id"]]["favorite"])
+        with self.assertRaises(frappe.ValidationError):
+            change(
+                "save",
+                scope="personal",
+                title="禁止复制",
+                body=dict(pref["body"], patient="must-not-copy"),
+            )
+        shared = change("save", scope="department", title="科室安排", body=pref["body"])
+        self.assertEqual(directory()[shared["id"]]["status"], "pending")
+        with self.assertRaises(frappe.PermissionError):
+            change("approve", ref=shared, note="不能自审")
+        with self.assertRaises(frappe.ValidationError):
+            try_plan(shared)
+        frappe.set_user(reviewer)
+        self.assertNotIn(preset["id"], directory())
+        with self.assertRaises(frappe.PermissionError):
+            change("favorite", ref=preset, favorite=True)
+        self.assertTrue(directory()[shared["id"]]["reviewable"])
+        change("return", ref=shared, note="核对")
+        frappe.set_user(actor)
+        amended = change(
+            "save", scope="department", title="科室安排", body=pref["body"], ref=shared
+        )
+        self.assertEqual(amended["version"], 2)
+        frappe.set_user(reviewer)
+        with self.assertRaises(frappe.ValidationError):
+            change("approve", ref=shared, note="旧版本")
+        change("approve", ref=amended, note="已核对")
+        frappe.set_user(actor)
+        self.assertEqual(directory()[amended["id"]]["status"], "active")
+        frappe.db.savepoint("applied_plan")
+        try:
+            created = try_plan(amended)
+            state = rpc(
+                "doctor_pathway.workspace",
+                patient=first_args["patient"],
+                key=key,
+                episode=first_args["episode"],
+            )
+            copied = next(r for r in state["plans"] if r["name"] == created["name"])
+            self.assertEqual(copied["content"]["preset_origin"]["version"], 2)
+        finally:
+            frappe.db.rollback(save_point="applied_plan")
+        change("retire", ref=preset)
+        self.assertNotIn(preset["id"], directory())
+        with self.assertRaises(frappe.ValidationError):
+            try_plan(preset)
+
     def _plan_cycle(self, path, treatment, reviewer):
         doctor = frappe.session.user
 
@@ -2158,10 +2261,13 @@ class WorkstationTests(unittest.TestCase):
 
         plan = current()
         self.assertEqual(plan["content"]["items"][0]["goal_ids"], plan["content"]["goals"])
+        self.assertEqual(plan["content"]["items"][0]["schedule"]["period_limit"],1)
+        self.assertEqual(plan["content"]["preset_origin"]["title"],"个人安排")
         ref = dict(plan=plan["name"], episode=path["episode"], line=1, modified=plan["modified"])
 
-        def save(src):
+        def save(src, **schedule_changes):
             row = dict(treatment, plan_ref=src, overlap_reason="隔离测试不同范围")
+            row["prescription"] = dict(treatment["prescription"], **schedule_changes)
             return post(
                 "doctor_workstation.save_draft",
                 key=path["key"],
@@ -2184,6 +2290,8 @@ class WorkstationTests(unittest.TestCase):
             save(dict(ref, episode="different"))
         with self.assertRaises(frappe.ValidationError):
             save(dict(ref, line=0))
+        with self.assertRaises(frappe.ValidationError):
+            preview(save(ref, period_days=7))
         draft = save(ref)
         view = preview(draft)
         frappe.set_user(reviewer)

@@ -491,9 +491,13 @@ def treatment_project_choices(keyword, care_field, selected, *, directory=False)
         A.fail("缺少治疗项目状态或适用场景字段权限。", frappe.PermissionError)
     labels = A.fields(TYPE, ("rehab_display_label", "rehab_treatment_code", "therapy_type"))
     grouping = A.fields(TYPE, ("rehab_category_ref", "rehab_category", "rehab_search_code")) if directory else []
+    from rehab.treatment_execution_role import FIELD as role_field, DEFAULT as role_default
+    show_role = directory and role_field in A.fields(TYPE, (role_field,))
     duration_fields = ("default_duration", *DURATION_RANGE)
     has_duration = set(duration_fields).issubset(A.fields(TYPE, duration_fields))
     fields = ["name", *labels, *grouping, *(duration_fields if has_duration else ())]
+    if show_role:
+        fields.append(role_field)
     pattern = A.like(keyword)
     rows = A.query(
         TYPE, fields=fields, filters=filters,
@@ -509,6 +513,8 @@ def treatment_project_choices(keyword, care_field, selected, *, directory=False)
         choice = dict(value=row.name, label=f"{label} · {code}" if code != label else label)
         if directory:
             choice.update({field: row.get(field) for field in grouping})
+            if show_role:
+                choice["execution_role"] = row.get(role_field) or role_default
         if has_duration:
             try:
                 choice['duration_defaults'] = project_duration(*(row.get(field) for field in duration_fields))

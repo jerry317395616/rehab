@@ -75,8 +75,24 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
     if 'clinical_note' in value:
         value['clinical_note']=S.rule(text,value.get('clinical_note',''),'方案说明',False,10000)
     items=S.rule(rows,value.get('items',[]),'治疗项目',50,complete)
+    catalog = None
+    if patient and any("schedule" in row for row in items):
+        from rehab.plan_presets import _catalog
+        catalog = _catalog(S.context(patient,encounter,episode))
     for row in items:
-        if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose','goal_ids'}:frappe.throw('治疗项目配置字段无效。')
+        if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose','goal_ids','schedule'}:frappe.throw('治疗项目配置字段无效。')
+        if "schedule" in row:
+            from rehab.plan_schedule import check_line
+            limits = None
+            if catalog is not None:
+                from rehab.treatment_execution_role import project_role
+                project = catalog.get(row.get('therapy_type')) if isinstance(row.get('therapy_type'),str) else None
+                if not project or not project.get('duration_defaults'):
+                    frappe.throw("项目不可用或时长设置不完整，请核对治疗项目。")
+                limits = project['duration_defaults']
+                if row.get("responsible_role") != project_role(row["therapy_type"]):
+                    frappe.throw("计划执行岗位与项目设置不一致，请刷新项目后重选。")
+            row['frequency']=S.rule(check_line,row,limits)
         if row.get('therapy_type'):
             if not S._visible_link('Therapy Type',row['therapy_type']):S.deny()
         elif complete:frappe.throw('请逐项选择治疗项目。')
@@ -132,6 +148,7 @@ def _check_predecessor(doc):
 def validate_saved_plan(doc, patient, encounter, episode):
     value=json.loads(doc.content_json)
     value.pop('medical_template_snapshot',None)
+    value.pop("preset_origin",None)
     normalize_plan(value,patient,encounter,episode,True)
 
 
@@ -202,6 +219,7 @@ def command(action,data,request):
         else:value=data['content']
         value=dict(value)
         frozen=None
+        origin=None
         if kind=='Plan':
             previous_value=json.loads(doc.content_json) if doc else {}
             if data.get('medical_template'):
@@ -218,6 +236,15 @@ def command(action,data,request):
                 if (prior.company,prior.patient,prior.encounter_key,prior.patient_episode)!=(visit.company,patient,encounter,episode):
                     S.deny('原方案不属于当前患者与疗程。')
                 frozen=json.loads(prior.content_json).get('medical_template_snapshot')
+            if data.get("preset"):
+                if doc or data.get("previous") or action != "plan_save" or data.get("medical_template"):
+                    frappe.throw("仅新建方案可以选择项目模板，后续调整保留原始来源。")
+                from rehab.plan_presets import resolve
+                origin=resolve(visit,data["preset"])
+            elif doc:
+                origin=previous_value.get("preset_origin")
+            elif data.get("previous") and not data.get("medical_template"):
+                origin=json.loads(prior.content_json).get("preset_origin")
             if previous_value.get('source_template'):
                 value['source_template']=previous_value['source_template'];value['source_template_digest']=previous_value['source_template_digest']
             if value.get('source_template'):
@@ -226,6 +253,8 @@ def command(action,data,request):
         value=normalize_goal(value,patient,encounter,episode,True) if kind=='Goal' else normalize_plan(value,patient,encounter,episode,False)
         if frozen:
             value['medical_template_snapshot']=frozen
+        if origin:
+            value["preset_origin"]=origin
         if doc:
             if doc.kind!=kind or doc.author!=frappe.session.user:S.deny()
             if kind=='Goal':

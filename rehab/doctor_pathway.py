@@ -160,6 +160,7 @@ def _outline(row):
                 "ends_on",
                 "review_on",
                 "clinical_note",
+                "preset_origin",
                 "reason",
             )
         }
@@ -179,6 +180,7 @@ def _outline(row):
                     "review_on",
                     "reuse_order",
                     "goal_ids",
+                    "schedule",
                 )
             }
             for item in value.get("items", [])
@@ -611,6 +613,7 @@ def change(data):
             "request",
             "action",
             "plan",
+            "preset",
             "name",
             "previous",
             "modified",
@@ -643,6 +646,8 @@ def change(data):
         store.deny()
     if action == "plan_save":
         args["content"] = _plan_data(v["plan"], visit, key, process)
+        if v.get("preset"):
+            args["preset"] = access.payload(v["preset"], {"id", "version"})
         if row and row.author != frappe.session.user:
             store.deny()
         if not row and v.get("previous"):
