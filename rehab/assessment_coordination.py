@@ -83,6 +83,8 @@ def _fold(task, records, transfer):
 def guard_save(task, submit):
     if not handoff.encounter(task):
         return
+    from rehab.assessment_self import guard_edit
+    guard_edit(task)
     if _pending(task, True):
         frappe.throw("评估正在交接，接收人确认或负责人撤回后再填写。")
     if submit and _fold(task, _log(task, True), None)["issue"]:
@@ -436,6 +438,8 @@ def transfer(data):
         return access.no_store(dict(name=task.name, action=op))
     current = _check_version(task, p)
     if op == "offer":
+        from rehab.assessment_self import guard_edit
+        guard_edit(task)
         receiver = access.text(p.get("receiver"))
         if current["transfer"] or receiver not in {r["value"] for r in _people(task)}:
             tasks._deny("已有待接收交接或接收人不在本科室授权范围。")

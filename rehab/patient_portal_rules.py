@@ -31,6 +31,8 @@ PATIENT_METHODS |= frozenset('rehab.patient_message_receipts.'+m for m in ('ackn
 PATIENT_METHODS |= frozenset('rehab.treatment_v9_patient.'+m for m in ('get_portal','get_options','preview_delegation','create_delegation','revoke_delegation','create_pass','pass_state'))
 PATIENT_METHODS |= frozenset('rehab.education_api.'+m for m in ('get_patient_portal','enroll','unenroll','get_patient_queue','open_patient_assignment','acknowledge','patient_media'))
 
+PATIENT_METHODS |= frozenset('rehab.assessment_self.'+m for m in ('patient_home','patient_form','patient_save'))
+
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()
 

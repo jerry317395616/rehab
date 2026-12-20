@@ -103,3 +103,46 @@ def test_only_explicit_same_encounter_conversion():
     assert approved_comparisons(rows, {"new": frozen}) == {}
     rows[1].update(episode=rows[0]["episode"], template_digest="old")
     assert previous(rows, metric=2) == {}
+
+
+def self_report_config():
+    data = configuration()
+    data["self_report"] = True
+    for item in data["items"]:
+        item.update(kind="Choices", minimum=None, maximum=None,
+                    options=[dict(label=f"选项{i}", score=i) for i in range(4)])
+    return data
+
+
+def test_self_report_only_accepts_distinct_named_choices():
+    with pytest.raises(ValueError, match="自评"):
+        normalize(dict(configuration(), self_report=True))
+    config = self_report_config()
+    config["items"][0]["options"][1]["label"] = "选项0"
+    with pytest.raises(ValueError, match="自评"):
+        normalize(config)
+    with pytest.raises(ValueError, match="自评"):
+        normalize(dict(configuration(), self_report=1))
+
+
+def test_self_report_conditional_recalculation_and_hidden_choice_rejection():
+    from rehab.self_report_rules import answer_sheet
+
+    frozen = snapshot(self_report_config())
+    context = dict(care="Outpatient", stage="Initial", age=40)
+    sheet, answers = answer_sheet(frozen, [0, 2, 1], context)
+    assert [i["index"] for i in sheet["items"]] == [0, 2]
+    assert sheet["choices"] == [0, None, 1]
+    assert answers[1]["answered"] == 0
+    assert answers[0]["answered"] == 1 and answers[0]["score"] == 0
+    with pytest.raises(ValueError):
+        answer_sheet(frozen, [0, 2, 1], context, submit=True)
+    for invalid in (True, -1, 4, "0", {"score": 1}):
+        with pytest.raises(ValueError):
+            answer_sheet(frozen, [invalid, None, 1], context)
+    required, _ = answer_sheet(frozen, [2, None, 1], context)
+    assert required["items"][1]["required"] and not required["ready"]
+    with pytest.raises(ValueError):
+        answer_sheet(frozen, [2, None, 1], context, submit=True)
+    final, _ = answer_sheet(frozen, [1, 0, 1], context, submit=True)
+    assert final["ready"] and "score" not in str(final)

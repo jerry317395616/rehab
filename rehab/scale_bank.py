@@ -28,7 +28,7 @@ def plain(value, label, limit, blank=False):
 
 
 def proposed(value):
-    value = A.payload(value, ("title", "description", "source_reference", "reviewer", "items", "rules"))
+    value = A.payload(value, ("title", "description", "source_reference", "reviewer", "items", "rules", "self_report"))
     items = value.get("items")
     if not isinstance(items, list) or len(items) > 500:
         A.fail("最多可维护 500 道题目。")
@@ -54,6 +54,10 @@ def proposed(value):
                 description=plain(value.get("description", ""), "量表说明", 4000, True),
                 source_reference=plain(value.get("source_reference", ""), "评分依据及权属", 4000, True),
                 reviewer=plain(value.get("reviewer", ""), "指定审核人", 140, True), items=rows)
+    if "self_report" in value:
+        if type(value["self_report"]) is not bool:
+            A.fail("患者自评设置无效。")
+        body["self_report"]=value["self_report"]
     if value.get("rules") is not None:
         body["rules"] = A.payload(value["rules"], (
             "applicability", "questions", "dimensions", "bands", "norms", "missing", "minimum_answered",
@@ -99,7 +103,7 @@ def normalized(body, native):
         )]
         data.update(scale_min=min(scores), scale_max=max(scores))
     base = P.checked(base_snapshot, data)
-    extra = {"rules": body["rules"]} if "rules" in body else {}
+    extra = {k:body[k] for k in ("rules","self_report") if k in body}
     return P.checked(normalize, dict(schema=SCHEMA, title=body["title"],
                                     source_reference=body["source_reference"],
                                     base_snapshot=base, base_digest=digest(base), items=items, **extra))
@@ -194,7 +198,7 @@ def seed(native, profile=None):
         items.append({key: value for key, value in item.items() if key != "idx"})
     title = profile.title if profile and profile.get("source_stamp") else native.assessment_name
     return dict(title=title, description=data["assessment_description"], source_reference=content.get("source_reference", ""),
-                items=items, reviewer="", **({"rules": content["rules"]} if "rules" in content else {}))
+                items=items, reviewer="", **{k:content[k] for k in ("rules","self_report") if k in content})
 
 
 def review_candidates(template):
@@ -303,7 +307,7 @@ def get_editor(template="", name="", copy_from=""):
         values = dict(title=copy.title, description=content["base_snapshot"]["description"],
                       source_reference=content["source_reference"], reviewer=copy.reviewer,
                       items=[{key: value for key, value in row.items() if key != "idx"} for row in content["items"]],
-                      **({"rules": content["rules"]} if "rules" in content else {}))
+                      **{k:content[k] for k in ("rules","self_report") if k in content})
     return A.no_store(dict(template=template, stamp=draft.source_stamp if draft else stamp(native),
                            profile={key: draft.get(key) for key in HEADERS} if draft else None,
                            values=values,

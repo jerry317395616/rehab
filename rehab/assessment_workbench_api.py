@@ -153,8 +153,10 @@ def _queue_page(patient, search, view, scope, company, department, stage, page, 
     fields = [f for f in A.LIST_FIELDS if f in QUEUE_FIELDS or f in ("name", "modified")]
     start = (page-1)*PAGE_SIZE
     order = "submitted_at desc, name desc" if view in ("results", "completed") else "due_date asc, name asc"
+    from rehab.assessment_self import queue_flags
     if layout == "task":
         entries = query(fields, filters, search, order_by=order, start=start, limit_page_length=PAGE_SIZE+1)
+        queue_flags(entries[:PAGE_SIZE])
         return dict(tasks=entries[:PAGE_SIZE], has_more=len(entries)>PAGE_SIZE, page=page, counts=counts, date=nowdate())
     groups = query(["patient", {"MIN":"due_date","as":"first_due"}, {"MAX":"submitted_at","as":"last_done"}],
                    filters, search, group_by="patient", start=start, limit_page_length=PAGE_SIZE+1,
@@ -168,6 +170,7 @@ def _queue_page(patient, search, view, scope, company, department, stage, page, 
                         limit_page_length=0)
         stats = {(r.patient,r.status):int(r.amount) for r in grouped}
         matched = query(fields, {**filters, "patient":["in",names]}, search, order_by=order, limit_page_length=0)
+        queue_flags(matched)
         by_patient = {name:[] for name in names}
         for row in matched:
             by_patient[row.patient].append(row)
@@ -176,6 +179,7 @@ def _queue_page(patient, search, view, scope, company, department, stage, page, 
             if not patients:
                 continue
             first = next((r for r in patients if r.status=="In Progress"), patients[0])
+            first = next((r for r in patients if r.get("self_status")=="submitted"),first)
             total = sum(stats.get((name,status),0) for status in (*ACTIVE_STATES, "Completed"))
             rows.append(dict(first, due_date=min((r.due_date for r in patients if r.due_date),default=None),
                              group_size=len(patients), group_total=total,
@@ -246,7 +250,11 @@ def _related_tasks(doc):
 def get_workspace(name):
     access(detail=True,own_task=name); doc = A._read_task(name)
     related = _related_tasks(doc)
+    from rehab.assessment_self import workspace
+    self_report=workspace(doc)
     data = A._task_result(doc)
+    if self_report:
+        data["self_report"]=self_report
     if data["capabilities"]["can_edit"] and (doc.get("patient_encounter") or doc.get("inpatient_record")):
         from rehab.assessment_coordination import state
         team=state(doc)

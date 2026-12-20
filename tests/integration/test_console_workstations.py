@@ -2088,6 +2088,232 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
 
+    def _self_portal(self, issue, assessment, patient, doctor, therapist, company):
+        from rehab.patient_portal_rules import ROLE
+
+        self.account(ADMIN)
+        reviewer = frappe.session.user
+        frappe.set_user("Administrator")
+
+        def website():
+            user = (
+                frappe.get_doc(
+                    dict(
+                        doctype="User",
+                        email=uuid4().hex + "@example.invalid",
+                        first_name="自评验收",
+                        user_type="Website User",
+                        send_welcome_email=0,
+                    )
+                )
+                .insert()
+                .name
+            )
+            frappe.get_doc(
+                dict(
+                    doctype="Rehab Individual Authorization",
+                    account=user,
+                    function_key=ROLE,
+                    enabled=1,
+                    reason="隔离门户验收",
+                )
+            ).insert()
+            return user
+
+        user = website()
+        other = website()
+        frappe.db.set_value("Patient", patient, "user_id", user, update_modified=False)
+        access = post_fields(
+            "patient_portal_api.create_access",
+            patient=patient,
+            company=company,
+            portal_user=user,
+            care_contact="Administrator",
+            expires_on=frappe.utils.today(),
+            identity_reference="隔离用户",
+            request_id=str(uuid4()),
+            identity_confirmed=True,
+        )["access"]
+        frappe.set_user(user)
+        post_fields(
+            "patient_portal_api.accept_consent",
+            name=access["name"],
+            consent_digest=access["consent_digest"],
+            confirmed=True,
+        )
+        frappe.set_user("Administrator")
+        template = assessment["template"]
+        editor = rpc("scale_bank.get_editor", template=template)
+        values = editor["values"]
+        values.update(self_report=True, reviewer=reviewer, source_reference="仅用于隔离验收")
+        values["items"][0].update(
+            kind="Choices",
+            minimum=None,
+            maximum=None,
+            options=[dict(score=0, label="合成甲"), dict(score=2, label="合成乙")],
+        )
+        draft = post(
+            "scale_bank.save_draft",
+            template=template,
+            stamp=editor["stamp"],
+            values=values,
+            request_id=str(uuid4()),
+        )["profile"]
+        check = post(
+            "scale_bank.submit_revision", name=draft["name"], modified=str(draft["modified"])
+        )["profile"]
+        frappe.set_user(reviewer)
+        post(
+            "scale_bank.review_revision",
+            name=check["name"],
+            modified=str(check["modified"]),
+            decision="approve",
+            reason="核对隔离版本",
+            clinical_confirmed=True,
+            rights_confirmed=True,
+        )
+        frappe.set_user(doctor.user_id)
+        order = issue(assessment)
+        name = rpc("doctor_workstation.get_order", name=order["name"], doctype=order["doctype"])[
+            "tasks"
+        ][0]["name"]
+
+        def work():
+            return rpc("assessment_workbench_api.get_workspace", name=name)
+
+        def act(action, version):
+            return post(
+                "assessment_self.handle",
+                name=name,
+                action=action,
+                version=version,
+                confirmed=True,
+                request_id=str(uuid4()),
+                reason="请复核第一项",
+            )
+
+        frappe.set_user(therapist)
+        opened = work()
+        act("invite", opened["self_report"]["version"])
+        with self.assertRaisesRegex(frappe.ValidationError, "自评"):
+            post_fields(
+                "assessment_workbench_api.save_draft",
+                name=name,
+                expected_modified=str(opened["task"]["modified"]),
+                responses=[dict(idx=1, answered=1, score=2)],
+            )
+        with self.assertRaises(frappe.PermissionError):
+            rpc("assessment_self.patient_home")
+
+        def home():
+            frappe.local.session.data.csrf_token = "isolated"
+            result = rpc("assessment_self.patient_home")
+            self.assertEqual(result["csrf_token"], "isolated")
+            return result["rows"]
+
+        frappe.set_user(user)
+        invitation = home()[0]["invitation"]
+
+        def read():
+            return rpc("assessment_self.patient_form", invitation=invitation)
+
+        def save(form, v, submit=True, request=None):
+            return post(
+                "assessment_self.patient_save",
+                invitation=invitation,
+                version=form["version"],
+                choices=[v],
+                submit=submit,
+                confirmed=True,
+                notice=form["notice"],
+                request_id=request or str(uuid4()),
+            )
+
+        form = read()
+        self.assertNotIn("score", json.dumps(form))
+        self.assertEqual(form["items"][0]["labels"], ["合成甲", "合成乙"])
+        frappe.set_user(other)
+        self.assertEqual(home(), [])
+        with self.assertRaises(frappe.PermissionError):
+            read()
+        with self.assertRaises(frappe.PermissionError):
+            save(form, 0)
+        frappe.set_user(user)
+        with self.assertRaises(frappe.ValidationError):
+            save(form, 2)
+        with self.assertRaises(frappe.ValidationError):
+            save(form, None)
+        with self.assertRaises(frappe.ValidationError):
+            post(
+                "assessment_self.patient_save",
+                invitation=invitation,
+                version=form["version"],
+                choices=[0],
+                submit=False,
+                confirmed=False,
+                notice=form["notice"],
+                request_id=str(uuid4()),
+            )
+        draft = save(form, 0, False)
+        self.assertEqual(read()["choices"], [0])
+        with self.assertRaises(frappe.ValidationError):
+            save(form, 1)
+        rid = str(uuid4())
+        result = save(draft, 0, request=rid)
+        self.assertEqual(result, save(draft, 0, request=rid))
+        self.assertNotIn("choices", result)
+        frappe.set_user(therapist)
+        status = work()["self_report"]
+        self.assertEqual(status["answers"][0]["label"], "合成甲")
+        for layout in ("patient", "task"):
+            queue = rpc(
+                "assessment_workbench_api.get_tasks", patient=patient, scope="mine", layout=layout
+            )
+            waiting = next(r for r in queue["tasks"] if r["name"] == name)
+            self.assertEqual(waiting["self_status"], "submitted")
+            self.assertNotIn("answers", waiting)
+        act("return", status["version"])
+        frappe.set_user(user)
+        returned = read()
+        self.assertEqual(returned["reason"], "请复核第一项")
+        save(returned, 1)
+        frappe.set_user(therapist)
+        status = work()["self_report"]
+        frappe.db.savepoint("revoked_self")
+        try:
+            frappe.set_user(user)
+            post_fields("patient_portal_api.revoke_access", name=access["name"], reason="隔离撤回")
+            with self.assertRaises(frappe.PermissionError):
+                read()
+            frappe.set_user(therapist)
+            denied = work()["self_report"]
+            self.assertTrue(denied["unavailable"])
+            self.assertNotIn("answers", denied)
+            with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
+                act("adopt", status["version"])
+            act("cancel", status["version"])
+        finally:
+            frappe.db.rollback(save_point="revoked_self")
+        frappe.set_user(therapist)
+        act("adopt", status["version"])
+        adopted = work()
+        self.assertEqual(adopted["task"]["status"], "In Progress")
+        self.assertEqual(adopted["task"]["total_score"], 2)
+        frappe.set_user(user)
+        self.assertEqual(home(), [])
+        with self.assertRaises(frappe.PermissionError):
+            read()
+        frappe.set_user(therapist)
+        submitted = post_fields(
+            "assessment_workbench_api.submit",
+            name=name,
+            expected_modified=str(adopted["task"]["modified"]),
+            responses=[dict(idx=1, answered=1, score=2)],
+            assessed_at=str(frappe.utils.now_datetime()),
+            conclusion="医护核对",
+        )
+        self.assertEqual(submitted["task"]["status"], "Completed")
+
     def _initial_routes(self,assessment,key,patient,context,doctor,therapist,leads):
         frappe.db.savepoint("initial_routes")
         company=doctor.rehab_staff_company
@@ -2282,6 +2508,12 @@ class WorkstationTests(unittest.TestCase):
                 rpc("assessment_coordination.task_state", name=name)
         finally:
             frappe.db.rollback(save_point="initial_team")
+            frappe.set_user(doctor.user_id)
+        frappe.db.savepoint("self_portal")
+        try:
+            self._self_portal(issue,assessment,patient,doctor,therapist,company)
+        finally:
+            frappe.db.rollback(save_point="self_portal")
             frappe.set_user(doctor.user_id)
         frappe.db.savepoint("initial_self")
         try:

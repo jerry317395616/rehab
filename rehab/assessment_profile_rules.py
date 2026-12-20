@@ -30,7 +30,7 @@ def base_from_snapshot(value):
 def normalize(value):
     value=unpack(value)
     keys={'schema','title','source_reference','base_snapshot','base_digest','items'}
-    if not isinstance(value,dict) or set(value) not in (keys, keys | {'rules'}) or value['schema']!=SCHEMA:raise ValueError('逐项评分定义字段或版本无效。')
+    if not isinstance(value,dict) or (not keys.issubset(value) or set(value)-keys-{"rules","self_report"}) or value['schema']!=SCHEMA:raise ValueError('逐项评分定义字段或版本无效。')
     base=base_from_snapshot(value['base_snapshot'])
     if digest(base)!=value['base_digest']:raise ValueError('逐项评分依据与原生量表版本不一致。')
     items=unpack(value['items'])
@@ -56,6 +56,15 @@ def normalize(value):
         else:raise ValueError('逐项评分仅支持明确整数区间或指定选项。')
         rows.append(out)
     result=dict(schema=SCHEMA,title=text(value['title'],'评分规则名称',200),source_reference=text(value['source_reference'],'实际评分依据及权属',4000),base_snapshot=base,base_digest=digest(base),items=rows)
+    if "self_report" in value:
+        if type(value["self_report"]) is not bool:
+            raise ValueError("请明确是否允许患者自评。")
+        if value["self_report"]:
+            for item in rows:
+                labels=[o["label"].strip() for o in item["options"]]
+                if item["kind"]!="Choices" or len(labels)<2 or len(set(labels))!=len(labels):
+                    raise ValueError("患者自评的每道题须提供至少两个说明不同的选项，不支持区间评分。")
+        result["self_report"]=value["self_report"]
     if 'rules' in value:
         from rehab.assessment_advanced import normalize as advanced_rules
         parameters = [dict(parameter=row['parameter'], minimum_score=min(o['score'] for o in row['options']) if row['options'] else row['minimum'],
