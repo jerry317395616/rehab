@@ -2088,6 +2088,242 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="fixed_calendar")
             frappe.set_user(nurse)
 
+    def _device_capture(self, name, therapist):
+        from rehab import assessment_capture as cap
+        from rehab.workbench_v15_tasks import encounter
+        from rehab.assessment_rules import snapshot_from_task
+
+        def read():
+            return rpc("assessment_capture.status", name=name)
+
+        self.assertFalse(read()["devices"])
+        task = frappe.get_doc("Rehab Assessment Task", name)
+        profile = snapshot_from_task(task)["scoring_profile"]
+        frappe.set_user("Administrator")
+        desk = frappe.get_doc(
+            dict(doctype="Role", role_name="QA-" + uuid4().hex, desk_access=1)
+        ).insert()
+        gateway = (
+            frappe.get_doc(
+                dict(
+                    doctype="User",
+                    email=uuid4().hex + "@example.invalid",
+                    first_name="隔离网关",
+                    user_type="System User",
+                    send_welcome_email=0,
+                    roles=[dict(role=desk.name)],
+                )
+            )
+            .insert()
+            .name
+        )
+        frappe.get_doc(
+            dict(
+                doctype="Rehab Individual Authorization",
+                account=gateway,
+                function_key="Rehab Device Gateway",
+                enabled=1,
+                reason="隔离设备验收",
+            )
+        ).insert()
+        device = frappe.get_doc(
+            dict(
+                doctype="Rehab Resource",
+                resource_type="Equipment",
+                name=uuid4().hex,
+                resource_name="隔离测量设备",
+                equipment_identifier=uuid4().hex,
+                enabled=1,
+                display_label="QA",
+                company=task.company,
+                department=task.department,
+            )
+        )
+        device.db_insert()
+        config = dict(
+            device=device.name,
+            identifier=device.equipment_identifier,
+            company=task.company,
+            department=task.department,
+            template=task.assessment_template,
+            firmware="test",
+            protocol="demo-v1",
+            gateway=gateway,
+            approval="仅供隔离验收",
+            profile_digest=profile["content_digest"],
+            fields=[
+                dict(
+                    source="item",
+                    unit="分",
+                    label="合成分值",
+                    min=0,
+                    max=2,
+                    idx=1,
+                    parameter=task.responses[0].parameter,
+                ),
+                dict(source="raw", unit="u", label="合成测量", min=-1, max=5),
+            ],
+        )
+        hooks = frappe.get_hooks
+
+        def hook(key=None, *a, **kwargs):
+            if key == cap.HOOK:
+                return ["rehab.assessment_capture._isolated_verifier"]
+            return hooks(key, *a, **kwargs)
+
+        def action(op, view, rid=None):
+            cfg = view["devices"][0] if op == "open" else {}
+            return post(
+                "assessment_capture.handle",
+                name=name,
+                action=op,
+                confirmed=True,
+                version=view["version"],
+                device=cfg.get("value"),
+                stamp=cfg.get("stamp"),
+                reason="隔离验收",
+                request_id=rid or str(uuid4()),
+            )
+
+        def begin():
+            frappe.set_user(therapist)
+            view = read()
+            self.assertTrue(view["devices"], view.get("blocked"))
+            action("open", view)
+            current = read()["current"]
+            self.assertEqual(current["status"], "open")
+            return dict(
+                session=current["session"],
+                record_id=uuid4().hex,
+                device=device.name,
+                protocol="demo-v1",
+                identifier=device.equipment_identifier,
+                task=name,
+                patient=task.patient,
+                encounter=encounter(task),
+                firmware="test",
+                captured_at=current["opened"],
+                measurements=dict(item=dict(unit="分", value=2), raw=dict(unit="u", value="0.25")),
+            )
+
+        def send(packet):
+            return post("assessment_capture.receive", **packet)
+
+        settings = frappe.conf.get("rehab_assessment_devices")
+        try:
+            frappe.conf.rehab_assessment_devices = [config]
+            with (
+                patch.object(frappe, "get_hooks", side_effect=hook),
+                patch.object(
+                    cap, "_isolated_verifier", create=True, side_effect=lambda d, s, r: r
+                ) as verifier,
+            ):
+                packet = begin()
+                opened = rpc("assessment_workbench_api.get_workspace", name=name)
+                from datetime import timedelta
+
+                with patch.object(
+                    cap,
+                    "now_datetime",
+                    return_value=frappe.utils.now_datetime() + timedelta(minutes=16),
+                ):
+                    self.assertTrue(read()["blocked"])
+                    frappe.set_user(gateway)
+                    with self.assertRaises(frappe.ValidationError):
+                        send(packet)
+                frappe.set_user(therapist)
+                self.assertEqual(opened["capture_status"], "open")
+                with self.assertRaisesRegex(frappe.ValidationError, "设备采集"):
+                    post_fields(
+                        "assessment_workbench_api.save_draft",
+                        name=name,
+                        expected_modified=str(opened["task"]["modified"]),
+                        responses=[dict(idx=1, answered=1, score=2)],
+                    )
+                with self.assertRaisesRegex(frappe.ValidationError, "设备采集"):
+                    post(
+                        "assessment_self.handle",
+                        name=name,
+                        version=opened["self_report"]["version"],
+                        action="invite",
+                        request_id=str(uuid4()),
+                        confirmed=True,
+                    )
+                with self.assertRaises(frappe.PermissionError):
+                    send(packet)
+                frappe.set_user(gateway)
+                with self.assertRaises(frappe.PermissionError):
+                    read()
+                verifier.side_effect = lambda d, s, r: []
+                with self.assertRaises(frappe.PermissionError):
+                    send(packet)
+                verifier.side_effect = lambda d, s, r: r
+                self.assertEqual(send(dict(packet, patient="wrong-patient"))["status"], "isolated")
+                frappe.set_user(therapist)
+                bad = read()
+                self.assertNotIn("wrong-patient", json.dumps(bad, ensure_ascii=False, default=str))
+                self.assertNotIn("rows", bad["current"])
+                with self.assertRaises(frappe.ValidationError):
+                    action("adopt", bad)
+                action("cancel", bad)
+                packet = begin()
+                waiting = read()
+                frappe.set_user(gateway)
+                ack = send(packet)
+                self.assertEqual(ack["status"], "received")
+                self.assertTrue(send(packet)["reused"])
+                with self.assertRaises(frappe.ValidationError):
+                    send(dict(packet, firmware="changed"))
+                frappe.set_user(therapist)
+                with self.assertRaises(frappe.ValidationError):
+                    action("adopt", waiting)
+                view = read()
+                self.assertEqual(view["current"]["rows"][1]["value"], "0.25")
+                self.assertEqual(frappe.db.get_value(task.doctype, name, "status"), "Assigned")
+                frappe.db.set_value("Rehab Resource", device.name, "enabled", 0)
+                with self.assertRaises(frappe.ValidationError):
+                    action("adopt", view)
+                frappe.db.set_value("Rehab Resource", device.name, "enabled", 1)
+                rid = str(uuid4())
+                action("adopt", view, rid)
+                action("adopt", view, rid)
+                work = rpc("assessment_workbench_api.get_workspace", name=name)
+                self.assertEqual(work["task"]["total_score"], 2)
+                self.assertEqual(work["task"]["status"], "In Progress")
+                self.assertEqual(read()["history"][0]["record"], packet["record_id"])
+                self.assertFalse(work["task"]["conclusion"])
+                # A second reading never overwrites previously saved scores.
+                collision = begin()
+                frappe.set_user(gateway)
+                self.assertEqual(send(collision)["status"], "isolated")
+                frappe.set_user(therapist)
+                action("cancel", read())
+                config["fields"] = config["fields"][1:]
+                reference = begin()
+                del reference["measurements"]["item"]
+                frappe.set_user(gateway)
+                self.assertEqual(send(reference)["status"], "received")
+                frappe.set_user(therapist)
+                action("adopt", read())
+                final = read()
+                self.assertEqual(final["modified"], str(work["task"]["modified"]))
+                self.assertEqual(final["history"][0]["mode"], "reference")
+                post_fields(
+                    "assessment_workbench_api.submit",
+                    name=name,
+                    expected_modified=final["modified"],
+                    responses=[dict(idx=1, answered=1, score=2)],
+                    assessed_at=str(frappe.utils.now_datetime()),
+                    conclusion="隔离确认",
+                )
+                self.assertEqual(read()["history"][0]["record"], reference["record_id"])
+                self.assertEqual(read()["devices"], [])
+                with self.assertRaises(frappe.PermissionError):
+                    action("open", final)
+        finally:
+            frappe.conf.rehab_assessment_devices = settings
+            frappe.set_user(therapist)
+
     def _self_portal(self, issue, assessment, patient, doctor, therapist, company):
         from rehab.patient_portal_rules import ROLE
 
@@ -2194,6 +2430,12 @@ class WorkstationTests(unittest.TestCase):
 
         frappe.set_user(therapist)
         opened = work()
+        frappe.db.savepoint("device_probe")
+        try:
+            self._device_capture(name, therapist)
+        finally:
+            frappe.db.rollback(save_point="device_probe")
+            frappe.set_user(therapist)
         act("invite", opened["self_report"]["version"])
         with self.assertRaisesRegex(frappe.ValidationError, "自评"):
             post_fields(

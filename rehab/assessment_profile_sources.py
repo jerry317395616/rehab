@@ -135,3 +135,26 @@ def set_native(doc,value):
 
 def prevent_template_rename(doc,method=None,old=None,new=None,merge=False,**kwargs):
     if frappe.db.table_exists(PROFILE) and frappe.db.exists(PROFILE,{'template':old or doc.name}):deny('该量表已有受控评分版本，请保留原始编号，修订应建立新版本或新量表。')
+
+
+def require_published(task, scoring, lock=False):
+    info = frappe.db.get_value(
+        PROFILE,
+        scoring["definition"],
+        ["template", "status", "version", "content_digest"],
+        as_dict=True,
+        for_update=lock,
+    )
+    raw = frappe.db.get_value(
+        TEMPLATE, task.assessment_template, NATIVE_FIELD, for_update=lock
+    )
+    if (
+        not info
+        or info.status != "Published"
+        or info.template != task.assessment_template
+        or info.content_digest != scoring["content_digest"]
+        or info.version != scoring["version"]
+        or not raw
+        or json.loads(raw) != pointer(scoring)
+    ):
+        frappe.throw("量表版本已更新或停用，请联系医护人员。")

@@ -255,6 +255,10 @@ def get_workspace(name):
     data = A._task_result(doc)
     if self_report:
         data["self_report"]=self_report
+    from rehab.assessment_capture import workspace as capture_workspace
+    capture = capture_workspace(doc)
+    if capture:
+        data["capture_status"] = capture
     if data["capabilities"]["can_edit"] and (doc.get("patient_encounter") or doc.get("inpatient_record")):
         from rehab.assessment_coordination import state
         team=state(doc)

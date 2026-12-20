@@ -85,6 +85,8 @@ def guard_save(task, submit):
         return
     from rehab.assessment_self import guard_edit
     guard_edit(task)
+    from rehab.assessment_capture import guard_edit as guard_capture
+    guard_capture(task)
     if _pending(task, True):
         frappe.throw("评估正在交接，接收人确认或负责人撤回后再填写。")
     if submit and _fold(task, _log(task, True), None)["issue"]:
@@ -440,6 +442,8 @@ def transfer(data):
     if op == "offer":
         from rehab.assessment_self import guard_edit
         guard_edit(task)
+        from rehab.assessment_capture import guard_edit as guard_capture
+        guard_capture(task)
         receiver = access.text(p.get("receiver"))
         if current["transfer"] or receiver not in {r["value"] for r in _people(task)}:
             tasks._deny("已有待接收交接或接收人不在本科室授权范围。")

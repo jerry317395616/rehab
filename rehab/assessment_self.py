@@ -12,7 +12,7 @@ from rehab import (
 from rehab import charge_access as access, intake_hub, patient_portal_api as portal
 from rehab import assessment_profile_sources as profiles
 from rehab.assessment_context import require_initial_date
-from rehab.assessment_profile_rules import frozen_snapshot, PROFILE, NATIVE_FIELD
+from rehab.assessment_profile_rules import frozen_snapshot
 from rehab.assessment_rules import digest, snapshot_from_task, validate_note
 from rehab.assessment_runtime import task_context
 from rehab.function_access import business_whitelist
@@ -81,26 +81,7 @@ def _template(task, lock=False):
         or digest(snapshot) != task.template_digest
     ):
         frappe.throw("本任务未使用审核通过的患者自评版本。")
-    info = frappe.db.get_value(
-        PROFILE,
-        scoring["definition"],
-        ["template", "status", "version", "content_digest"],
-        as_dict=True,
-        for_update=lock,
-    )
-    raw = frappe.db.get_value(
-        profiles.TEMPLATE, task.assessment_template, NATIVE_FIELD, for_update=lock
-    )
-    if (
-        not info
-        or info.status != "Published"
-        or info.template != task.assessment_template
-        or info.content_digest != scoring["content_digest"]
-        or info.version != scoring["version"]
-        or not raw
-        or json.loads(raw) != profiles.pointer(scoring)
-    ):
-        frappe.throw("自评版本已更新或停用，请联系医护人员。")
+    profiles.require_published(task, scoring, lock)
     return snapshot
 
 
@@ -260,6 +241,9 @@ def handle(data):
         fingerprint=task.template_digest,
     )
     if action == "invite" and status not in OPEN:
+        from rehab.assessment_capture import guard_edit as guard_capture
+
+        guard_capture(task)
         _live(task, current, True)
         grant = _grant(task, True)
         entry.update(grant=grant.name)
