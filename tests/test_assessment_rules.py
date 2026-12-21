@@ -2,7 +2,7 @@ import copy
 import unittest
 
 from rehab.assessment_rules import (ALGORITHM, assessment_operation, build_snapshot,
-    current_operation, digest, integer, score_responses, snapshot_from_task, validate_note)
+    current_operation, digest, integer, problem_diagnosis, score_responses, snapshot_from_task, validate_note)
 
 
 class AssessmentRulesTests(unittest.TestCase):
@@ -14,6 +14,24 @@ class AssessmentRulesTests(unittest.TestCase):
 
     def response(self, a=0, b=4):
         return [{"idx": 1, "answered": 1, "score": a}, {"idx": 2, "answered": 1, "score": b}]
+
+    def test_diagnosis_preserves_legacy_and_separates_issuer_values(self):
+        self.assertEqual(problem_diagnosis({"title": "旧问题"}, True), {})
+        self.assertEqual(problem_diagnosis({"rehab_diagnosis": "  ", "diagnosis_code": ""}, True), {})
+        self.assertEqual(problem_diagnosis({"rehab_diagnosis": "  验收  ", "diagnosis_code": " 001 "}, True),
+                         {"rehab_diagnosis": "验收", "diagnosis_code": "001"})
+
+    def test_diagnosis_code_only_allowed_in_draft(self):
+        self.assertEqual(problem_diagnosis({"diagnosis_code": "01"}, False), {"diagnosis_code": "01"})
+        with self.assertRaises(ValueError):
+            problem_diagnosis({"diagnosis_code": "01", "rehab_diagnosis": "  "}, True)
+
+    def test_diagnosis_rejects_invalid_shape_and_multiline(self):
+        for data in ({"rehab_diagnosis": ["x"]}, {"rehab_diagnosis": "x" * 161},
+                     {"diagnosis_code": "x" * 41}, {"diagnosis_code": 1},
+                     {"rehab_diagnosis": "x\ny"}, {"diagnosis_code": "a\tb"}):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                problem_diagnosis(data, False)
 
     def test_zero_is_a_valid_completed_answer(self):
         rows, total = score_responses(self.snapshot, self.response(), complete=True)

@@ -171,6 +171,20 @@ def run_rule_cases(snapshot):
     return result
 
 
+def problem_diagnosis(problem, confirm):
+    """Keep physician-entered terms separate from the visit diagnosis and scale interpretation."""
+    result = {}
+    for key, label, limit in (("rehab_diagnosis", "康复诊断", 160), ("diagnosis_code", "院内诊断编码", 40)):
+        value = validate_note(problem.get(key, ""), label, False, limit)
+        if value:
+            if not value.isprintable():
+                raise ValueError(f"{label}须为单行文本。")
+            result[key] = value
+    if confirm and result.get("diagnosis_code") and not result.get("rehab_diagnosis"):
+        raise ValueError("已填写院内诊断编码，请补充康复诊断名称或清空编码。")
+    return result
+
+
 def validate_note(value, label, required=False, maximum=10000):
     if not isinstance(value, str):
         raise ValueError(f"{label}必须为文本。")

@@ -1486,6 +1486,8 @@ class WorkstationTests(unittest.TestCase):
         refs = rpc("physician_chart.references", key=key, patient=patient, kind="initial_report")
         self.assertEqual(refs["rows"][0]["name"], link["number"])
         self.assertIn("隔离基线", refs["rows"][0]["body"])
+        self.assertIn("隔离诊断甲", refs["rows"][0]["body"])
+        self.assertIn("QA-01", refs["rows"][0]["body"])
         post(
             "patient_course_console.save_goal",
             **source,
@@ -1507,6 +1509,9 @@ class WorkstationTests(unittest.TestCase):
         (goal,) = rpc("doctor_pathway.workspace", **path)["goals"]
         self.assertEqual(goal["initial_problem"]["number"],link["number"])
         self.assertEqual(goal["initial_problem"]["score"],2)
+        self.assertEqual(goal["initial_problem"]["rehab_diagnosis"], "隔离诊断甲")
+        self.assertEqual(goal["initial_problem"]["severity"], "轻度")
+        self.assertEqual(rpc("patient_course_console.workspace", **source)["goals"][0]["initial_problem"]["diagnosis_code"], "QA-01")
         report = rpc("assessment_progress.view", patient=patient, key=key)
         self.assertEqual(report["groups"][0]["goals"][0]["name"], goal["name"])
         with self.assertRaises(frappe.PermissionError):
@@ -1712,6 +1717,7 @@ class WorkstationTests(unittest.TestCase):
             proposed["problems"] = [
                 dict(
                     proposed["problems"][0],
+                    rehab_diagnosis="隔离诊断乙", diagnosis_code="QA-02",
                     domain="运动功能",
                     priority="高",
                     severity="中度",
@@ -1752,6 +1758,8 @@ class WorkstationTests(unittest.TestCase):
             versions = rpc("assessment_amendments.history", **bound)["versions"]
             self.assertEqual(versions[0]["previous"], link["number"])
             self.assertEqual(versions[1]["report"], initial_state["report"])
+            frozen = rpc("doctor_pathway.workspace", **path)["goals"][0]["initial_problem"]
+            self.assertEqual((frozen["rehab_diagnosis"], frozen["diagnosis_code"]), ("隔离诊断甲", "QA-01"))
             self.assertEqual(
                 rpc("doctor_pathway.workspace", **path)["goals"][0]["initial_problem"]["number"],
                 link["number"],
@@ -3920,12 +3928,16 @@ class WorkstationTests(unittest.TestCase):
                 rpc("initial_assessment.report", patient=patient + "wrong", key=key)
             state = rpc("initial_assessment.report", patient=patient, key=key)
             self.assertEqual(state["rows"][0]["total_score"], 2)
-            problem = dict(title="功能问题", selected=True, observation="隔离基线", source=task_id)
+            problem = dict(title="功能问题", selected=True, observation="隔离基线", source=task_id,
+                           rehab_diagnosis="隔离诊断甲", diagnosis_code="QA-01", severity="轻度", domain="运动功能")
             request = dict(patient=patient, key=key, version=state["version"], request_id=str(uuid4()),
                            confirm=False, report=dict(conclusion="综合评定", problems=[problem]))
             endpoint = "initial_assessment.save_report"
             with self.assertRaises(frappe.ValidationError):
                 post(endpoint, **{**request, "report":dict(problems=[dict(problem, source="wrong")])})
+            with self.assertRaises(frappe.ValidationError):
+                post(endpoint, **{**request, "confirm":True, "report":dict(
+                    conclusion="核对", problems=[dict(problem, rehab_diagnosis="")])})
             draft = post(endpoint, **request)
             self.assertEqual(post(endpoint, **request)["number"], draft["number"])
             with self.assertRaises(frappe.ValidationError):

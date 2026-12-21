@@ -115,7 +115,9 @@ def workspace(patient, encounter_key):
                               **project(doc,content),
                               goal_type=content.get("goal_type"),parent=content.get("parent"),
                               baseline_observation=content.get("baseline_observation"),method=content.get("method"),
-                              initial_problem={k: problem.get(k) for k in ("scale", "score")} if problem else None,
+                              initial_problem={k: problem[k] for k in ("scale", "score", "title", "rehab_diagnosis",
+                                               "diagnosis_code", "domain", "severity", "priority")
+                                               if k in problem} if problem else None,
                               target=content.get("target"), due_on=content.get("due_on")))
     from frappe.utils import today
     return access.no_store(dict(today=today(),episodes=courses, orders=_orders(visit, [e["name"] for e in courses]),

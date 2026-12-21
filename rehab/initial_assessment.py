@@ -8,7 +8,7 @@ from rehab import assessment_api as tasks, charge_access as access
 from rehab import doctor_library as library, doctor_workstation as station
 from rehab import intake_hub, patient_course_console as course, physician_chart
 from rehab.assessment_profile_sources import resolved_snapshot, source, template_allowed
-from rehab.assessment_rules import digest, validate_note
+from rehab.assessment_rules import digest, problem_diagnosis, validate_note
 from rehab.clinical_v8_reports import marker
 from rehab.function_access import business_whitelist
 from rehab.protocol_api import actor_lock, request_key
@@ -302,7 +302,8 @@ def _content(raw, rows, confirm):
     clean = []
     for problem in problems:
         p = access.payload(
-            problem, {"source", "title", "observation", "selected", "demand", "followup", *choices}
+            problem, {"source", "title", "observation", "selected", "demand", "followup",
+                      "rehab_diagnosis", "diagnosis_code", *choices}
         )
         if (
             not isinstance(p.get("source"), str)
@@ -318,6 +319,10 @@ def _content(raw, rows, confirm):
                 observation=note(p.get("observation", ""), "基线表现", confirm),
             )
         )
+        try:
+            clean[-1].update(problem_diagnosis(p, confirm))
+        except ValueError as error:
+            access.fail(str(error))
         for k, allowed in choices.items():
             if k in p:
                 if p[k] not in allowed:
@@ -457,6 +462,8 @@ def goal_source(patient, key, ref, task):
         number=state["number"],
         index=i,
         title=problem["title"],
+        **{k: problem[k] for k in ("rehab_diagnosis", "diagnosis_code", "domain", "severity", "priority")
+           if k in problem},
         scale=row["title"],
         score=row["total_score"],
         date=str(row.get("assessed_at") or ""),
@@ -473,7 +480,12 @@ def chart_source(doc, name=None, lock=False):
         return None
     content = state["report"]
     lines = [f"{r['title']} {r['total_score']} 分" for r in state["rows"]]
-    lines.extend(p["title"] + "（" + p["observation"] + "）" for p in content["problems"])
+    for problem in content["problems"]:
+        label = problem["title"] + "（" + problem["observation"] + "）"
+        if problem.get("rehab_diagnosis"):
+            code = f"（院内编码 {problem['diagnosis_code']}）" if problem.get("diagnosis_code") else ""
+            label = f"康复诊断 {problem['rehab_diagnosis']}{code}，功能问题 {label}"
+        lines.append(label)
     for k, label in (
         ("conclusion", "综合结论"),
         ("precautions", "风险与注意事项"),
