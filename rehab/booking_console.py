@@ -12,6 +12,7 @@ from rehab import booking_authorization as B
 from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
 from rehab.assignment_rules import selected
 from rehab.scheduling_writes import controlled_write
+from rehab.screening_api import atomic
 from rehab.team_console import labels
 from rehab.team_dispatch import assert_no_pending, open_statuses
 
@@ -110,8 +111,8 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
     ))
 
 
-def checked_order(name):
-    order = A.checked("Rehab Order", name)
+def checked_order(name, lock=False):
+    order = A.checked("Rehab Order", name, lock=lock)
     for dt, field in (("Patient", "patient"), ("Company", "company"),
                       ("Medical Department", "clinical_department"), ("Therapy Type", "therapy_type")):
         if not S._visible_link(dt, order.get(field)):
@@ -141,8 +142,8 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
 @business_whitelist(methods=["GET"])
 def pending_orders(company="", department="", keyword="", therapist="",
                    include_blocked=0, current=1, page_size=20, patient="", stage=""):
-    if stage not in ("", "first", "followup", "blocked"):
-        A.fail("请选择首约、续约或暂不可约。")
+    if stage not in ("", "first", "followup", "blocked", "waiting"):
+        A.fail("请选择首约、续约、候补或暂不可约。")
     return _orders(company, department, keyword, therapist, include_blocked, current, page_size,
                    patient=A.text(patient, empty=True), stage=stage)
 
@@ -206,7 +207,7 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
             reason = "治疗任务与记录的次数需要核对，请联系科室负责人查看分派详情。"
         elif not counts["remaining"]:
             continue
-        if not date and (not reason or frappe.utils.cint(include_blocked) or stage == "blocked"):
+        if not date and (not reason or frappe.utils.cint(include_blocked) or stage in ("blocked", "waiting")):
             therapists.update(r.assigned_to for _, r in points if r.assigned_to)
         if therapist and not rule:
             continue
@@ -222,7 +223,12 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
         ))
     size = A.integer(page_size, 1, 100)
     offset = (A.integer(current, 1, 10000) - 1) * size
+    if not date:
+        from rehab.booking_wait import attach
+        attach(result)
     value = handoff.paginate(result, stage, offset, size, frappe.utils.cint(include_blocked))
+    if not date:
+        value["waiting_count"] = sum("wait" in r for r in result)
     names = labels(therapists | {row["assigned_to"] for row in value["data"] if row["assigned_to"]})
     for row in value["data"]:
         row["therapist_label"] = names.get(row["assigned_to"], "—")
@@ -475,6 +481,7 @@ def slots(data):
 
 
 @business_whitelist(methods=["POST"])
+@atomic
 @controlled_write
 def create(data):
     planner()
@@ -485,3 +492,38 @@ def create(data):
     if not isinstance(devices, list):
         A.fail("治疗设备无效。")
     return S.schedule(**value, equipment=devices[0] if devices else None, require_assignment=True)
+
+
+@business_whitelist(methods=["POST"])
+@atomic
+def change_wait(data):
+    from rehab.booking_wait import change
+
+    return change(data)
+
+
+def course_input(data):
+    from rehab.therapy_bookings import batch_data
+
+    planner()
+    value = batch_data(data)
+    checked_order(value["plan"]["rehab_order"])
+    value["workbench"] = True
+    return value
+
+
+@business_whitelist(methods=["POST"])
+def preview_course(data):
+    from rehab.therapy_bookings import batch_preview
+
+    return A.no_store(batch_preview(course_input(data)))
+
+
+@business_whitelist(methods=["POST"])
+@atomic
+@controlled_write
+def confirm_course(data):
+    from rehab.therapy_bookings import commit_series
+
+    value = A.payload(data, ("course", "preview_token", "request_id"))
+    return commit_series(course_input(value.get("course")), value.get("preview_token"), value.get("request_id"))

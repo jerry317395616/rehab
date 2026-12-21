@@ -133,8 +133,9 @@ def slot_check(order, value, period, lock=False):
     )
 
 
-def create_task(value, period, request_id):
-    return S.schedule(**value, **period, request_id=request_id, booking_mode="Advance")["task"][
+def create_task(value, period, request_id, *, require_assignment=False):
+    return S.schedule(**value, **period, request_id=request_id, booking_mode="Advance",
+                      require_assignment=require_assignment)["task"][
         "name"
     ]
 
@@ -202,14 +203,28 @@ def batch_preview(value, lock=False):
     used = frappe.db.count(
         S.TASK, {"rehab_order": order.name, "status": ["in", [*S.ACTIVE, "Completed"]]}
     )
+    remaining = max(0, order.sessions_planned - used)
+    if value.get("workbench"):
+        from rehab import booking_authorization, booking_console, dispatch_console
+        from rehab.prescription_policy import rules as prescription
+
+        remaining = min(remaining, dispatch_console.counts(order, lock=lock)["remaining"])
+        duration = booking_console.duration_for_booking(order, prescription(order))
     valid, result = [], []
     from rehab.prescription_policy import assert_plan
 
     for index, period in enumerate(periods):
         reason = None
+        messages = list(frappe.local.message_log or [])
         try:
-            if used + len(valid) >= order.sessions_planned:
+            if len(valid) >= remaining:
                 A.fail("已达到医嘱剩余可安排次数。")
+            if value.get("workbench"):
+                start = period["starts_at"]
+                booking_authorization.require(order, lock=lock, appointment_date=start.date())
+                if not duration or period["ends_at"] - start != timedelta(minutes=duration):
+                    A.fail("时长与医嘱不一致，请重新选择可约时段。")
+                booking_console.assignment(order, start, p["assigned_to"], p["therapy_team"], lock)
             slot_check(order, p, period, lock)
             assert_plan(
                 order,
@@ -223,6 +238,8 @@ def batch_preview(value, lock=False):
             raise
         except frappe.ValidationError as error:
             reason = str(error)
+        finally:
+            frappe.local.message_log = messages
         result.append(
             dict(
                 index=index,
@@ -244,7 +261,7 @@ def batch_preview(value, lock=False):
     return dict(
         rows=result,
         available=sum(r["available"] for r in result),
-        remaining=max(0, order.sessions_planned - used),
+        remaining=remaining,
         can_confirm=bool(valid)
         and (bool(value["skip_conflicts"]) or all(r["available"] for r in result)),
         preview_token=digest(state),
@@ -261,7 +278,10 @@ def preview_batch(data):
 @atomic
 @controlled_write
 def confirm_batch(data, preview_token, request_id):
-    value = batch_data(data)
+    return commit_series(batch_data(data), preview_token, request_id)
+
+
+def commit_series(value, preview_token, request_id):
     key, old = request("SeriesCreate", request_id, dict(data=value, preview_token=preview_token))
     if old:
         return recovered(old)
@@ -292,6 +312,7 @@ def confirm_batch(data, preview_token, request_id):
                         value["plan"],
                         {k: row[k] for k in ("starts_at", "ends_at")},
                         digest([request_id, row["index"]]),
+                        require_assignment=bool(value.get("workbench")),
                     )
                 )
     return receipt(

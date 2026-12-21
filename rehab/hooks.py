@@ -471,7 +471,7 @@ after_install = [*after_install, 'rehab.therapy_definition.install']
 after_migrate = [*after_migrate, 'rehab.staff_project_install.install']
 after_install = [*after_install, 'rehab.staff_project_install.install']
 doc_events['DocShare']['validate'].append('rehab.booking_store.no_share')
-for _booking_record in ('Rehab Booking Series', 'Rehab Group Session', 'Rehab Group Arrival', 'Rehab Booking Operation'):
+for _booking_record in ('Rehab Booking Series', 'Rehab Group Session', 'Rehab Group Arrival', 'Rehab Booking Operation', 'Rehab Booking Wait'):
     permission_query_conditions[_booking_record] = 'rehab.booking_store.no_query'
     has_permission[_booking_record] = 'rehab.booking_store.no_permission'
 

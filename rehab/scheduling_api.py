@@ -510,7 +510,10 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         "clinical_notes_snapshot": order.clinical_notes, "risk_acknowledged_by": frappe.session.user,
         "risk_acknowledged_at": now_datetime(), "request_key": request_key, "request_payload_digest": digest(payload)})
     set_plan(doc, payload.get("collaborators", []), payload.get("equipment_list", [equipment] if equipment else []), booking_mode)
-    return {"task": _save(doc, "schedule"), "reused": False}
+    task = _save(doc, "schedule")
+    from rehab.booking_wait import booked
+    booked(order, doc.name)
+    return {"task": task, "reused": False}
 
 
 @business_whitelist()

@@ -83,9 +83,15 @@ def paginate(rows, group, offset, size, include_blocked):
     for row in rows:
         key = row["booking_stage"]
         totals[key] += 1
+        if group == "waiting":
+            if row.get("wait"):
+                visible.append(row)
+            continue
         if (group and key != group) or (not group and key == "blocked" and not include_blocked):
             continue
         visible.append(row)
+    if group == "waiting":
+        visible.sort(key=lambda row: (row["wait"]["date"], row["wait"]["since"], row["name"]))
     return dict(
         data=visible[offset : offset + size], total=len(visible), stage_counts=totals, success=True
     )

@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Booking Wait",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "rehab_order",
+  "requested_day",
+  "status",
+  "request_key",
+  "booked_task"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "requested_day",
+   "label": "期望日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "Waiting\nWithdrawn\nBooked",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "登记请求",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "booked_task",
+   "label": "转约任务",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Task",
+   "reqd": 0,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC"
+}

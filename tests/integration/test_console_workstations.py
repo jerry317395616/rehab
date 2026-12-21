@@ -1428,6 +1428,24 @@ class WorkstationTests(unittest.TestCase):
         )["name"]
 
         frappe.set_user(doctor.user_id)
+        frappe.db.savepoint("two_day_series")
+        try:
+            first_day = day + timedelta(days=1)
+            line = dict(source_line, order_term="Long Term", sessions=2,
+                        start_date=str(first_day), end_date=str(first_day + timedelta(days=1)))
+            draft = post("doctor_workstation.save_draft", key=key, source_modified=current["context"]["modified"],
+                         items=[line], request_id=str(uuid4()))
+            review = post("doctor_workstation.preview_submit", name=draft["name"], modified=draft["modified"])
+            created = post("doctor_workstation.confirm", token=review["token"], request_id=str(uuid4()))
+            new_order = created["results"][0]["name"]
+            frappe.set_user(lead)
+            self._schedule_order(label, company, dept, first_day, therapist, team, project, new_order,
+                                 alternate, days=2)
+            frappe.set_user(nurse.user_id)
+            self._two_day_booking(new_order, first_day, therapist, room, team)
+        finally:
+            frappe.db.rollback(save_point="two_day_series")
+            frappe.set_user(doctor.user_id)
         source = dict(patient=patient, encounter_key=key)
         course = rpc("patient_course_console.workspace", **source)
 
@@ -2215,8 +2233,10 @@ class WorkstationTests(unittest.TestCase):
             risk_acknowledged=1,
             request_id=str(uuid4()),
         )
+        self._booking_course(values, day, lead)
         awaiting = self._counts()["booking"]
         booking = post("booking_console.create", **values)
+        self.assertEqual(frappe.db.get_value("Rehab Booking Wait", {"booked_task": booking["task"]["name"]}, "status"), "Booked")
         task = booking["task"]["name"]
         self.assertFalse(booking["reused"])
         retry = post("booking_console.create", **values)
@@ -2578,6 +2598,100 @@ class WorkstationTests(unittest.TestCase):
                     self.assertIsNone(progress())
         finally:
             frappe.set_user(actor)
+
+    def _two_day_booking(self, order, first, therapist, room, team):
+        from copy import deepcopy
+        from datetime import timedelta
+        from rehab import therapy_bookings
+
+        slot = post("booking_console.slots", name=order, date=str(first), room=room)["slots"][0]
+        course = dict(
+            plan=dict(rehab_order=order, assigned_to=therapist, room=room, therapy_team=team,
+                      risk_acknowledged=1, equipment_list=[], collaborators=[]),
+            start_date=str(first), end_date=str(first + timedelta(days=1)),
+            starts_at=slot["starts_at"][11:16], ends_at=slot["ends_at"][11:16],
+            weekdays=list(range(7)), count=2, skip_conflicts=False,
+        )
+        report = post("booking_console.preview_course", **deepcopy(course))
+        self.assertEqual(report["available"], 2, report)
+        cmd = dict(course=course, preview_token=report["preview_token"], request_id=str(uuid4()))
+        create = therapy_bookings.create_task
+
+        def conflict(plan, period, *args, **kwargs):
+            if period["starts_at"].startswith(course["end_date"]):
+                frappe.throw("模拟第二个时段被占用")
+            return create(plan, period, *args, **kwargs)
+
+        with patch.object(therapy_bookings, "create_task", side_effect=conflict):
+            with self.assertRaisesRegex(frappe.ValidationError, "第二个时段"):
+                post("booking_console.confirm_course", **deepcopy(cmd))
+        for dt in ("Rehab Booking Series", "Rehab Treatment Task"):
+            self.assertFalse(frappe.db.exists(dt, {"rehab_order": order}))
+        result = post("booking_console.confirm_course", **deepcopy(cmd))
+        self.assertEqual(len(set(result["tasks"])), 2)
+        self.assertTrue(post("booking_console.confirm_course", **deepcopy(cmd))["reused"])
+        self.assertEqual(frappe.db.count("Rehab Treatment Task", {"rehab_order": order}), 2)
+
+    def _booking_course(self, values, day, lead):
+        from datetime import timedelta
+        from copy import deepcopy
+
+        order = values["rehab_order"]
+        nurse = frappe.session.user
+        wait = dict(name=order, action="join", date=str(day), request_id=str(uuid4()))
+        course = dict(
+            plan={key: value for key, value in values.items()
+                  if key not in ("starts_at", "ends_at", "request_id")},
+            start_date=str(day), end_date=str(day + timedelta(days=1)),
+            starts_at=values["starts_at"][11:16], ends_at=values["ends_at"][11:16],
+            weekdays=list(range(7)), count=2, skip_conflicts=False,
+        )
+        frappe.set_user(lead)
+        for endpoint, body in (("change_wait", wait), ("preview_course", course)):
+            with self.assertRaises(frappe.PermissionError):
+                post("booking_console." + endpoint, **deepcopy(body))
+        frappe.set_user(nurse)
+
+        def waiting():
+            return rpc("booking_console.pending_orders", keyword=order, stage="waiting")
+        def preview(**extra):
+            return post("booking_console.preview_course", **{**deepcopy(course), **extra})
+
+        self.assertFalse(post("booking_console.change_wait", **wait)["reused"])
+        self.assertTrue(post("booking_console.change_wait", **wait)["reused"])
+        result = waiting()
+        self.assertEqual(result["waiting_count"], 1)
+        self.assertEqual(result["data"][0]["counts"]["remaining"], 1)
+        old = result["data"][0]["wait"]["name"]
+        post("booking_console.change_wait", name=order, action="withdraw", wait=old)
+        self.assertEqual(waiting()["total"], 0)
+        with self.assertRaises(frappe.ValidationError):
+            post("booking_console.change_wait", **wait)
+        post("booking_console.change_wait", **dict(wait, request_id=str(uuid4())))
+        with self.assertRaises(frappe.ValidationError):
+            post("booking_console.change_wait", name=order, action="withdraw", wait=old)
+        self.assertFalse(frappe.db.exists("Rehab Treatment Task", {"rehab_order": order}))
+
+        frappe.db.savepoint("course_preview")
+        try:
+            report = preview()
+            self.assertEqual(report["available"], 1, report)
+            self.assertFalse(report["can_confirm"])
+            self.assertIn("剩余", report["rows"][1]["reason"])
+            self.assertFalse(preview(ends_at="19:59")["available"])
+            course["skip_conflicts"] = True
+            cmd = dict(course=course, preview_token=report["preview_token"], request_id=str(uuid4()))
+            with self.assertRaises(frappe.TimestampMismatchError):
+                post("booking_console.confirm_course", **deepcopy(cmd))
+            cmd["preview_token"] = preview()["preview_token"]
+            receipt = post("booking_console.confirm_course", **deepcopy(cmd))
+            self.assertEqual((receipt["created"], len(receipt["skipped"])), (1, 1))
+            self.assertTrue(post("booking_console.confirm_course", **deepcopy(cmd))["reused"])
+            self.assertEqual(waiting()["total"], 0)
+            self.assertEqual(frappe.db.count("Rehab Treatment Task", {"rehab_order":order}), 1)
+        finally:
+            frappe.db.rollback(save_point="course_preview")
+        self.assertEqual(waiting()["total"], 1)
 
     def _fixed_slots(self, project, company, department, order, day, team, room, lead, effective, duration, therapist):
         from datetime import datetime, time, timedelta
@@ -4595,24 +4709,26 @@ class WorkstationTests(unittest.TestCase):
         return episode, session, therapist
 
     def _schedule_order(
-        self, label, company, dept, day, therapist, team, project, order, alternate=None
+        self, label, company, dept, day, therapist, team, project, order, alternate=None, days=1
     ):
+        from datetime import timedelta
+        dates = [day + timedelta(days=i) for i in range(days)]
         plan = post(
             "roster_console.save_plan",
             plan_title=label,
             company=company,
             department=dept.name,
             starts_on=str(day),
-            ends_on=str(day),
+            ends_on=str(dates[-1]),
             people=[dict(therapist=therapist, evidence="隔离站模拟资质")],
             slots=[
                 dict(
-                    weekday=day.weekday(),
+                    weekday=shift.weekday(),
                     start="08:00",
                     end="17:00",
                     kind="Work",
                     projects=[project["value"]],
-                )
+                ) for shift in dates
             ],
             reason="隔离站业务验收",
         )
@@ -4622,7 +4738,7 @@ class WorkstationTests(unittest.TestCase):
             name=plan["name"],
             modified=plan["modified"],
             starts_on=str(day),
-            ends_on=str(day),
+            ends_on=str(dates[-1]),
             therapists=[therapist],
             reason="隔离站业务验收",
         )

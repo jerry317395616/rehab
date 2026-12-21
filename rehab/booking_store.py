@@ -50,5 +50,6 @@ def no_share(doc, method=None):
         "Rehab Group Session",
         "Rehab Group Arrival",
         "Rehab Booking Operation",
+        "Rehab Booking Wait",
     ):
         frappe.throw("批量预约与团体场次按原始任务权限访问，不能额外分享。", frappe.PermissionError)
