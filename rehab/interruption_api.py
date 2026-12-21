@@ -135,7 +135,7 @@ def _state(task, order, run, handoff):
 @business_whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def register(name,expected_modified,receiver,reason,handling,request_id,amount=None,unit=None,result=None,reaction=None,time_mode='Now',actual_end='',entry_reason=''):
+def register(name,expected_modified,receiver,reason,handling,request_id,amount=None,unit=None,result=None,reaction=None,time_mode='Now',actual_end='',entry_reason='',end_draft_revision=''):
     task,order,run,handoff=source(name,True)
     if not own(task,run):deny()
     receiver=text(receiver,'负责医护接收人',140);reason=text(reason,'中断原因');handling=text(handling,'现场处理及待交接事项')
@@ -147,7 +147,19 @@ def register(name,expected_modified,receiver,reason,handling,request_id,amount=N
     if receiver not in responsible_receivers(task, order) or not receiver_ok(task,order,receiver):
         frappe.throw('接收人须为本任务的负责医护，并具备原患者、机构、医嘱及所需字段的当前读取权限。')
     if run.status=='Running':
-        execution.finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=1,time_mode=time_mode,actual_end=actual_end,entry_reason=entry_reason)
+        revision = ''
+        if end_draft_revision:
+            # Preserve the previous end draft, but prepare only the explicitly
+            # confirmed interruption facts under the same transaction and locks.
+            from rehab.execution_draft_api import prepare_finish
+            prepared = prepare_finish(name, expected_modified, 'Interrupt', dict(
+                amount=str(amount), unit=unit, result=result, reaction=reaction,
+                time_mode=time_mode, actual_end=actual_end, entry_reason=entry_reason,
+            ), request_id, end_draft_revision)
+            if not prepared.get('prepared'):
+                frappe.throw(prepared['validation_errors'][0]['message'])
+            revision = prepared['draft']['name']
+        execution.finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=1,time_mode=time_mode,actual_end=actual_end,entry_reason=entry_reason,draft_revision=revision)
         run.reload()
     else:execution._version(run,expected_modified)
     values={key:run.get(key) for key in ('patient','company','rehab_order','episode','encounter_key','treatment_task')}

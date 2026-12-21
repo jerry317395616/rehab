@@ -3858,12 +3858,17 @@ class WorkstationTests(unittest.TestCase):
             interruption = dict(
                 expected_modified=detail["run"]["execution"]["modified"], amount="0",
                 unit=detail["run"]["units"][0], reason="隔离验收中断", handling="隔离验收交接",
+                end_draft_revision=detail["run"]["draft"]["name"],
                 result="未完成", reaction="无", time_mode="Now",
             )
             with self.assertRaises(frappe.ValidationError):
                 perform("interrupt_submit", detail, receiver=therapist, **interruption)
             stopped = perform("interrupt_submit", detail, receiver=doctor, **interruption)
             self.assertFalse(stopped["can_finalize"])
+            self.assertEqual(stopped["handoff"]["status"], "PendingReview")
+            self.assertFalse(stopped["handoff"]["received"])
+            self.assertEqual(stopped["run"]["draft"]["form_kind"], "Interrupt")
+            self.assertFalse(stopped["billing"])
             self.assertEqual(stopped["run"]["execution"]["status"], "Interrupted")
             workstation = "doctor_workstation."
             target = dict(key=key, name=task)
@@ -3981,6 +3986,30 @@ class WorkstationTests(unittest.TestCase):
         )
         self.assertIn(detail["arrival"]["status"], ["Arrived", "Waiting"])
         self.assertEqual(detail["episode"], episode["name"])
+
+        def handle(action, state, reason=""):
+            return perform(action, state, expected_modified=state["arrival"]["modified"],
+                           task_version=state["task"]["modified"], reason=reason)
+
+        self.assertIn("checkin_call", detail["checkin_actions"])
+        called = handle("checkin_call", detail)
+        self.assertEqual(called["arrival"]["calls"], 1)
+        with self.assertRaises(frappe.TimestampMismatchError):
+            handle("checkin_call", detail)
+        missed = handle("checkin_miss", called, "隔离核验未应答")
+        self.assertEqual(missed["checkin_actions"], ["checkin_requeue"])
+        with self.assertRaises(frappe.ValidationError):
+            perform("execution_claim", missed, note="过号不能接单")
+        queue = rpc("therapist_console.queue", date=str(start.date()), scope="mine", tab="Attention")
+        self.assertEqual(queue["counts"]["Arrival"], 1)
+        self.assertEqual(queue["counts"]["Attention"], 1)
+        self.assertEqual(queue["data"][0]["flag"], "已过号")
+        self.assertNotIn("record", queue["data"][0]["arrival"])
+        returned = handle("checkin_requeue", missed, "已返回")
+        detail = handle("checkin_present", returned)
+        self.assertEqual(detail["arrival"]["status"], "Present")
+        self.assertEqual(detail["arrival"]["queue_number"], called["arrival"]["queue_number"])
+        self.assertFalse(detail["checkin_actions"])
         detail = perform("execution_claim", detail, note="隔离站验收")
 
         detail = perform(
@@ -4019,6 +4048,17 @@ class WorkstationTests(unittest.TestCase):
             expected_modified=detail["run"]["execution"]["modified"],
             content="隔离验收",
         )
+        draft_args = dict(name=task, expected_modified=str(detail["run"]["execution"]["modified"]),
+                          form_kind="End", content_json=json.dumps(dict(result="隔离暂存", time_mode="Now")),
+                          draft_revision="", request_id=str(uuid4()))
+        saved = post_fields("execution_draft_api.save_draft", **draft_args)
+        self.assertFalse(saved["billing_created"] or saved["treatment_completed"])
+        self.assertTrue(post_fields("execution_draft_api.save_draft", **draft_args)["recovered"])
+        with self.assertRaises(frappe.TimestampMismatchError):
+            post_fields("execution_draft_api.save_draft", **dict(draft_args, request_id=str(uuid4())))
+        detail = refresh()
+        self.assertEqual(detail["run"]["draft"]["content"]["result"], "隔离暂存")
+        self.assertFalse(detail["billing"])
         self._interruption(task, key, doctor, detail, perform, Clock)
         Clock.instant = end
         detail = perform(
@@ -4030,8 +4070,10 @@ class WorkstationTests(unittest.TestCase):
             result="隔离验收",
             reaction="无",
             time_mode="Now",
-            draft_revision="",
+            draft_revision=saved["draft"]["name"],
         )
+        self.assertEqual(detail["run"]["draft"]["status"], "Consumed")
+        self.assertFalse(detail["billing"])
 
         counts = self._counts()
         self.assertEqual((counts["tasks"], counts["Review"]), (1, 1))
@@ -4053,6 +4095,9 @@ class WorkstationTests(unittest.TestCase):
 
         self.assertFalse(result["billing_created"])
         self.assertEqual(self._counts()["Review"], 0)
+        done = refresh()
+        self.assertEqual(done["task"]["status"], "Completed")
+        self.assertIn(done["billing"]["state"], {"Pending", "Referred", "NotEnabled", "Blocked"})
         # Start a separate post-treatment instant for the physician's final assessment.
         Clock.instant += timedelta(seconds=1, microseconds=123456)
         return result["therapy_session"]

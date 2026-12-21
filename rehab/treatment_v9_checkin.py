@@ -193,7 +193,10 @@ def _create(task, encounter, data, native=None):
 def command(action, data, request):
     operator()
     name = data.get('task') or data.get('name')
-    task, order, encounter = task_context(name, True, for_arrival=action == 'checkin_arrive')
+    from rehab.treatment_progress import CHECKIN
+    # Use the same exact task/encounter check for the responsible therapist's
+    # queue transitions as for arrival. Other staff still need visit access.
+    task, order, encounter = task_context(name, True, for_arrival=action == 'checkin_arrive' or action in CHECKIN)
     _ready(task, order)
     doc = _ledger(task, True)
     native = _native(task)
