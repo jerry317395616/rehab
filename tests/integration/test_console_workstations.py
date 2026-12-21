@@ -1116,6 +1116,46 @@ class WorkstationTests(unittest.TestCase):
         data = dict(
             key=key, source_modified=current["context"]["modified"], items=[item], request_id=str(uuid4())
         )
+        frappe.db.savepoint("order_queue")
+        try:
+
+            def batch(second):
+                draft_row = post(
+                    "doctor_workstation.save_draft",
+                    **dict(data, items=[item, second], request_id=str(uuid4())),
+                )
+                return post(
+                    "doctor_workstation.preview_submit",
+                    name=draft_row["name"],
+                    modified=draft_row["modified"],
+                )
+
+            with self.assertRaisesRegex(frappe.ValidationError, "请核对并保留一项"):
+                batch(dict(item, notes="不同目的", overlap_reason="不应自动合并"))
+            interval = dict(
+                item, order_term="Long Term", end_date=str(day + timedelta(days=1)), sessions=2
+            )
+            with self.assertRaisesRegex(frappe.ValidationError, "第 2 项"):
+                batch(dict(interval, overlap_reason=" "))
+            checked_batch = batch(dict(interval, overlap_reason="隔离核对两项方案"))
+            self.assertEqual(checked_batch["summary"]["rows"][1]["batch_overlaps"], [1])
+            self.assertFalse(
+                frappe.db.exists("Rehab Order", dict(patient=patient, patient_encounter=key[3:]))
+            )
+            batch_id = str(uuid4())
+            issued = post(
+                "doctor_workstation.confirm", token=checked_batch["token"], request_id=batch_id
+            )
+            self.assertEqual(len({r["name"] for r in issued["results"]}), 2)
+            repeated = post(
+                "doctor_workstation.confirm", token=checked_batch["token"], request_id=batch_id
+            )
+            self.assertEqual(issued["results"], repeated["results"])
+            self.assertEqual(
+                frappe.db.count("Rehab Order", dict(patient=patient, patient_encounter=key[3:])), 2
+            )
+        finally:
+            frappe.db.rollback(save_point="order_queue")
         draft = post("doctor_workstation.save_draft", **data)
 
         self.assertEqual(post("doctor_workstation.save_draft", **data)["name"], draft["name"])
@@ -2542,6 +2582,13 @@ class WorkstationTests(unittest.TestCase):
                 dict(episode=path["episode"], source_name=order, section="orders", status="Active"),
             )
         )
+        origin = rpc("doctor_workstation.get_order", name=order, doctype="Rehab Order")[
+            "opening_sources"
+        ][0]
+        self.assertEqual(origin["positions"], [1])
+        self.assertEqual(origin["plans"][0]["name"], plan["name"])
+        self.assertEqual(origin["plans"][0]["episode"], path["episode"])
+        self.assertEqual(origin["plans"][0]["line"], 1)
         linked = current()
         self.assertEqual(linked["content"]["items"][0]["linked"]["name"], order)
         projection = dict(**path, name=linked["name"], modified=linked["modified"])

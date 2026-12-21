@@ -798,8 +798,21 @@ def order_opening_sources(order, key):
     sources = []
     for name in candidates:
         draft = quiet(lambda: S.read(name, kind="OrderDraft"))
-        if draft and order.name in treatment_order_links(json.loads(draft.content_json)).values():
-            sources.append(dict(name=draft.name, doctype=S.RECORD, creation=str(draft.creation)))
+        if not draft:
+            continue
+        content = json.loads(draft.content_json)
+        positions = [i for i, target in treatment_order_links(content).items() if target == order.name]
+        if not positions:
+            continue
+        from rehab.plan_execution import opening_reference
+
+        plans = []
+        for index in positions:
+            ref = quiet(lambda: opening_reference(order, key, content["items"][index]), validation=True)
+            if ref:
+                plans.append(ref)
+        sources.append(dict(name=draft.name, doctype=S.RECORD, creation=str(draft.creation),
+                            positions=[i + 1 for i in positions], plans=plans))
     return sources
 
 

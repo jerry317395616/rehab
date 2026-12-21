@@ -173,7 +173,8 @@ def validate_item(item,patient,encounter,company,complete,*,lock=False):
 def duplicate_preview(data, *, lock=False):
     doc=S.read(data['name'],kind='OrderDraft');version(doc,data['expected_modified']);content=json.loads(doc.content_json)
     visit = S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
-    result=[];seen={};sourced=set()
+    from rehab.order_batch_rules import check_batch
+    result=[]
     from rehab.assessment_packages import check_order
     check_order(visit, content.get('items'),lock)
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
@@ -183,18 +184,7 @@ def duplicate_preview(data, *, lock=False):
             if plan['existing'] and not item.get('reuse_assessment'):frappe.throw('已有相同评估责任任务，请明确选择引用，不能重复派工。')
             result.append(dict(index=i,item=item,action='Reuse Assessment' if plan['existing'] else 'New Assessment Order',plan=plan,candidates=plan['existing']))
             continue
-        key=digest([item['therapy_type'],item.get('order_item'),item['start_date'],item['end_date'],item['sessions'],item['prescription']])
         candidates=[]
-        if item.get("plan_ref"):
-            ref=item["plan_ref"]
-            pos=ref["plan"],ref["line"]
-            if pos in sourced:frappe.throw("同一方案项目不能在清单中重复开立。")
-            sourced.add(pos)
-        if key in seen:
-            if item.get("plan_ref") or result[seen[key]]["item"].get("plan_ref"):
-                frappe.throw("方案项目与待开清单重复，请核对后保留一条。")
-            result.append(dict(index=i,duplicate_of=seen[key],action='Reuse Batch Row',item=item,candidates=[]));continue
-        seen[key]=i
         query={'patient':doc.patient,'company':doc.company,'therapy_type':item['therapy_type'],'status':['in',['Pending Review','Awaiting Signature','Authorized']],
             'start_date':['<=',item['end_date']],'end_date':['>=',item['start_date']]}
         query['inpatient_record' if doc.encounter_key.startswith('ip:') else 'patient_encounter']=doc.encounter_key[3:]
@@ -218,7 +208,10 @@ def duplicate_preview(data, *, lock=False):
             if candidates:S.rule(S.text,item.get('overlap_reason',''),'重复项目仍新开立的临床依据',True,2000)
             action='New'
         result.append(dict(index=i,item=item,candidates=candidates,action=action))
+    overlaps = S.rule(check_batch, [row["item"] for row in result])
     for row in result:
+        if row["index"] + 1 in overlaps:
+            row["batch_overlaps"] = overlaps[row["index"] + 1]
         if row["action"] not in ("New", "New Assessment Order"):
             continue
         requirement = review_for_item(row["item"], doc.company, lock)
@@ -335,7 +328,7 @@ def command(action,data,request):
         doc=S.read(data['name'],True,'OrderDraft')
         if doc.author!=frappe.session.user or doc.status!='Draft':S.deny()
         frappe.db.sql('select name from tabPatient where name=%s for update',(doc.patient,))
-        previewed=duplicate_preview(data,lock=True);S.V.validate_token(previewed['token'],data['token']);value=json.loads(doc.content_json);created={};results=[];refs=S.refs_for(doc)
+        previewed=duplicate_preview(data,lock=True);S.V.validate_token(previewed['token'],data['token']);value=json.loads(doc.content_json);results=[];refs=S.refs_for(doc)
         for row in previewed['rows']:
             i=row['index'];item=row['item']
             if row['action']=='Reuse Assessment':
@@ -352,8 +345,7 @@ def command(action,data,request):
                     tasks = dispatch_assessment(actual, item, row["plan"], task_request, direct=True, note="开立医师本人确认并下达")
                     refs.extend(dict(kind="assessment",name=t["name"]) for t in tasks)
                 results.append(dict(index=i,name=actual.name,doctype=S.RECORD,action=row['action'],status=actual.status));refs.extend(S.refs_for(actual));continue
-            if row['action']=='Reuse Batch Row':name=created[row['duplicate_of']]
-            elif row['action']=='Reuse':name=item['reuse_order']
+            if row['action']=='Reuse':name=item['reuse_order']
             else:
                 actual=frappe.get_doc(dict(doctype='Rehab Order',patient=doc.patient,company=doc.company,therapy_type=item['therapy_type'],rehab_order_item=item.get('order_item'),clinical_department=row['execution_department'],
                     care_setting=item['care_setting'],inpatient_record=doc.encounter_key[3:] if doc.encounter_key.startswith('ip:') else None,
@@ -372,7 +364,7 @@ def command(action,data,request):
                 else:
                     W.issue_by_physician(actual.name)
                 name=actual.name
-            created[i]=name;results.append(dict(index=i,name=name,action=row['action'],status=frappe.db.get_value("Rehab Order",name,"status")));refs.append(dict(kind='order',name=name))
+            results.append(dict(index=i,name=name,action=row['action'],status=frappe.db.get_value("Rehab Order",name,"status")));refs.append(dict(kind='order',name=name))
             if item.get("plan_ref"):
                 from rehab.plan_execution import link_order
                 if doc.patient_episode and doc.patient_episode!=item["plan_ref"]["episode"]:S.deny()

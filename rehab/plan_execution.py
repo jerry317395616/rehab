@@ -35,6 +35,46 @@ def _links(doc, lock=False):
     return links
 
 
+def opening_reference(order, key, item):
+    """Only expose plans whose source AND immutable order-link event agree."""
+    ref = item.get("plan_ref")
+    if not isinstance(ref, dict) or type(ref.get("line")) is not int or not ref.get("plan"):
+        return None
+    try:
+        plan = store.read(ref["plan"], kind="Plan")
+    except frappe.DoesNotExistError:
+        return None
+    if (
+        plan.patient != order.patient
+        or plan.company != order.company
+        or plan.encounter_key != key
+        or not plan.patient_episode
+        or plan.patient_episode != ref.get("episode")
+        or plan.status not in {"Effective", "Suspended", "Completed", "Exited", "Superseded"}
+        or item.get("therapy_type") != order.therapy_type
+        or {"line": ref["line"], "order": order.name} not in _links(plan)
+    ):
+        return None
+    content = json.loads(plan.content_json)
+    for evaluation in content.get("evaluations") or []:
+        source = evaluation.get("pathway_assessment") if isinstance(evaluation, dict) else None
+        if source:
+            store.evidence(
+                dict(doctype="Rehab Assessment Task", name=source["name"]),
+                order.patient,
+                key,
+                False,
+            )
+    return dict(
+        name=plan.name,
+        title=content["title"],
+        episode=plan.patient_episode,
+        revision=plan.revision,
+        line=ref["line"],
+        status=plan.status,
+    )
+
+
 def _visible_order(doc, name):
     order, row, key = station.read_record(name, "Rehab Order")
     if (order.patient, order.company, key) != (doc.patient, doc.company, doc.encounter_key):
