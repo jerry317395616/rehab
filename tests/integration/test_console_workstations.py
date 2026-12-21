@@ -2437,6 +2437,8 @@ class WorkstationTests(unittest.TestCase):
                 **values,
             )
 
+        with self.assertRaises(frappe.ValidationError):
+            rpc("outpatient_followup.workspace", **scope)
         check = rpc("course_closure.preview", **scope)
         self.assertFalse(check["ready"])
         self.assertTrue(check["required"])
@@ -2480,6 +2482,7 @@ class WorkstationTests(unittest.TestCase):
         closed = rpc("doctor_pathway.workspace", **path)
         self.assertFalse(closed["editable"])
         self.assertEqual(closed["episodes"][0]["status"], "Closed")
+        self._outpatient_cycle(scope)
         journey = rpc("course_journey.timeline", **path)
         self.assertIn("tasks", journey["limited"])
         events = journey["events"]
@@ -4599,6 +4602,55 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
 
+    def _outpatient_cycle(self, scope):
+        from frappe.utils import now_datetime
+        actor = frappe.session.user
+        state = rpc("outpatient_followup.workspace", **scope)
+        self.assertIsNone(state["plan"])
+        today = state["now"][:10]
+        def change(action, **fields):
+            plan = state["plan"] or {}
+            params = dict(**scope, version=state["modified"], expected=plan.get("modified"),
+                          action=action, fields=fields, request=uuid4().hex)
+            result = post("outpatient_followup.change", **params)
+            self.assertEqual(post("outpatient_followup.change", **params)["history"], result["history"])
+            return result
+
+        state = change("draft", title="门诊随访", purpose="核对目标", basis="隔离验收", due_on=today)
+        self.assertEqual(state["plan"]["status"], "Draft")
+        with self.assertRaises(frappe.ValidationError):
+            change("activate", confirmed=False)
+        state = change("activate", confirmed=True)
+        self.assertIn(scope["episode"], [r["episode"] for r in rpc("outpatient_followup.inbox")["rows"]])
+        badge = rpc("outpatient_followup.inbox", summary=1)
+        self.assertEqual(badge["total"], rpc("outpatient_followup.inbox")["total"])
+        self.assertEqual(badge["rows"], [])
+        self.assertFalse(frappe.has_permission("Rehab Outpatient Followup", "read"))
+        with self.assertRaises(frappe.ValidationError):
+            change("close", reason="任务未处理")
+        self.account(THERAPIST)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("outpatient_followup.workspace", **scope)
+        frappe.set_user(actor)
+        values = dict(performed_at=str(now_datetime()), method="Telephone", outcome="Completed",
+                      respondent="Patient", identity_confirmed=True, relationship="", answers={},
+                      summary="隔离验收", needs_action="Yes", action_plan="复诊核对", early_reason="",
+                      revisit_on=today, home=dict(program="记录内容", precautions="注意事项", feedback=""))
+        state = change("contact", values=values, next_on=None, confirmed=True)
+        self.assertEqual(state["history"][0]["values"]["home"]["program"], "记录内容")
+        self.assertEqual(state["plan"]["revisit_on"], today)
+        self.assertIsNone(state["plan"]["due_on"])
+        with self.assertRaises(frappe.ValidationError):
+            change("review", reason="核对", encounter=scope["encounter"][3:])
+        state = change("review", reason="已核对安排", encounter="")
+        self.assertFalse(state["history"][0]["visit_checked"])
+        state = change("close", reason="隔离验收")
+        self.assertEqual(state["plan"]["status"], "Closed")
+        self.assertEqual([r["sequence"] for r in state["history"]], [5, 4, 3, 2, 1])
+        self.assertIsNone(state["masked_phone"])
+        self.assertNotIn(scope["episode"], [r["episode"] for r in rpc("outpatient_followup.inbox")["rows"]])
+        self.assertEqual(badge["total"]-1, rpc("outpatient_followup.inbox", summary=1)["total"])
+
     def _followup_cycle(self, name, user, now):
         from frappe.utils import now_datetime
 
@@ -4634,12 +4686,17 @@ class WorkstationTests(unittest.TestCase):
         command("submit_record", **version(record))
         self.assertEqual(frappe.db.get_value("Rehab Followup Task", task["name"], "status"), "Pending")
         values.update(outcome="Completed", respondent="Patient", identity_confirmed=True, answers={"q01": False},
-                      needs_action="Yes", action_plan="隔离复诊核对", revisit_on=str(now.date()))
+                      needs_action="Yes", action_plan="隔离复诊核对", revisit_on=str(now.date()),
+                      home=dict(program="实际指导", precautions="注意事项", feedback="已复述"))
         record = command("save_record", followup_task=task["name"], values=values)["record"]
         self.assertNotIn(record["name"], [r["record_name"] for r in inbox(bucket="revisit")["rows"]])
         saved = command("submit_record", **version(record))
         self.assertFalse(saved["values"]["answers"]["q01"])
         self.assertEqual(saved["values"]["revisit_on"], str(now.date()))
+        self.assertEqual(saved["values"]["home"], values["home"])
+        self.assertIn(record["name"], [r["record_name"] for r in inbox(bucket="today")["rows"]])
+        for bucket in ("overdue", "week"):
+            self.assertNotIn(record["name"], [r["record_name"] for r in inbox(bucket=bucket)["rows"]])
         self.assertEqual(inbox(summary=1)["rows"], [])
         command("close_plan", **version(pending["plan"]), action="close", reason="隔离闭环")
         reminders = inbox(bucket="revisit")

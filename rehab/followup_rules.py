@@ -274,8 +274,8 @@ RECORD_FIELDS = ('performed_at', 'method', 'outcome', 'respondent', 'relationshi
 def record(value, schema, complete=False):
     value = parsed(value)
     # Omit the optional key for legacy records to preserve canonical archive digests.
-    revisit = isinstance(value, dict) and 'revisit_on' in value
-    exact(value, (*RECORD_FIELDS, 'revisit_on') if revisit else RECORD_FIELDS, '随访记录')
+    optional = set(value).intersection({'revisit_on', 'home'}) if isinstance(value, dict) else set()
+    exact(value, (*RECORD_FIELDS, *optional), '随访记录')
     result = {k: value[k] for k in RECORD_FIELDS}
     choices = {'method': ('Telephone', 'InPerson', 'Video', 'Other'), 'outcome': ('Completed', 'NoAnswer', 'Declined', 'Unable'),
                'respondent': ('Patient', 'Guardian', 'Other', 'NotReached'), 'needs_action': ('Yes', 'No', 'NotAssessed')}
@@ -290,7 +290,16 @@ def record(value, schema, complete=False):
     for key, label, limit in (('relationship', '联系对象关系', 200), ('summary', '随访结论或未完成原因', 4000), ('action_plan', '后续处置方案', 4000), ('early_reason', '提前随访原因', 2000)):
         result[key] = text(result[key], label, limit, required=complete and (key == 'summary' or (key == 'action_plan' and result['needs_action'] == 'Yes')))
     connected = result['outcome'] == 'Completed'
-    if revisit:
+    if 'home' in optional:
+        if not connected or result['identity_confirmed'] is not True or result['respondent'] not in ('Patient', 'Guardian', 'Other'):
+            raise ValueError('仅在成功联系并核实对象身份后登记居家指导。')
+        home = value['home']
+        exact(home, ('program', 'precautions', 'feedback'), '居家指导')
+        result['home'] = {
+            key: text(home[key], label, 2000, required=complete and key != 'feedback')
+            for key, label in (('program', '实际指导内容'), ('precautions', '注意事项'), ('feedback', '执行反馈'))
+        }
+    if 'revisit_on' in optional:
         due = day(value['revisit_on'])
         if not connected or result['needs_action'] != 'Yes':
             raise ValueError('只有成功联系并明确需要后续处置时，才能安排复诊提醒。')

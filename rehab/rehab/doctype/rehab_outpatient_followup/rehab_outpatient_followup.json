@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Outpatient Followup",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "episode",
+  "patient",
+  "encounter",
+  "company",
+  "physician",
+  "status",
+  "due_on",
+  "revisit_on",
+  "events_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "episode",
+   "label": "已结案疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "unique": 1,
+   "options": "Rehab Patient Episode"
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "encounter",
+   "label": "原门诊接诊",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Patient Encounter"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "physician",
+   "label": "负责医师",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Draft\nActive\nClosed\nWithdrawn"
+  },
+  {
+   "fieldname": "due_on",
+   "label": "待联系日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 0,
+   "search_index": 1
+  },
+  {
+   "fieldname": "revisit_on",
+   "label": "待核对复诊日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 0,
+   "search_index": 1
+  },
+  {
+   "fieldname": "events_json",
+   "label": "计划与办理记录",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 0
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

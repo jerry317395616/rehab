@@ -19,6 +19,48 @@ def values(**changes):
     return result
 
 
+class OutpatientTransitions(unittest.TestCase):
+    active = dict(status="Active", due_on="2026-10-25", activated_at="2026-10-25 09:30:00")
+
+    def change(self, plan, action, **data):
+        from rehab.outpatient_followup_rules import transition
+        return transition(plan, action, data, datetime(2026, 10, 25, 11), datetime(2026, 10, 24))
+
+    def contact(self, plan, next_on=None, **edits):
+        return self.change(plan, "contact", values=values(answers={}, **edits), next_on=next_on, confirmed=True)
+
+    def test_no_answer_keeps_due_date_or_explicit_reschedule(self):
+        missed = dict(outcome="NoAnswer", respondent="NotReached", identity_confirmed=False, needs_action="NotAssessed")
+        self.assertEqual(self.contact(self.active, **missed)["due_on"], "2026-10-25")
+        self.assertEqual(self.contact(self.active, "2026-10-28", **missed)["due_on"], "2026-10-28")
+        with self.assertRaises(ValueError):
+            self.contact(self.active, "2026-10-24", **missed)
+        with self.assertRaises(ValueError):
+            self.contact(self.active, "2026-10-26", **(missed | dict(outcome="Declined")))
+
+    def test_history_and_revisit_cannot_be_overwritten(self):
+        plan = self.active | dict(revisit_on="2026-10-28")
+        self.assertEqual(self.contact(plan)["revisit_on"], "2026-10-28")
+        with self.assertRaises(ValueError):
+            self.contact(plan, needs_action="Yes", action_plan="线下复诊", revisit_on="2026-10-29")
+        stopped = self.change(plan, "withdraw", reason="停止联系")
+        self.assertIsNone(stopped["revisit_on"])
+        self.assertIsNone(stopped["due_on"])
+        with self.assertRaises(ValueError):
+            self.change(stopped, "activate", confirmed=True)
+
+    def test_early_contact_requires_explanation_and_chronological_time(self):
+        plan = self.active | dict(due_on="2026-10-27")
+        with self.assertRaises(ValueError):
+            self.contact(plan)
+        self.assertIsNone(self.contact(plan, early_reason="应要求提前联系")["due_on"])
+        for when in ("2026-10-25 09:00:00", "2026-10-25 11:00:01"):
+            with self.assertRaises(ValueError):
+                self.contact(self.active, performed_at=when)
+        with self.assertRaises(ValueError):
+            self.contact(self.active | dict(last_contact="2026-10-25 10:00:00"))
+
+
 class FollowupRulesTests(unittest.TestCase):
     def test_combined_same_day_retains_keys_and_does_not_double_contact(self):
         rows = expand(normalize(rules()), '2026-01-27')
@@ -71,6 +113,19 @@ class FollowupRulesTests(unittest.TestCase):
                 record(form | change, schema)
         with self.assertRaises(ValueError):
             record(form | {'action_plan': ''}, schema, complete=True)
+
+    def test_guidance_is_optional_but_requires_a_verified_contact_and_instructions(self):
+        schema = normalize(rules())['questions']
+        form = values()
+        self.assertNotIn('home', record(form, schema, True))
+        home = dict(program='实际沟通内容', precautions='注意事项', feedback='随访反馈')
+        form['home'] = home
+        self.assertEqual(record(form, schema, True)['home'], home)
+        for change in ({'identity_confirmed': False}, {'outcome': 'Declined'}, {'respondent': 'NotReached'},
+                       {'home': dict(home, send=True)}, {'home': dict(home, precautions='')},
+                       {'home': dict(home, program='甲' * 2001)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                record(form | change, schema, True)
 
     def test_negative_boolean_is_an_answer_and_blank_is_not(self):
         schema = normalize(rules())['questions']

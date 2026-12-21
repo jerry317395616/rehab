@@ -63,7 +63,9 @@ def target(doctype,name):
         value['current_patient_name']=patient.get('patient_name') or patient.name
     if doctype == F.RECORD and value['values'].get('revisit_on'):
         events = frappe.get_list(F.EVENT, filters={'record': name, 'action': F.REVISIT_EVENT},
-                                 fields=['event_time', 'actor', 'reason'], limit_page_length=1)
+                                 fields=['event_time', 'actor', 'reason', 'before_snapshot'], limit_page_length=1)
+        if events:
+            events[0]['visit_checked'] = bool(json.loads(events[0].pop('before_snapshot', None) or '{}').get('checked_encounter'))
         value['revisit_review'] = events[0] if events else None
     if doctype==F.TASK:value['inpatient_record']=F.read(F.PLAN,value['task']['followup_plan']).inpatient_record
     if doctype==F.TEMPLATE:
@@ -235,13 +237,17 @@ def inbox(bucket='all', page=1, summary=0):
 
     F.access()
     page = F.rule(F.number, page, '页码', 1, 10000)
+    from datetime import timedelta
     today = str(F.getdate())
+    horizon = str(F.getdate(today) + timedelta(days=7))
     scopes = {'all': '1=1', 'due': 'due_on <= %s', 'future': 'due_on > %s',
+              'today': 'due_on = %s', 'overdue': 'due_on < %s',
+              'week': 'due_on > %s and due_on <= %s',
               'revisit': "kind = 'revisit'", 'contact': "kind = 'contact'"}
     if bucket not in scopes:
         frappe.throw('随访待办筛选条件无效。')
     actor = frappe.session.user
-    result = dict(today=today, all=0, total=0, due=0, overdue=0, revisits=0, rows=[],
+    result = dict(today=today, all=0, total=0, due=0, overdue=0, revisits=0, upcoming=0, rows=[],
                   page=page, page_size=F.PAGE_SIZE)
     roles = sorted(set(F.ROLES).intersection(business_functions()))
     if not roles:
@@ -278,11 +284,12 @@ def inbox(bucket='all', page=1, summary=0):
     """
     params = [actor, tuple(roles), F.REVISIT_EVENT]
     condition = scopes[bucket]
-    selection = [today] if '%s' in condition else []
+    selection = [today, horizon] if bucket == 'week' else ([today] if '%s' in condition else [])
     counts = frappe.db.sql(
-        f"""select count(*), sum(due_on<=%s), sum(due_on<%s), sum(kind='revisit'), sum({condition})
-            from ({sql}) personal""", [today, today, *selection, *params])[0]
-    result.update(zip(('all', 'due', 'overdue', 'revisits', 'total'), (int(n or 0) for n in counts)))
+        f"""select count(*), sum(due_on<=%s), sum(due_on<%s), sum(kind='revisit'),
+                   sum(due_on > %s and due_on <= %s), sum({condition})
+            from ({sql}) personal""", [today, today, today, horizon, *selection, *params])[0]
+    result.update(zip(('all', 'due', 'overdue', 'revisits', 'upcoming', 'total'), (int(n or 0) for n in counts)))
     if str(summary) == '1' or not result['total']:
         return result
     rows = frappe.db.sql(f"""select * from ({sql}) personal where {condition}

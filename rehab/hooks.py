@@ -641,3 +641,7 @@ scheduler_events["cron"].setdefault("10 2 * * *", []).append("rehab.roster_renew
 
 after_install = [*after_install, "rehab.room_policy.install"]
 after_migrate = [*after_migrate, "rehab.room_policy.install"]
+
+permission_query_conditions["Rehab Outpatient Followup"] = "rehab.outpatient_followup.no_query"
+has_permission["Rehab Outpatient Followup"] = "rehab.outpatient_followup.no_permission"
+doc_events["DocShare"]["validate"].append("rehab.outpatient_followup.no_share")

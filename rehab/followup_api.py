@@ -461,7 +461,7 @@ def submit_record(name, expected_modified, request_id):
 REVISIT_EVENT = 'RevisitReviewed'
 
 
-def resolve_revisit(name, expected_modified, reason):
+def resolve_revisit(name, expected_modified, reason, encounter=None):
     """Log an internal review without changing the clinical record or claiming attendance."""
     initial = read(RECORD, name)
     plan, task = lock_task(initial.followup_task)
@@ -477,7 +477,12 @@ def resolve_revisit(name, expected_modified, reason):
     if frappe.db.sql(f"select name from `tab{EVENT}` where `record`=%s and action=%s for update",
                      (doc.name, REVISIT_EVENT)):
         frappe.throw('复诊提醒已处理，请刷新待办。')
-    event(plan, REVISIT_EVENT, target=doc, reason=rule(text, reason, '复诊提醒处理说明', 2000))
+    note = rule(text, reason, '复诊提醒处理说明', 2000)
+    evidence = {}
+    if encounter:
+        from rehab.followup_visit import check
+        evidence['checked_encounter'] = digest([doc.name, check(plan.patient, plan.company, encounter, doc.performed_at, lock=True)])
+    event(plan, REVISIT_EVENT, before=evidence, target=doc, reason=note)
     return public_record(doc)
 
 
