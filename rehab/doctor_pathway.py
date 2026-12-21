@@ -458,7 +458,7 @@ def tracking(patient, key, name):
 
     def sessions():
         physician_chart.require_fields(
-            "Therapy Session", ["rehab_order", "patient", "company", "start_date"]
+            "Therapy Session", ["rehab_order", "patient", "company", "start_date", "start_time"]
         )
         filters = {
             "rehab_order": name,
@@ -468,7 +468,7 @@ def tracking(patient, key, name):
         }
         rows = access.query(
             "Therapy Session",
-            fields=["name"],
+            fields=["name", "start_date", "start_time"],
             filters=filters,
             order_by="start_date desc",
             limit=None,
@@ -477,7 +477,7 @@ def tracking(patient, key, name):
         for row in rows:
             item = visible(lambda: physician_chart.summary("session", row.name, doc))
             if item:
-                result.append(item)
+                result.append(dict(item, starts=f"{row.start_date} {row.start_time or '00:00:00'}"))
         return complete_rows("Therapy Session", filters, result)
 
     return access.no_store(

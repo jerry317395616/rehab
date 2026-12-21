@@ -163,22 +163,7 @@ def _owned(patient, key, episode, name, lock=False):
     return plan
 
 
-def _image(plan, action):
-    if action not in TRANSITIONS or plan.status not in TRANSITIONS[action][0]:
-        frappe.throw("方案状态已变化，请刷新后重新核对。")
-    if action in ("terminate", "complete") and frappe.db.exists(
-        store.RECORD,
-        {
-            "kind": "Plan",
-            "previous_record": plan.name,
-            "status": ["in", ["Draft", "Returned", "Pending Review", "Effective"]],
-        },
-    ):
-        frappe.throw("该方案已有后续版本，请先处理调整版本。")
-    if action == "resume":
-        if getdate(json.loads(plan.content_json)["ends_on"]) < getdate():
-            frappe.throw("已超过治疗周期，请重新制定方案。")
-        plans.validate_saved_plan(plan, plan.patient, plan.encounter_key, plan.patient_episode)
+def linked_orders(plan):
     orders = []
     for link in _links(plan):
         item = pathway.visible(lambda: _visible_order(plan, link["order"]))
@@ -195,6 +180,26 @@ def _image(plan, action):
             else [{k: t[k] for k in ("name", "starts", "ends", "status")} for t in tasks]
         )
         orders.append(item)
+    return orders
+
+
+def _image(plan, action):
+    if action not in TRANSITIONS or plan.status not in TRANSITIONS[action][0]:
+        frappe.throw("方案状态已变化，请刷新后重新核对。")
+    if action in ("terminate", "complete") and frappe.db.exists(
+        store.RECORD,
+        {
+            "kind": "Plan",
+            "previous_record": plan.name,
+            "status": ["in", ["Draft", "Returned", "Pending Review", "Effective"]],
+        },
+    ):
+        frappe.throw("该方案已有后续版本，请先处理调整版本。")
+    if action == "resume":
+        if getdate(json.loads(plan.content_json)["ends_on"]) < getdate():
+            frappe.throw("已超过治疗周期，请重新制定方案。")
+        plans.validate_saved_plan(plan, plan.patient, plan.encounter_key, plan.patient_episode)
+    orders = linked_orders(plan)
     token = digest(
         [frappe.session.user, plan.name, str(plan.modified), plan.status, action, orders]
     )

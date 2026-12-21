@@ -1689,6 +1689,19 @@ class WorkstationTests(unittest.TestCase):
                     request=str(uuid4()),
                 )
                 token = rpc("doctor_pathway.impact", **path, name=saved_plan["name"])["token"]
+                revision = dict(**path, name=saved_plan["name"], modified=saved_plan["modified"])
+                pair = rpc("course_journey.compare", **revision)
+                self.assertEqual(pair["before"]["name"], current["name"])
+                self.assertEqual(pair["after"]["content"]["reason"], "隔离调整")
+                with self.assertRaises(frappe.TimestampMismatchError):
+                    rpc("course_journey.compare", **dict(revision, modified="old"))
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("course_journey.compare", **dict(revision, patient="other"))
+                frappe.set_user(second_doctor.user_id)
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("course_journey.compare", **revision)
+                self.assertNotIn(saved_plan["name"], str(rpc("course_journey.timeline", **path)))
+                frappe.set_user(doctor.user_id)
             submitted = post(
                 "doctor_pathway.change",
                 **path,
@@ -1738,6 +1751,10 @@ class WorkstationTests(unittest.TestCase):
             )
             self.assertEqual(pending["status"], "Pending Review")
             self.assertTrue(pending["reviewable"])
+            if turn:
+                pair = rpc("course_journey.compare", **dict(revision, modified=pending["modified"]))
+                self.assertTrue(pair["after"]["reviewable"])
+                self.assertEqual(pair["before"]["status"], "Effective")
             decision = post(
                 "doctor_pathway.change",
                 **path,
@@ -2030,6 +2047,9 @@ class WorkstationTests(unittest.TestCase):
         unrestricted = rpc("doctor_pathway.tracking", patient=patient, key=key, name=order)
         self.assertIn(task, [r["name"] for r in unrestricted["tasks"]])
         self.assertTrue(unrestricted["assignments"])
+        timeline = rpc("course_journey.timeline", **path)["events"]
+        self.assertIn(task, [e["ref"] for e in timeline if e["action"] == "Booking"])
+        self.assertTrue(any(e["action"] == "Assignment" for e in timeline))
         frappe.set_user(doctor.user_id)
         scope = dict(patient=patient, encounter=key, episode=episode["name"])
 
@@ -2064,6 +2084,31 @@ class WorkstationTests(unittest.TestCase):
         closed = rpc("doctor_pathway.workspace", **path)
         self.assertFalse(closed["editable"])
         self.assertEqual(closed["episodes"][0]["status"], "Closed")
+        journey = rpc("course_journey.timeline", **path)
+        self.assertIn("tasks", journey["limited"])
+        events = journey["events"]
+        self.assertNotIn(task, [e["ref"] for e in events])
+        self.assertEqual([e["ref"] for e in events if e["action"] == "Session"], [session])
+        self.assertEqual([e["ref"] for e in events if e["ref"] == base], [base])
+        self.assertTrue(
+            {
+                "Opened",
+                "Initial",
+                "Interim",
+                "Final",
+                "Evaluated",
+                "Order",
+                "Submitted",
+                "Review Approved",
+                "Superseded",
+                "Summary",
+                "Closed",
+            }
+            <= {e["action"] for e in events}
+        )
+        self.assertEqual([e["at"] for e in events], sorted([e["at"] for e in events], reverse=True))
+        with self.assertRaises(frappe.PermissionError):
+            rpc("course_journey.timeline", **dict(path, key=followup["key"]))
         from rehab.assessment_history_sources import read as read_report
         read_report(assessment["name"])
         from rehab.assessment_context import validate_time
