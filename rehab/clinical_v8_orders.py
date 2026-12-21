@@ -139,7 +139,7 @@ def validate_item(item,patient,encounter,company,complete,*,lock=False):
             _assessment_plan(patient,encounter,item,lock)
             S.rule(S.text,item.get('notes',''),'评估临床目的')
         return dict(item)
-    if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label','plan_ref'}:frappe.throw('医嘱项目包含不可编辑字段。')
+    if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label','plan_ref','continuation'}:frappe.throw('医嘱项目包含不可编辑字段。')
     value=dict(item)
     if value.get('team') not in (None, ''):
         S.rule(S.text, value['team'], '原建议接收组', False, 140)
@@ -164,6 +164,9 @@ def validate_item(item,patient,encounter,company,complete,*,lock=False):
     if value.get('assigned_therapist'):
         S.staff(value['assigned_therapist'],patient,encounter,company)
         if 'Rehab Therapist' not in S.V.live_roles(value['assigned_therapist']):S.deny('指定人员须为有效康复治疗师。')
+    if 'continuation' in value and not complete:
+        from rehab.order_continuity import check
+        check(value, patient, encounter, company, False, lock)
     if 'plan_ref' in value:
         from rehab.plan_execution import source
         source(value,patient,encounter,company,complete,lock)
@@ -175,6 +178,7 @@ def duplicate_preview(data, *, lock=False):
     visit = S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
     from rehab.order_batch_rules import check_batch
     result=[]
+    continued = set()
     from rehab.assessment_packages import check_order
     check_order(visit, content.get('items'),lock)
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
@@ -185,10 +189,21 @@ def duplicate_preview(data, *, lock=False):
             result.append(dict(index=i,item=item,action='Reuse Assessment' if plan['existing'] else 'New Assessment Order',plan=plan,candidates=plan['existing']))
             continue
         candidates=[]
+        baseline = None
+        if 'continuation' in item:
+            from rehab.order_continuity import check
+            if any(content.get(k) for k in ('native_draft','previous_order','previous_assessment_order')):
+                frappe.throw('原始医嘱修订草稿不能混入续开或调整单。')
+            baseline = check(item, doc.patient, doc.encounter_key, doc.company, True, lock)
+            if baseline['name'] in continued:
+                frappe.throw(f'第 {i + 1} 项重复引用同一原医嘱，请保留一项。')
+            continued.add(baseline['name'])
         query={'patient':doc.patient,'company':doc.company,'therapy_type':item['therapy_type'],'status':['in',['Pending Review','Awaiting Signature','Authorized']],
             'start_date':['<=',item['end_date']],'end_date':['>=',item['start_date']]}
         query['inpatient_record' if doc.encounter_key.startswith('ip:') else 'patient_encounter']=doc.encounter_key[3:]
         for row in frappe.get_list('Rehab Order',filters=query,fields=['name'],limit_page_length=101):
+            if baseline and row.name == baseline['name']:
+                continue
             original,_=native(row.name);candidates.append(dict(name=original.name,modified=str(original.modified),status=original.status,order_digest=original.order_digest))
         if len(candidates)>100:frappe.throw('同项目未结医嘱过多，须先由临床核对。')
         if item.get('reuse_order'):
@@ -208,6 +223,8 @@ def duplicate_preview(data, *, lock=False):
             if candidates:S.rule(S.text,item.get('overlap_reason',''),'重复项目仍新开立的临床依据',True,2000)
             action='New'
         result.append(dict(index=i,item=item,candidates=candidates,action=action))
+        if baseline:
+            result[-1]["baseline"] = baseline
     overlaps = S.rule(check_batch, [row["item"] for row in result])
     for row in result:
         if row["index"] + 1 in overlaps:

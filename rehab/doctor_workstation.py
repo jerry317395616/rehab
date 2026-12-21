@@ -196,6 +196,8 @@ def native_row(doc, has_identity=None):
         can_review=bool(has_identity and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
         can_cancel=bool(has_identity and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
         can_edit=bool(has_identity and S.doctor() and doc.requested_by==frappe.session.user and doc.status in ("Draft","Rejected") and A.can("Rehab Order","write",doc)),
+        can_continue=bool(has_identity and doc.requested_by==frappe.session.user and doc.status=="Authorized"
+            and doc.docstatus!=2 and doc.order_term=="Long Term" and doc.end_date and doc.rehab_order_item),
         can_stop=bool(has_identity and doc.status in ("Pending Review","Awaiting Signature","Authorized") and __import__('rehab.treatment_hold_api',fromlist=['can_stop']).can_stop()))
 
 
@@ -362,7 +364,8 @@ def records(doc, has_identity=None):
         for r in A.query("Rehab Order",fields=["name"],filters={"patient":doc.patient,"company":doc.company,field:doc.name},order_by="creation desc",limit=201):
             value=quiet(lambda:native_row(A.checked("Rehab Order",r.name), has_identity))
             if value:rows.append(value)
-    visible_orders = {row["name"] for row in rows}
+    by_order = {row["name"]: row for row in rows}
+    visible_orders = set(by_order)
     if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
     add_stop_states(doc, rows)
     quiet(lambda: _add_progress(doc, rows), validation=True)
@@ -379,6 +382,14 @@ def records(doc, has_identity=None):
                 # A shared clinical source is not an authorization to edit or
                 # expose another doctor's unsubmitted personal draft.
                 if item.kind=="OrderDraft" and item.status=="Draft" and item.author!=frappe.session.user:return None
+                if item.kind=="OrderDraft" and item.status in SUBMITTED_ORDER_DRAFTS:
+                    from rehab.order_continuity import linked_pairs
+                    for ref, target in linked_pairs(json.loads(item.content_json)):
+                        if ref["source"] in by_order and target in by_order:
+                            by_order[target]["continued_from"] = dict(mode=ref["mode"], name=ref["source"])
+                            if by_order[target]["status"] not in ("Rejected","Cancelled"):
+                                by_order[ref["source"]]["continued_to"] = target
+                                by_order[ref["source"]]["can_continue"] = False
                 return workspace_row(item, visible_orders, visible_assessments, has_identity)
             value=quiet(read)
             if value:
@@ -387,7 +398,28 @@ def records(doc, has_identity=None):
                     visible_assessments.add((value.get("source_name"), entry.name))
             if len(rows) + len(projected)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
         rows.extend(projected[r.name] for r in sources if r.name in projected)
+    from rehab.order_continuity_rules import attention
+    today = now_datetime().date()
+    for order in by_order.values():
+        order["attention"] = attention(order, today)
     return rows
+
+
+@business_whitelist(methods=["GET"])
+def prepare_continuation(patient, key, name, modified, mode):
+    from rehab.doctor_library import _schedule
+    from rehab.order_continuity import inspect
+
+    clinician()
+    visit = source(key, active=True)
+    if patient != visit.patient:
+        S.deny()
+    A.require("Rehab Order", "create")
+    doc, baseline, _ = inspect(patient, key, visit.company, mode, name, modified)
+    schedule = _schedule(doc.prescription_json)
+    if not schedule:
+        A.fail("无法核实原医嘱频次，请先核对原始处方。")
+    return A.no_store(dict(patient=patient, key=key, mode=mode, baseline=baseline, schedule=schedule))
 
 
 @business_whitelist(allow_guest=True, methods=["GET"])
@@ -666,6 +698,11 @@ def active_policy(doc,items,lock=False):
                 if (old.get("template"),old.get("stage"))==key:A.fail("本次就诊已有同阶段、同量表的评估医嘱待确认，请先核对现有申请。")
         else:
             for row in orders:
+                # The batch preview separately checks the source and the non-overlapping
+                # effective dates. Other active orders still require an overlap basis.
+                ref = item.get("continuation")
+                if isinstance(ref, dict) and row.name == ref.get("source"):
+                    continue
                 if (row.therapy_type,row.rehab_order_item)!=(item.get("therapy_type"),item.get("order_item")):continue
                 if row.start_date and item.get("end_date") and getdate(row.start_date)>getdate(item["end_date"]):continue
                 if row.end_date and item.get("start_date") and getdate(row.end_date)<getdate(item["start_date"]):continue

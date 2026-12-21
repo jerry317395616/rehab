@@ -1154,6 +1154,92 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(
                 frappe.db.count("Rehab Order", dict(patient=patient, patient_encounter=key[3:])), 2
             )
+
+            original = issued["results"][1]["name"]
+            old = frappe.get_doc("Rehab Order", original)
+            previous_digest = old.order_digest
+            args = dict(name=original, modified=str(old.modified), key=key, patient=patient)
+
+            def prepare(mode):
+                return rpc("doctor_workstation.prepare_continuation", mode=mode, **args)
+
+            def save_change(mode, start):
+                ref = dict(
+                    mode=mode, source=original, modified=str(old.modified), reason="隔离核对"
+                )
+                line = dict(
+                    interval,
+                    start_date=str(start),
+                    end_date=str(start + timedelta(days=2)),
+                    continuation=ref,
+                    overlap_reason="隔离核对另一条临时医嘱" if start == day else "",
+                )
+                return post(
+                    "doctor_workstation.save_draft",
+                    **dict(data, items=[line], request_id=str(uuid4())),
+                )
+
+            def preview_change(draft_row):
+                return post(
+                    "doctor_workstation.preview_submit",
+                    name=draft_row["name"],
+                    modified=draft_row["modified"],
+                )
+
+            with self.assertRaises(frappe.PermissionError):
+                rpc(
+                    "doctor_workstation.prepare_continuation",
+                    mode="renew",
+                    **dict(args, patient="other"),
+                )
+            renewed = prepare("renew")
+            self.assertEqual(renewed["baseline"]["earliest"], str(day + timedelta(days=2)))
+            self.assertNotIn("risk", renewed["schedule"])
+            self.assertNotIn("notes", renewed["baseline"])
+            with self.assertRaisesRegex(frappe.ValidationError, "最早可从"):
+                preview_change(save_change("renew", day + timedelta(days=1)))
+            ready = preview_change(save_change("renew", day + timedelta(days=2)))
+            self.assertIsNone(prepare("adjust")["baseline"]["earliest"])
+            adjust = save_change("adjust", day + timedelta(days=1))
+            with self.assertRaisesRegex(frappe.ValidationError, "单独办理"):
+                preview_change(adjust)
+            frappe.db.savepoint("continuation_renew")
+            receipt = post(
+                "doctor_workstation.confirm", token=ready["token"], request_id=str(uuid4())
+            )
+            latest = receipt["results"][0]["name"]
+            view = {r["name"]: r for r in rpc("doctor_workstation.get_context", key=key)["records"]}
+            self.assertEqual(view[latest]["continued_from"], dict(name=original, mode="renew"))
+            self.assertEqual(view[original]["continued_to"], latest)
+            with self.assertRaisesRegex(frappe.ValidationError, "已有后续"):
+                prepare("renew")
+            frappe.db.rollback(save_point="continuation_renew")
+            effective = str(day) + " 12:30:00"
+            stop = post(
+                "doctor_workstation.preview_action",
+                name=original,
+                doctype="Rehab Order",
+                modified=str(old.modified),
+                action="stop",
+                reason="隔离核对停嘱",
+                effective_at=effective,
+            )
+            post("doctor_workstation.confirm", token=stop["token"], request_id=str(uuid4()))
+            with self.assertRaisesRegex(frappe.ValidationError, "已登记停止"):
+                post("doctor_workstation.confirm", token=ready["token"], request_id=str(uuid4()))
+            self.assertEqual(prepare("adjust")["baseline"]["stop_at"], effective)
+            with self.assertRaisesRegex(frappe.ValidationError, "最早可从"):
+                preview_change(save_change("adjust", day))
+            revised = preview_change(adjust)
+            self.assertEqual(revised["summary"]["rows"][0]["baseline"]["stop_at"], effective)
+            adjustment_receipt = post(
+                "doctor_workstation.confirm", token=revised["token"], request_id=str(uuid4())
+            )
+            new = frappe.get_doc("Rehab Order", adjustment_receipt["results"][0]["name"])
+            self.assertEqual(str(new.start_date), str(day + timedelta(days=1)))
+            self.assertEqual(new.status, "Authorized")
+            self.assertEqual(old.reload().order_digest, previous_digest)
+            self.assertEqual(frappe.db.count("Rehab Treatment Hold", {"rehab_order": original}), 1)
         finally:
             frappe.db.rollback(save_point="order_queue")
         draft = post("doctor_workstation.save_draft", **data)
