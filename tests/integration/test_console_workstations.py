@@ -1772,6 +1772,27 @@ class WorkstationTests(unittest.TestCase):
             self._assess(create, label + stage, key, patient, doctor, therapist, day, observed, stage, episode["name"])
             snapshot = rpc("doctor_pathway.workspace", **path)
             (assessment,) = [r for r in snapshot["reports"] if r["stage"] == stage]
+            if stage == "Interim":
+                self.assertEqual(snapshot["interim"]["reports"], [assessment["name"]])
+                self.assertEqual(snapshot["interim"]["pending"], [])
+                self.assertEqual(snapshot["interim"]["nodes"][0]["day"], str(day))
+                detail = rpc("interim_review.view", **path, assessment=assessment["name"])
+                self.assertIsNone(detail["goals"][0]["reading"])
+                self.assertIsNone(detail["comparison"]["baseline"])  # distinct published scale
+                self.assertEqual(detail["comparison"]["current"]["score"], 2)
+                with patch("rehab.assessment_progress._course", return_value="different-episode"):
+                    with self.assertRaisesRegex(frappe.ValidationError, "疗程"):
+                        post(
+                            "doctor_pathway.change", **path, action="plan_save",
+                            plan=dict(plan, assessment=assessment["name"]), request=str(uuid4()),
+                        )
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("interim_review.view", **path, assessment=base)
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("interim_review.view", **dict(path, patient=patient + "-other"), assessment=assessment["name"])
+            else:
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("interim_review.view", **path, assessment=assessment["name"])
             post(
                 "doctor_pathway.change",
                 **path,
@@ -1798,6 +1819,9 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(entry["percent"], 50 if stage == "Interim" else 100)
             self.assertEqual(entry["actual"], 5 if stage == "Interim" else 0)
             self.assertEqual(len(history["entries"]), 1 if stage == "Interim" else 2)
+            mid = snapshot["interim"]["reports"][0]
+            reading = rpc("interim_review.view", **path, assessment=mid)["goals"][0]["reading"]
+            self.assertEqual((reading["assessment"], reading["percent"], reading["actual"]), (mid, 50, 5))
             live = rpc("patient_course_console.workspace", patient=patient, encounter_key=key)
             self.assertEqual(live["goals"][0]["evaluation"]["percent"], entry["percent"])
             self.assertEqual(live["goals"][0]["metric"]["target"], 0)
@@ -3747,6 +3771,12 @@ class WorkstationTests(unittest.TestCase):
             request = dict(**params, name=task_id,request=str(uuid4()),confirmed=True)
             link = post("doctor_pathway.link_reassessment", **request)
             self.assertEqual(link,post("doctor_pathway.link_reassessment", **request))
+            if stage == "Interim":
+                agenda = rpc("doctor_pathway.workspace", **params)["interim"]
+                self.assertEqual(agenda["pending"], [task_id])
+                self.assertEqual(agenda["reports"], [])
+                with self.assertRaises(frappe.ValidationError):
+                    rpc("interim_review.view", **params, assessment=task_id)
         self.assertEqual((task["assigned_by"], task["assigned_to"]), (doctor.user_id, therapist))
         source = "inpatient_record" if key.startswith("ip:") else "patient_encounter"
         self.assertEqual((task["patient"], task[source]), (patient, key[3:]))
@@ -4458,8 +4488,15 @@ class WorkstationTests(unittest.TestCase):
             self._assess(create, label + stage, key, patient, doctor, therapist, day, now, stage)
         reports = rpc("doctor_pathway.workspace", **params)["reports"]
         self.assertEqual({r["stage"] for r in reports}, {"Initial", "Interim", "Final"})
+        mid = next(r["name"] for r in reports if r["stage"] == "Interim")
+        self.assertEqual(rpc("doctor_pathway.workspace", **params)["interim"]["reports"], [])
+        with self.assertRaises(frappe.ValidationError):
+            rpc("interim_review.view", **params, assessment=mid)
         for report in reports:
             outcome("link_assessment", name=report["name"])
+        self.assertEqual(rpc("doctor_pathway.workspace", **params)["interim"]["reports"], [mid])
+        review = rpc("interim_review.view", **params, assessment=mid)
+        self.assertEqual(review["comparison"]["current"]["name"], mid)
         summary = outcome(
             "save_summary",
             title=label,

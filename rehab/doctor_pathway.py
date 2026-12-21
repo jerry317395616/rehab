@@ -11,7 +11,7 @@ from rehab import (
     clinical_v8_plans as plans,
     clinical_v8_store as store,
 )
-from rehab import doctor_workstation as station
+from rehab import doctor_workstation as station, interim_rules
 from rehab import patient_course_console as course
 from rehab import patient_episode_api as episodes, physician_chart
 from rehab.clinical_v8_reports import marker
@@ -280,19 +280,24 @@ def workspace(patient, key, episode=None):
     if episode and not focus:
         store.deny()
     name = focus["name"] if focus else None
+    now = now_datetime()
+    active_plans = _records(doc, key, name, "Plan") if name else []
+    reports = visible(lambda: _reports(doc))
+    closure = visible(lambda: _closure(patient, key, name)) if name else None
     return access.no_store(
         dict(
             patient=doc.patient,
             key=key,
-            now=str(now_datetime()),
+            now=str(now),
             chart=visible(lambda: _chart_state(doc, key)),
             episodes=rows if data else None,
             focus=name,
             editable=bool(data and data["editable"] and focus and focus["status"] == "Active"),
             goals=_records(doc, key, name, "Goal") if name else [],
-            plans=_records(doc, key, name, "Plan") if name else [],
-            reports=visible(lambda: _reports(doc)),
-            closure=visible(lambda: _closure(patient, key, name)) if name else None,
+            plans=active_plans,
+            reports=reports,
+            closure=closure,
+            interim=interim_rules.schedule(focus, active_plans, reports, closure, now),
             teams=data["teams"] if data else [],
             orders=data["orders"] if data else [],
             plan_rights=data.get("plan_missing_permissions") if data else None,
@@ -691,6 +696,11 @@ def change(data):
                 if not _outline(old)["can_revise"]:
                     access.fail("此方案含专项配置，请从原方案入口调整。")
                 version(old, v.get("modified"))
+        from rehab.interim_review import check_source
+
+        if action == "plan_save":
+            for ref in args["content"].get("evaluations") or []:
+                check_source(ref["pathway_assessment"]["name"], process, lock=True)
         if action == "goal_evaluate":
             if row.status == "Superseded":
                 access.fail("目标已有更新版本，请刷新后评价。")
@@ -701,6 +711,7 @@ def change(data):
                 or report["stage"] not in ("Interim", "Final")
             ):
                 access.fail("请引用当前就诊已完成的中期或终期评估。")
+            check_source(report["name"], process, lock=True)
             if (
                 report.get("assessed_at")
                 and value.get("observed_at")
@@ -711,5 +722,6 @@ def change(data):
             value = json.loads(row.content_json)
             for ref in value.get("evaluations") or []:
                 if isinstance(ref, dict) and ref.get("pathway_assessment"):
-                    store.evidence(ref["pathway_assessment"], patient, key)
+                    source = store.evidence(ref["pathway_assessment"], patient, key)
+                    check_source(source["name"], process, lock=True)
     return access.no_store(clinical.command(action, request, args))

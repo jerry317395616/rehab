@@ -1,0 +1,98 @@
+"""Course-bound checkpoints and comparisons for the physician's interim review."""
+
+from datetime import date
+
+
+def in_window(at, course, now):
+    stamp = str(at or "").replace("T", " ")
+    day = stamp[:10]
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return False
+    return (
+        stamp <= str(now)
+        and (not course.get("starts_on") or str(course.get("starts_on"))[:10] <= day)
+        and (not course.get("ends_on") or day <= str(course.get("ends_on"))[:10])
+    )
+
+
+def schedule(course, plans, reports, closure, now):
+    """Dates match candidate evidence only. A report cannot sign off a plan."""
+    if not course or reports is None or closure is None:
+        return None
+    linked = set(closure["assessments"])
+    tasks = [r for r in reports if r["stage"] == "Interim" and r["name"] in linked]
+    results = sorted(
+        (
+            (str(r["assessed_at"]), r["name"])
+            for r in tasks
+            if r["status"] == "Completed" and in_window(r.get("assessed_at"), course, now)
+        ),
+        reverse=True,
+    )
+    pending = [r["name"] for r in tasks if r["status"] in ("Assigned", "In Progress")]
+    nodes = []
+    today = date.fromisoformat(str(now)[:10])
+    for plan in plans:
+        if course["status"] != "Active" or plan["status"] != "Effective":
+            continue
+        body = plan["content"]
+        by_date = {}
+        for i, item in enumerate([body, *body["items"]]):
+            if not item.get("review_on"):
+                continue
+            day = str(item["review_on"])[:10]
+            try:
+                remaining = (date.fromisoformat(day) - today).days
+            except ValueError:
+                continue
+            if day not in by_date:
+                by_date[day] = dict(plan=plan["name"], day=day, remaining=remaining, lines=[])
+            # Zero denotes the plan itself. Item numbers start at one.
+            by_date[day]["lines"].append(i)
+        for node in by_date.values():
+            node["candidate"] = next(
+                (
+                    name
+                    for at, name in results
+                    if node["day"] <= at[:10] <= str(body["ends_on"])[:10]
+                ),
+                None,
+            )
+            nodes.append(node)
+    nodes.sort(key=lambda n: (bool(n["candidate"]), n["day"], n["plan"]))
+    return dict(nodes=nodes, reports=[r[1] for r in results], pending=pending)
+
+
+def comparison(groups, name, episode, course, now):
+    """Only compare previous observations in the exact verified scoring series."""
+    for group in groups:
+        if group["_course"] != episode:
+            continue
+        before = []
+        for point in group["points"]:
+            if not in_window(point["at"], course, now):
+                continue
+            if point["name"] == name and point["stage"] == "Interim":
+
+                def project(row):
+                    if row is None:
+                        return None
+                    return {k: row[k] for k in ("name", "at", "score")}
+
+                def earlier(stage):
+                    return [r for r in before if r["stage"] == stage and r["at"] < point["at"]]
+
+                initial = earlier("Initial")
+                prior = earlier("Interim")
+                return dict(
+                    title=group["title"],
+                    fingerprint=group["fingerprint"],
+                    direction=group["direction"],
+                    current=project(point),
+                    baseline=project(initial[0] if initial else None),
+                    previous=project(prior[-1] if prior else None),
+                )
+            before.append(point)
+    return None
