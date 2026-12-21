@@ -97,3 +97,34 @@ def test_do_not_use_later_scores_zero_or_another_series_as_baseline():
     assert comparison([group], "base", "C", course, now) is None
     one = comparison([other, dict(group, points=[point("only", 9, 0)])], "only", "C", course, now)
     assert one["baseline"] is None and one["previous"] is None
+
+
+def test_final_is_bound_to_its_course_and_most_recent_prior_baseline():
+    from rehab.interim_rules import finals
+
+    final = task(stage="Final")
+    assert finals(course, [task(), final], dict(assessments=[]), now) == []
+    assert finals(course, [final], dict(assessments=["a"]), now) == ["a"]
+    assert (
+        finals(
+            course, [task(stage="Final", assessed_at="2026-11-01")], dict(assessments=["a"]), now
+        )
+        == []
+    )
+    assert finals(course, None, {}, now) is None
+    group = dict(
+        _course="C",
+        title="A",
+        direction="HigherBetter",
+        fingerprint="v2",
+        points=[
+            point("a", 3, 3, "Initial"),
+            point("b", 5, 0, "Initial"),
+            point("mid", 7, 2),
+            point("final", 8, 4, "Final"),
+            point("new", 9, 5),
+        ],
+    )
+    view = comparison([group], "final", "C", course, now, stage="Final")
+    assert view["baseline"]["score"] == 0 and view["previous"]["name"] == "mid"
+    assert comparison([group], "mid", "C", course, now, stage="Final") is None

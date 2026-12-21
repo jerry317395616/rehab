@@ -2,7 +2,7 @@
 from rehab.function_access import business_whitelist, business_functions
 import json
 import frappe
-from frappe.utils import now_datetime,nowdate
+from frappe.utils import now_datetime
 from rehab import patient_center_api as pc
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
@@ -13,7 +13,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 from rehab.screening_rules import text
 from rehab.patient_episode_rules import (EPISODE,LINK,EVENT,SOURCES,active_key,compatibility,
-    context,episode_operation,identifier,order_closeable,source_digest,source_identity)
+    context,episode_operation,identifier,source_digest,source_identity)
 
 PUBLIC_EPISODE=('name','patient','company','encounter_key','title','predecessor','status','opened_by','opened_at','closed_by','closed_at','close_reason','modified','responsible_team','responsible_physician','starts_on','ends_on','indication')
 PUBLIC_LINK=('name','episode','section','source_name','match_basis','status','evidence','created_by','created_at','reviewed_by','reviewed_at','review_note','withdrawn_by','withdrawn_at','withdraw_note','modified')
@@ -406,7 +406,7 @@ def withdraw_source(name,expected_modified,reason):
 @business_whitelist(methods=['POST'])
 @controlled_write
 @atomic
-def close_episode(name,expected_modified,reason,confirmed=False):
+def close_episode(name,expected_modified,reason,confirmed=False,expected_check=None):
     """Close grouping only after linked clinical orders are independently closed."""
     require_manage();actor_lock();initial,_,_=read_episode(name)
     frappe.db.sql('select name from tabPatient where name=%s for update nowait',(initial.patient,))
@@ -415,59 +415,12 @@ def close_episode(name,expected_modified,reason,confirmed=False):
     reason=checked(text,reason,'结束原因',2000)
     if doc.status!='Active':frappe.throw('该康复诊疗过程已经结束。')
     if confirmed not in (True,1,'1'):frappe.throw('请确认已核对关联医嘱、治疗任务及结案资料。')
-    names=frappe.get_all(LINK,filters={'episode':doc.name,'status':['in',['Pending','Active']]},
-        pluck='name',order_by='name',limit_page_length=MAX+1)
-    if len(names)>MAX:frappe.throw('来源关联过多，请先核对。')
-    links=[]
-    for link_name in names:
-        link,_,current=read_link(link_name,doc,lock=True,allow_stale=True)
-        if link.status=='Pending':frappe.throw('仍有待复核的历史来源，请先处理。')
-        if not current:frappe.throw('关联来源身份已变化，请先核对。')
-        links.append(link)
-    # Hold every actual source through the transaction. In particular an order
-    # cannot be reopened or a final summary changed between checks and close.
-    for link in sorted(links,key=lambda item:(SOURCES[item.section],item.source_name)):
-        _,identity=source(link.section,link.source_name,lock=True)
-        if source_digest(identity)!=link.source_digest:frappe.throw('关联来源身份已变化，请先核对。')
-    orders=sorted(link.source_name for link in links if link.section=='orders')
-    final_assessment=False;summary=False;has_treatment=False
-    for link in links:
-        if link.section not in ('assessments','cases'):continue
-        source_doc,_=source(link.section,link.source_name)
-        if link.section=='assessments' and source_doc.status=='Completed' and source_doc.docstatus==1 and source_doc.stage=='Final':
-            from rehab.clinical_v8_reports import marker
-            if marker(source_doc.name,lock=True)['status']=='Current':final_assessment=True
-        if link.section=='cases' and source_doc.kind=='Summary' and source_doc.status=='Archived':summary=True
-    for order_name in orders:
-        if not frappe.db.sql('select name from `tabRehab Order` where name=%s for update nowait',(order_name,)):deny()
-        order,_=source('orders',order_name)
-        from rehab.treatment_hold_api import active_for
-        if any(item.status=='Active' for item in active_for(order,lock=True)):
-            frappe.throw('关联治疗仍有未解除的暂停，请先按实际情况处理。')
-        if frappe.db.exists('Rehab Treatment Task',{'rehab_order':order_name,'status':['in',['Scheduled','Accepted']]}):
-            frappe.throw('仍有未完成的关联治疗任务，请先处理。')
-        if frappe.db.exists('Rehab Nursing Task',{'rehab_order':order_name,'status':['in',['Assigned','Verified','Mismatch']]}):
-            frappe.throw('仍有未完成的关联护理任务，请先处理。')
-        completed=frappe.get_all('Rehab Treatment Task',filters={'rehab_order':order_name,'status':'Completed'},
-            fields=['name','therapy_session','patient','company','therapy_type'],limit_page_length=10001)
-        if len(completed)>10000:frappe.throw('治疗记录过多，请先核对。')
-        for task in completed:
-            session=frappe.db.get_value('Therapy Session',task.therapy_session,
-                ['docstatus','patient','company','therapy_type','rehab_order','rehab_treatment_task'],as_dict=True) if task.therapy_session else None
-            if (not session or session.docstatus!=1 or session.patient!=task.patient or session.company!=task.company or
-                session.therapy_type!=task.therapy_type or session.rehab_order!=order_name or
-                (order.get('content_schema') in ('rehab-order-v3','rehab-order-v4') and session.rehab_treatment_task!=task.name)):
-                frappe.throw('已完成治疗任务与提交的治疗记录不一致，请先核对。')
-        has_treatment=has_treatment or bool(completed)
-        from rehab.treatment_hold_api import order_stopped
-        if not checked(order_closeable,order,len(completed),nowdate()) and not order_stopped(order,lock=True):
-            frappe.throw('关联医嘱仍可继续治疗；请先按医嘱流程处理，或在已完成全部计划次数后结束。')
-    for link in links:
-        if link.section=='assessments':
-            assessment,_=source('assessments',link.source_name)
-            if assessment.status in ('Assigned','In Progress'):frappe.throw('仍有未完成的关联评估任务，请先处理。')
-    if has_treatment and not (final_assessment and summary):
-        frappe.throw('已有完成的治疗，结束前须关联现行的已归档末期评估和康复小结。')
+    from rehab.episode_check import inspect
+    review=inspect(doc,lock=True)
+    if review["issues"]:
+        frappe.throw(review["issues"][0]["message"])
+    if expected_check is not None and expected_check!=review["stamp"]:
+        frappe.throw('关联资料已变化，请刷新结案核对结果后重新确认。')
     doc.update(dict(status='Closed',closed_by=frappe.session.user,closed_at=now_datetime(),close_reason=reason))
     save(doc,'episode_close');log(doc,'Closed',reason=reason)
     return dict(episode=public(doc,PUBLIC_EPISODE))

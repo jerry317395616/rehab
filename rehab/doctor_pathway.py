@@ -298,6 +298,7 @@ def workspace(patient, key, episode=None):
             reports=reports,
             closure=closure,
             interim=interim_rules.schedule(focus, active_plans, reports, closure, now),
+            finals=interim_rules.finals(focus, reports, closure, now),
             teams=data["teams"] if data else [],
             orders=data["orders"] if data else [],
             plan_rights=data.get("plan_missing_permissions") if data else None,

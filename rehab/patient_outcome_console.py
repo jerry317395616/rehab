@@ -150,8 +150,15 @@ def apply(data):
                 or not identity["context_verified"]
                 or identity["encounter_key"] != row.encounter_key):
             frappe.throw("请选择本次就诊已提交且仍然有效的评估。")
+        if doc.get("stage") in ("Interim","Final"):
+            from frappe.utils import now_datetime
+            from rehab.interim_rules import in_window
+            if not in_window(doc.assessed_at, row, now_datetime()):
+                frappe.throw("请核对评估日期与当前疗程范围。")
         return courses.add_source(row.name, "assessments", doc.name, data.request, confirmed=data.confirmed)
     if action == "close":
+        if data.get("stamp") is not None:
+            return courses.close_episode(row.name,data.expected,data.reason,data.confirmed,expected_check=data.stamp)
         return courses.close_episode(row.name, data.expected, data.reason, data.confirmed)
     if action in ("save_summary", "archive_summary"):
         courses.require_manage()
@@ -163,17 +170,29 @@ def apply(data):
             if existing["kind"] != "Summary":
                 courses.deny()
             if action == "archive_summary":
+                for ref in (existing.get("payload") or {}).get("sources",[]):
+                    if ref["section"]=="assessments":
+                        task, _ = courses.source("assessments", ref["name"],lock=True)
+                        if task.stage=="Final":
+                            from rehab.course_closure import validate_final
+                            validate_final(row,task.name)
                 return notes.archive(data.name, data.revision, data.confirmed)
             payload = dict(existing["payload"], title=data.title, summary=data.summary)
             if data.participants is not None:
                 payload["participants"] = data.participants
             payload["sources"] = [{k: item[k] for k in ("name", "section", "scope", "modified")}
                                   for item in payload["sources"]]
+            if data.get("reference"):
+                from rehab.course_closure import add_reference
+                add_reference(row,payload,data.reference)
             return notes.edit(data.name, data.revision, payload)
         if action == "archive_summary":
             frappe.throw("请先保存小结草稿。")
         payload = dict(title=data.title, body="", summary=data.summary,
                        participants=data.participants or [frappe.session.user], sources=[])
+        if data.get("reference"):
+            from rehab.course_closure import add_reference
+            add_reference(row,payload,data.reference)
         item = notes.create(row.patient, row.company, row.encounter_key, "Summary", payload, data.request)
         courses.add_source(row.name, "cases", item["name"], data.request, confirmed=data.confirmed)
         return item

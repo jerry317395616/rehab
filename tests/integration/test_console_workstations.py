@@ -2437,11 +2437,27 @@ class WorkstationTests(unittest.TestCase):
                 **values,
             )
 
+        check = rpc("course_closure.preview", **scope)
+        self.assertFalse(check["ready"])
+        self.assertTrue(check["required"])
+        self.assertEqual({issue["code"] for issue in check["issues"]}, {"final", "summary"})
+        with self.assertRaises(frappe.PermissionError):
+            rpc("course_closure.preview", **dict(scope, patient=patient + "-other"))
         assessment = evaluate_goal("Final")
         outcome("link_assessment", name=base)
+        self.assertEqual(rpc("doctor_pathway.workspace", **path)["finals"], [assessment["name"]])
+        report = rpc("course_closure.final_result", **path, assessment=assessment["name"])
+        self.assertEqual(report["goals"][0]["reading"]["actual"], 0)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("course_closure.final_result", **path, assessment=interim["name"])
+        facts = rpc("course_closure.facts", **scope, assessment=assessment["name"])
+        self.assertEqual([item["name"] for item in facts["sessions"]], [session])
+        with self.assertRaisesRegex(frappe.ValidationError, "已变化"):
+            outcome("save_summary", title="过期引用", summary={},reference=dict(name=assessment["name"],stamp="old"))
         summary = outcome(
             "save_summary",
             title="隔离小结",
+            reference=dict(name=assessment["name"],stamp=facts["stamp"]),
             summary={
                 "assessment": "末评",
                 "goals": "目标",
@@ -2450,11 +2466,17 @@ class WorkstationTests(unittest.TestCase):
                 "followup": "门诊安排",
             },
         )
+        self.assertEqual(summary["payload"]["sources"][0]["name"], assessment["name"])
+        self.assertEqual([i["code"] for i in rpc("course_closure.preview", **scope)["issues"]],["summary"])
         outcome("archive_summary", name=summary["name"], revision=summary["revision"])
         latest = rpc("doctor_pathway.workspace", **path)
         self.assertIn(assessment["name"], latest["closure"]["assessments"])
         self.assertEqual(latest["closure"]["summaries"][0]["followup"], "门诊安排")
-        outcome("close", reason="隔离结案", expected=latest["episodes"][0]["modified"])
+        ready = rpc("course_closure.preview", **scope)
+        self.assertTrue(ready["ready"])
+        with self.assertRaisesRegex(frappe.ValidationError, "重新确认"):
+            outcome("close",reason="核对资料变化",expected=ready["modified"],stamp="old")
+        outcome("close", reason="隔离结案", expected=latest["episodes"][0]["modified"],stamp=ready["stamp"])
         closed = rpc("doctor_pathway.workspace", **path)
         self.assertFalse(closed["editable"])
         self.assertEqual(closed["episodes"][0]["status"], "Closed")

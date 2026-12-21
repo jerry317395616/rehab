@@ -65,7 +65,7 @@ def schedule(course, plans, reports, closure, now):
     return dict(nodes=nodes, reports=[r[1] for r in results], pending=pending)
 
 
-def comparison(groups, name, episode, course, now):
+def comparison(groups, name, episode, course, now, *, stage="Interim"):
     """Only compare previous observations in the exact verified scoring series."""
     for group in groups:
         if group["_course"] != episode:
@@ -74,7 +74,7 @@ def comparison(groups, name, episode, course, now):
         for point in group["points"]:
             if not in_window(point["at"], course, now):
                 continue
-            if point["name"] == name and point["stage"] == "Interim":
+            if point["name"] == name and point["stage"] == stage:
 
                 def project(row):
                     if row is None:
@@ -91,8 +91,26 @@ def comparison(groups, name, episode, course, now):
                     fingerprint=group["fingerprint"],
                     direction=group["direction"],
                     current=project(point),
-                    baseline=project(initial[0] if initial else None),
+                    baseline=project(initial[-1 if stage == "Final" else 0] if initial else None),
                     previous=project(prior[-1] if prior else None),
                 )
             before.append(point)
     return None
+
+
+def finals(course, reports, closure, now):
+    if not course or reports is None or closure is None:
+        return None
+    linked = set(closure["assessments"])
+    rows = sorted(
+        (
+            (str(r["assessed_at"]), r["name"])
+            for r in reports
+            if r["stage"] == "Final"
+            and r["name"] in linked
+            and r["status"] == "Completed"
+            and in_window(r.get("assessed_at"), course, now)
+        ),
+        reverse=True,
+    )
+    return [name for _, name in rows]
