@@ -166,6 +166,7 @@ def get_summary():
         dict(
             jobs=[JOBS[job] for job in jobs],
             can_view_operations=_operations_enabled(),
+            can_view_order_quality=any(c["key"] == "dispatch" and c["state"] == "ok" for c in cards),
             cards=cards,
             checks=checks,
             as_of=str(instant)[:16],

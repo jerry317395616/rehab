@@ -233,7 +233,11 @@ def references(kind,keyword=""):
     return A.no_store([dict(value=r.name,label=r.get(label) or r.name) for r in A.query(dt,fields=list(set(("name",label))),filters=filters,or_filters={"name":["like",A.like(A.text(keyword,120,empty=True))],label:["like",A.like(A.text(keyword,120,empty=True))]},limit=50,order_by=label)])
 
 
-def _classified_orders(keyword="", company="", department="", care_setting="", therapy_type="", team="", therapist="", view="all"):
+class QualityLimitExceeded(Exception):
+    """A partial set cannot support duplicate checks or a meaningful analysis."""
+
+
+def _classified_orders(keyword="", company="", department="", care_setting="", therapy_type="", team="", therapist="", view="all", *, quality_window=None):
     access(); filters={}
     scope = department_lead_scope()
     if scope == ():
@@ -252,7 +256,15 @@ def _classified_orders(keyword="", company="", department="", care_setting="", t
         filters["care_setting"]=care_setting
     if view not in ("pending","assigned","returned","all"):A.fail("分派视图无效。")
     keyword=A.text(keyword,120,empty=True)
-    rows=A.query(P.ORDER,fields=["name","company","clinical_department","patient","therapy_type","status"],filters=filters,or_filters={"name":["like",A.like(keyword)],"patient_name":["like",A.like(keyword)],"patient":["like",A.like(keyword)]} if keyword else None,order_by="modified desc,name",limit=10001)
+    search = {"name":["like",A.like(keyword)],"patient_name":["like",A.like(keyword)],"patient":["like",A.like(keyword)]} if keyword else None
+    if quality_window:
+        start, today = quality_window
+        filters.update(status=["in", ["Authorized", "Pending Review", "Awaiting Signature", "Rejected"]],
+                       start_date=["<=", today])
+        search = [["end_date", ">=", start], ["end_date", "is", "not set"], ["start_date", ">=", start]]
+    rows=A.query(P.ORDER,fields=["name","company","clinical_department","patient","therapy_type","status"],filters=filters,or_filters=search,order_by="modified desc,name",limit=201 if quality_window else 10001)
+    if quality_window and len(rows) > 200:
+        raise QualityLimitExceeded
     if len(rows)>10000:A.fail("医嘱超过10000条，请按机构、科室或患者缩小范围。")
     if not rows:return []
     names=tuple(r.name for r in rows)

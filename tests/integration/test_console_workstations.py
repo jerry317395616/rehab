@@ -2109,6 +2109,45 @@ class WorkstationTests(unittest.TestCase):
         self.assertNotIn("clinical_reviewer", prior[0])
         frappe.set_user(lead)
         self.assertEqual(self._counts()["dispatch"], 1)
+        self.assertTrue(rpc("workstation_summary.get_summary")["can_view_order_quality"])
+        quality_filters = dict(company=company, department=dept.name, days="7")
+        options = rpc("order_quality.options")
+        self.assertTrue(options["pinned"])
+        self.assertEqual(options["departments"], [dept.name])
+        with self.assertRaises(frappe.ValidationError):
+            rpc("order_quality.get_board", company=company, days="365")
+        # The isolated order starts tomorrow. Advance the reporting clock, not the order.
+        def quality_board(**filters):
+            with patch("rehab.order_quality.now_datetime", return_value=now + timedelta(days=1)):
+                return rpc("order_quality.get_board", **filters)
+
+        before = rpc("order_quality.get_board", company=company)
+        self.assertNotIn(order, [row["name"] for row in before["rows"]])
+        quality = quality_board(company=company)
+        self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
+        self.assertEqual(quality["department"], dept.name)
+        self.assertIsNone(quality["analysis"])
+        checked = next(row for row in quality["rows"] if row["name"] == order)
+        self.assertIn("unassigned", checked["flags"])
+        self.assertEqual(checked["dispatch"], "pending")
+        self.assertEqual(
+            set(checked),
+            {
+                "name",
+                "department",
+                "project",
+                "start",
+                "end",
+                "status",
+                "dispatch",
+                "stop",
+                "planned",
+                "completed",
+                "reserved",
+                "remaining",
+                "flags",
+            },
+        )
         effective,person = self._schedule_order(label,company,dept,day,therapist,team,project,order,alternate)
         frappe.db.savepoint("alternate_assignment")
         try:
@@ -2250,6 +2289,9 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user(other_lead)
         self.assertEqual(self._counts()["dispatch"], 0)
         self.assertEqual(rpc("dispatch_console.get_orders", keyword=order, view="all")["total"], 0)
+        self.assertEqual(quality_board(company=company)["rows"], [])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("order_quality.get_board", **quality_filters)
         self.assertEqual(rpc("booking_console.day", date=str(day))["rows"], [])
         for endpoint, args in (
             ("dispatch_console.get_detail", dict(name=order)),
@@ -2366,6 +2408,11 @@ class WorkstationTests(unittest.TestCase):
             rpc("doctor_pathway.tracking", patient=patient, key=followup["key"], name=order)
         frappe.set_user(previous_actor)
         self._operations_grant()
+        self.assertFalse(rpc("workstation_summary.get_summary")["can_view_order_quality"])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("order_quality.options")
+        with self.assertRaises(frappe.PermissionError):
+            rpc("order_quality.get_board", **quality_filters)
         stats = rpc("workstation_summary.get_operations", company=company, department=dept.name, days="7")
         self.assertEqual(set(stats), {
             "company", "department", "start", "end", "as_of", "timezone", "patients", "encounters",
@@ -2379,11 +2426,32 @@ class WorkstationTests(unittest.TestCase):
         frappe.set_user(lead)
         self._operations_grant()
         self.assertEqual(rpc("workstation_summary.operations_options")["departments"], [dept.name])
+        report = quality_board(**quality_filters, project=checked["project"])
+        finished_row = next(r for r in report["rows"] if r["name"] == order)
+        self.assertEqual(finished_row["completed"], 1)
+        self.assertNotIn("unassigned", finished_row["flags"])
+        self.assertEqual(len(report["analysis"]["trend"]), 7)
+        self.assertEqual(
+            sum(p["total"] for p in report["analysis"]["projects"]), len(report["rows"])
+        )
+        from rehab import order_quality
+
+        with patch(
+            "rehab.operations_v13_store.in_scope", side_effect=lambda _, dt, value: dt == "Company"
+        ):
+            self.assertFalse(order_quality._can_analyze(company, "", report["rows"]))
+        with patch(
+            "rehab.dispatch_console._classified_orders",
+            side_effect=order_quality.dispatch.QualityLimitExceeded,
+        ):
+            self.assertEqual(quality_board(**quality_filters), {"limit_exceeded": True})
+
         with self.assertRaises(frappe.PermissionError):
             rpc("workstation_summary.get_operations", company=company, department=other_dept.name)
         with patch("rehab.role_scope.limits_for",return_value=[dict(company=company,departments=[other_dept.name])]):
             with self.assertRaises(frappe.PermissionError):
                 rpc("workstation_summary.get_operations",company=company,department=dept.name)
+            self.assertIsNone(quality_board(**quality_filters)["analysis"])
         frappe.set_user("Administrator")
         self._check_cashier_cycle(session)
 
