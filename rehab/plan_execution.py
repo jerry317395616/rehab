@@ -11,6 +11,7 @@ from rehab import (
     clinical_v8_plans as plans,
     doctor_pathway as pathway,
     doctor_workstation as station,
+    interim_rules,
 )
 from rehab import patient_course_console as course, plan_link_rules as rules
 from rehab.assessment_rules import digest
@@ -19,6 +20,7 @@ from rehab.protocol_api import actor_lock, version
 from rehab.screening_api import atomic
 
 LINK = "Plan Order Linked"
+CONTINUED = "Interim Continued"
 
 
 def _links(doc, lock=False):
@@ -82,6 +84,36 @@ def _visible_order(doc, name):
     return dict(name=order.name, status=order.status, stop_state=row.get("stop_state"))
 
 
+def _report(plan, assessment, lock=False):
+    from rehab import interim_review, patient_outcome_console
+
+    station.clinician()
+    if not station.identities(plan.company):
+        store.deny()
+    process = patient_outcome_console.course(plan.patient, plan.encounter_key, plan.patient_episode)
+    task = interim_review.check_source(access.text(assessment), process, lock=lock)
+    if task.stage != "Interim" or (task.patient, task.company) != (plan.patient, plan.company):
+        store.deny()
+    ref = store.evidence(
+        dict(doctype="Rehab Assessment Task", name=task.name), plan.patient, plan.encounter_key
+    )
+    body = json.loads(plan.content_json)
+    day = str(task.assessed_at)[:10]
+    if not body["starts_on"] <= day <= body["ends_on"]:
+        access.fail("本次中评日期不在该方案治疗周期内，请核对方案。")
+    return ref
+
+
+def _decision(plan, event):
+    saved = json.loads(frappe.db.get_value(store.EVENT, event.name, "snapshot_json")).get("interim")
+    if not saved:
+        return {}
+    ref = saved["report"]
+    if _report(plan, ref["name"]) != ref:
+        return None
+    return dict(assessment=ref["name"], note=saved["note"], next_review=saved.get("next_review"))
+
+
 def annotate(doc, result):
     for link in _links(doc):
         order = pathway.visible(lambda: _visible_order(doc, link["order"]))
@@ -91,30 +123,35 @@ def annotate(doc, result):
     for event in frappe.get_all(
         store.EVENT,
         filters={"record": doc.name},
-        fields=["actor", "creation", "note", "action"],
+        fields=["name", "actor", "creation", "note", "action"],
         order_by="creation desc, name desc",
         limit_page_length=0,
     ):
-        result["history"].append(
-            dict(
-                actor=event.actor,
-                at=str(event.creation),
-                action=event.action,
-                note=event.note
-                if event.action
-                in {
-                    "Review Approved",
-                    "Review Returned",
-                    "Plan Paused",
-                    "Plan Resumed",
-                    "Plan Terminated",
-                    "Plan Completed",
-                    "Superseded",
-                    "Submitted",
-                }
-                else "",
-            )
+        detail = {}
+        if event.action == CONTINUED or (event.action == "Plan Paused" and not event.note):
+            detail = pathway.visible(lambda: _decision(doc, event))
+            if detail is None:
+                detail = dict(restricted=True)
+        entry = dict(
+            actor=event.actor,
+            at=str(event.creation),
+            action=event.action,
+            note=event.note
+            if event.action
+            in {
+                "Review Approved",
+                "Review Returned",
+                "Plan Paused",
+                "Plan Resumed",
+                "Plan Terminated",
+                "Plan Completed",
+                "Superseded",
+                "Submitted",
+            }
+            else "",
         )
+        entry.update(detail)
+        result["history"].append(entry)
 
 
 def source(item, patient, key, company, complete, lock):
@@ -185,6 +222,7 @@ def link_order(item, order, request):
 
 
 TRANSITIONS = {
+    "continue": ({"Effective"}, "Effective", CONTINUED),
     "pause": ({"Effective"}, "Suspended", "Plan Paused"),
     "resume": ({"Suspended"}, "Effective", "Plan Resumed"),
     "terminate": ({"Effective", "Suspended"}, "Exited", "Plan Terminated"),
@@ -223,10 +261,34 @@ def linked_orders(plan):
     return orders
 
 
-def _image(plan, action):
+def _continuation(plan, report, next_review, lock):
+    from rehab import patient_outcome_console
+
+    process = patient_outcome_console.course(plan.patient, plan.encounter_key, plan.patient_episode)
+    day = store.rule(
+        interim_rules.continued_review, next_review, str(getdate()), json.loads(plan.content_json), process
+    )
+    rows = frappe.db.sql(
+        """select snapshot_json from `tabRehab Clinical Workspace Event`
+           where record=%s and action=%s order by creation desc, name desc"""
+        + (" for update" if lock else ""),
+        (plan.name, CONTINUED),
+    )
+    if any(json.loads(row[0])["interim"]["report"]["name"] == report["name"] for row in rows):
+        access.fail("该方案已记录本次中评的继续决定，请刷新查看。")
+    return day
+
+
+def _image(plan, action, assessment=None, *, next_review=None, lock=False):
     if action not in TRANSITIONS or plan.status not in TRANSITIONS[action][0]:
         frappe.throw("方案状态已变化，请刷新后重新核对。")
-    if action in ("terminate", "complete") and frappe.db.exists(
+    if action == "continue" and not assessment:
+        access.fail("请选择本疗程已完成的中期评估。")
+    if assessment is not None and action not in ("continue", "pause"):
+        store.deny()
+    if next_review is not None and action != "continue":
+        store.deny()
+    if action in ("terminate", "complete", "continue") and frappe.db.exists(
         store.RECORD,
         {
             "kind": "Plan",
@@ -239,18 +301,30 @@ def _image(plan, action):
         if getdate(json.loads(plan.content_json)["ends_on"]) < getdate():
             frappe.throw("已超过治疗周期，请重新制定方案。")
         plans.validate_saved_plan(plan, plan.patient, plan.encounter_key, plan.patient_episode)
+    report = _report(plan, assessment, lock) if assessment is not None else None
+    if action == "continue":
+        next_review = _continuation(plan, report, next_review, lock)
     orders = linked_orders(plan)
-    token = digest(
-        [frappe.session.user, plan.name, str(plan.modified), plan.status, action, orders]
-    )
-    return dict(orders=orders, token=token)
+    parts = [frappe.session.user, plan.name, str(plan.modified), plan.status, action, orders]
+    if report:
+        # Continuing a plan deliberately does not change its modified timestamp.
+        # Invalidate other open decision dialogs when a new opinion is recorded.
+        last = frappe.db.sql(
+            """select name from `tabRehab Clinical Workspace Event`
+               where record=%s and action=%s order by creation desc, name desc limit 1"""
+            + (" for update" if lock else ""),
+            (plan.name, CONTINUED),
+        )
+        parts.extend([report, str(getdate()), last[0][0] if last else None])
+    return dict(orders=orders, token=digest(parts), report=report, next_review=next_review)
 
 
 @business_whitelist(methods=["GET"])
-def preview(patient, key, episode, name, modified, action):
+def preview(patient, key, episode, name, modified, action, assessment=None):
     plan = _owned(patient, key, episode, name)
     version(plan, modified)
-    return access.no_store(_image(plan, action))
+    image = _image(plan, action, assessment)
+    return access.no_store(dict(orders=image["orders"], token=image["token"]))
 
 
 @business_whitelist(methods=["POST"])
@@ -269,6 +343,8 @@ def transition(data):
             "token",
             "request",
             "confirmed",
+            "assessment",
+            "next_review",
         },
     )
     actor_lock()
@@ -287,11 +363,24 @@ def transition(data):
         return access.no_store(clinical.receipt_for(frappe.get_doc(store.OP, old.name)))
     version(plan, fields.get("modified"))
     action = access.text(fields.get("action"))
-    if fields.get("confirmed") is not True or _image(plan, action)["token"] != fields.get("token"):
-        frappe.throw("关联医嘱、预约或方案已发生变化，请重新核对。")
+    image = _image(
+        plan, action, fields.get("assessment"), next_review=fields.get("next_review"), lock=True
+    )
+    if fields.get("confirmed") is not True or image["token"] != fields.get("token"):
+        frappe.throw("复评决定、关联医嘱、预约或方案已发生变化，请重新核对。")
     note = store.rule(store.text, fields.get("note"), "办理依据", True, 1000)
     _, plan.status, event = TRANSITIONS[action]
-    store.save(plan, event, note)
+    refs = store.refs_for(plan)
+    if image["report"]:
+        detail = dict(report=image["report"], note=note, next_review=image["next_review"])
+        refs.append(dict(kind="assessment", name=image["report"]["name"]))
+        if action == "continue":
+            # The approved version, dates, existing orders and appointments stay untouched.
+            store.log(plan, event, interim=detail)
+        else:
+            store.save(plan, event, interim=detail)
+    else:
+        store.save(plan, event, note)
     result = dict(name=plan.name, status=plan.status, modified=str(plan.modified))
     return access.no_store(
         clinical.record_receipt(
@@ -299,7 +388,7 @@ def transition(data):
             request,
             signature,
             result,
-            store.refs_for(plan),
+            refs,
             dict(patient=plan.patient, encounter=plan.encounter_key),
         )
     )

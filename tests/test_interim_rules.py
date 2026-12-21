@@ -128,3 +128,41 @@ def test_final_is_bound_to_its_course_and_most_recent_prior_baseline():
     view = comparison([group], "final", "C", course, now, stage="Final")
     assert view["baseline"]["score"] == 0 and view["previous"]["name"] == "mid"
     assert comparison([group], "mid", "C", course, now, stage="Final") is None
+
+
+def test_continuation_requires_an_active_window_and_only_future_review_days():
+    from rehab.interim_rules import continued_review
+    import pytest
+
+    body = dict(plan["content"], starts_on="2026-12-10")
+    today = "2026-12-15"
+    assert continued_review(None, today, body, course) is None
+    assert continued_review("2026-12-27", today, body, course) == "2026-12-27"
+    for value in ("2026-12-15", "2026-12-28", "2026-02-30", False, [], "20261220"):
+        with pytest.raises(ValueError):
+            continued_review(value, today, body, course)
+    with pytest.raises(ValueError):
+        continued_review("2026-12-17", today, body, dict(course, ends_on="2026-12-16"))
+    with pytest.raises(ValueError):
+        continued_review(None, today, body, dict(course, starts_on="2026-12-16"))
+    for day in ("2026-12-09", "2026-12-28"):
+        with pytest.raises(ValueError):
+            continued_review(None, day, body, course)
+
+
+def test_continuation_merges_reminders_without_changing_signed_dates():
+    def days(*events, linked=True):
+        p = dict(plan, history=list(events))
+        agenda = schedule(course, [p], [task()], dict(assessments=["a"] if linked else []), now)
+        return {n["day"]: n for n in agenda["nodes"]}
+
+    latest = dict(action="Interim Continued", assessment="a", next_review="2026-12-18")
+    earlier = dict(latest, next_review="2026-12-20")
+    nodes = days(latest, earlier)
+    assert nodes["2026-12-18"]["continued"] and nodes["2026-12-18"]["lines"] == []
+    assert not nodes["2026-12-20"].get("continued")
+    assert nodes["2026-12-15"]["lines"] == [0, 2]
+    assert days(earlier)["2026-12-20"]["lines"] == [3]
+    assert days(earlier)["2026-12-20"]["continued"]
+    assert "2026-12-18" not in days(latest, linked=False)
+    assert "2026-12-18" not in days(dict(action="Interim Continued", restricted=True), latest)

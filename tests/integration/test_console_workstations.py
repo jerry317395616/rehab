@@ -1977,6 +1977,49 @@ class WorkstationTests(unittest.TestCase):
                     rpc("plan_consult.detail", name=mid)
                 frappe.set_user(doctor.user_id)
                 interim = evaluate_goal("Interim")
+                check = dict(**path, name=current["name"], modified=current["modified"],
+                             action="continue", assessment=interim["name"])
+                preview = "plan_execution.preview"
+                transition = "plan_execution.transition"
+                with self.assertRaises(frappe.PermissionError):
+                    rpc(preview, **dict(check, assessment=base))
+                with self.assertRaisesRegex(frappe.ValidationError, "中期评估"):
+                    rpc(preview, **dict(check, assessment=None))
+                with patch("rehab.assessment_progress._course", return_value="other"):
+                    with self.assertRaisesRegex(frappe.ValidationError, "疗程"):
+                        rpc(preview, **check)
+                frappe.set_user(second_doctor.user_id)
+                with self.assertRaises(frappe.PermissionError):
+                    rpc(preview, **check)
+                frappe.set_user(doctor.user_id)
+                intent = dict(**check, confirmed=True, note="继续隔离方案", next_review=str(day),
+                              token=rpc(preview, **check)["token"], request=str(uuid4()))
+                with self.assertRaises(frappe.ValidationError):
+                    post(transition, **dict(intent, confirmed=False))
+                with self.assertRaises(frappe.ValidationError):
+                    post(transition, **dict(intent, token="stale"))
+                with self.assertRaisesRegex(frappe.ValidationError, "下次复评"):
+                    post(transition, **dict(intent, next_review=str(now.date())))
+                old_pause = rpc(preview, **dict(check, action="pause"))["token"]
+                continued = post(transition, **intent)
+                self.assertEqual(continued["status"], "Effective")
+                self.assertEqual(continued["modified"], current["modified"])
+                with self.assertRaisesRegex(frappe.ValidationError, "重新核对"):
+                    post(transition, **dict(check, action="pause", token=old_pause, note="过期预览",
+                                            confirmed=True, request=str(uuid4())))
+                self.assertEqual(post(transition, **intent)["operation"], continued["operation"])
+                with self.assertRaisesRegex(frappe.ValidationError, "已记录"):
+                    post(transition, **dict(intent, request=str(uuid4())))
+                after = rpc("doctor_pathway.workspace", **path)
+                self.assertEqual(after["plans"][0]["content"], current["content"])
+                decision = after["plans"][0]["history"][0]
+                self.assertEqual(decision["assessment"], interim["name"])
+                self.assertEqual(decision["note"], "继续隔离方案")
+                self.assertTrue(after["interim"]["nodes"][0]["continued"])
+                with patch("rehab.assessment_progress._course", return_value="other"):
+                    hidden = rpc("doctor_pathway.workspace", **path)
+                    self.assertTrue(hidden["plans"][0]["history"][0]["restricted"])
+                    self.assertNotIn("继续隔离方案", str(hidden))
                 saved_plan = post(
                     "doctor_pathway.change",
                     **path,
@@ -2019,6 +2062,8 @@ class WorkstationTests(unittest.TestCase):
 
                 def change_prior(action, modified):
                     check = dict(**path, name=current["name"], action=action, modified=modified)
+                    if action == "pause":
+                        check["assessment"] = interim["name"]
                     impact = rpc("plan_execution.preview", **check)
                     return post(
                         "plan_execution.transition",
@@ -2030,6 +2075,11 @@ class WorkstationTests(unittest.TestCase):
                     )
 
                 paused = change_prior("pause", current["modified"])
+                paused_view = next(p for p in rpc("doctor_pathway.workspace", **path)["plans"]
+                                   if p["name"] == current["name"])
+                self.assertEqual(paused_view["status"], "Suspended")
+                self.assertEqual(paused_view["history"][0]["assessment"], interim["name"])
+                self.assertEqual(paused_view["history"][0]["note"], "修订中状态核对")
                 self.assertFalse(rpc("plan_consult.detail", name=mid)["current"])
                 with self.assertRaises(frappe.ValidationError):
                     submit(follow_up, opinion="已变更")

@@ -17,6 +17,24 @@ def in_window(at, course, now):
     )
 
 
+def continued_review(value, today, body, course):
+    """Set an additional reminder without extending the authorized treatment period."""
+    limit = min(str(body["ends_on"])[:10], str(course.get("ends_on") or body["ends_on"])[:10])
+    start = max(str(body["starts_on"])[:10], str(course.get("starts_on") or body["starts_on"])[:10])
+    if not start <= today <= limit:
+        raise ValueError("当前不在方案与疗程的有效期内，请核对治疗周期。")
+    if value is None or value == "":
+        return None
+    try:
+        if type(value) is not str or date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    except ValueError:
+        raise ValueError("下次复评日格式不正确。") from None
+    if not today < value <= limit:
+        raise ValueError("下次复评日须晚于今天，且不能超过方案与疗程结束日。")
+    return value
+
+
 def schedule(course, plans, reports, closure, now):
     """Dates match candidate evidence only. A report cannot sign off a plan."""
     if not course or reports is None or closure is None:
@@ -51,6 +69,16 @@ def schedule(course, plans, reports, closure, now):
                 by_date[day] = dict(plan=plan["name"], day=day, remaining=remaining, lines=[])
             # Zero denotes the plan itself. Item numbers start at one.
             by_date[day]["lines"].append(i)
+        # Keep signed dates. Only the latest visible continuation can add a reminder.
+        continuation = next(
+            (e for e in plan.get("history", []) if e["action"] == "Interim Continued"), None
+        )
+        if continuation and continuation.get("assessment") in {name for _, name in results}:
+            day = continuation.get("next_review")
+            if day:
+                delta = (date.fromisoformat(day) - today).days
+                extra = by_date.setdefault(day, dict(plan=plan["name"], day=day, remaining=delta, lines=[]))
+                extra["continued"] = True
         for node in by_date.values():
             node["candidate"] = next(
                 (

@@ -110,18 +110,22 @@ def public(doc,detail=True):
     return result
 
 
-def log(doc,action,note='',before=None):
+def log(doc,action,note='',before=None,*,interim=None):
+    snapshot = public(doc)
+    if interim is not None:
+        # A report-bound decision must not appear in the generic event note.
+        snapshot["interim"] = interim
     with controlled():
         event=frappe.get_doc(dict(doctype=EVENT,record=doc.name,actor=frappe.session.user,action=action,
-            before_digest=before,after_digest=doc.content_digest,snapshot_json=canonical(public(doc)),note=note)).insert(ignore_permissions=True)
+            before_digest=before,after_digest=doc.content_digest,snapshot_json=canonical(snapshot),note=note)).insert(ignore_permissions=True)
     return event.name
 
 
-def save(doc,action,note=''):
+def save(doc,action,note='',*,interim=None):
     old=frappe.db.get_value(RECORD,doc.name,'content_digest') if not doc.is_new() else None
     with controlled():doc.save(ignore_permissions=True)
     read(doc.name)
-    log(doc,action,note,old)
+    log(doc,action,note,old,interim=interim)
     return public(doc)
 
 
