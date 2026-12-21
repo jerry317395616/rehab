@@ -2242,12 +2242,24 @@ class WorkstationTests(unittest.TestCase):
         retry = post("booking_console.create", **values)
         self.assertTrue(retry["reused"])
         self.assertEqual(task, retry["task"]["name"])
+        overview = rpc("booking_advisor.dashboard", date=str(day), company=company, department=dept.name,
+                       therapist=therapist, days=7)
+        self.assertEqual(len(overview["trend"]), 7)
+        self.assertEqual(overview["trend"][-1]["pending"],1)
+        self.assertEqual(overview["staff"][0]["busy_minutes"],planning["duration"])
+        self.assertNotIn(task, str(overview))
+        self.assertNotIn(order, str(overview))
+        self.assertFalse(post("booking_advisor.wait_alerts", keyword=order)["matches"])
         self.assertEqual(self._counts()["booking"], awaiting - 1)
         self._verify_progress(key, order, reserved=1, completed=0, physician=doctor.user_id)
         frappe.set_user(lead)
         receipt = rpc("dispatch_console.get_booking_handoff", name=order)
         self.assertEqual(receipt["booking_stage"], "reserved")
         self.assertNotIn(task, str(receipt))
+        scoped = rpc("booking_advisor.dashboard", date=str(day), company=company, department=dept.name)
+        self.assertNotIn(order, str(scoped))
+        with self.assertRaises(frappe.PermissionError):
+            rpc("booking_advisor.dashboard", date=str(day), company=company, department=other_dept.name)
         occupied = next(r for r in rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
                             if r["value"] == therapist)
         self.assertIsNone(occupied["first_gap"])
@@ -2612,6 +2624,17 @@ class WorkstationTests(unittest.TestCase):
             starts_at=slot["starts_at"][11:16], ends_at=slot["ends_at"][11:16],
             weekdays=list(range(7)), count=2, skip_conflicts=False,
         )
+        search = dict(name=order, date=str(first), days=7, period="am", room=room)
+        proposed = post("booking_advisor.suggest", **search)
+        self.assertEqual(proposed["last"], course["end_date"])
+        self.assertEqual([r["starts_at"][:10] for r in proposed["choices"]],
+                         [str(first), course["end_date"]], proposed)
+        self.assertEqual(proposed["choices"][0]["starts_at"], slot["starts_at"])
+        self.assertTrue(all(r["assigned_to"] == therapist and r["room"] == room for r in proposed["choices"]))
+        self.assertFalse(post("booking_advisor.suggest", **dict(search, room="outside-scope"))["choices"])
+        with self.assertRaises(frappe.ValidationError):
+            post("booking_advisor.suggest", **dict(search, days=8))
+        self.assertFalse(frappe.db.exists("Rehab Treatment Task", {"rehab_order": order}))
         report = post("booking_console.preview_course", **deepcopy(course))
         self.assertEqual(report["available"], 2, report)
         cmd = dict(course=course, preview_token=report["preview_token"], request_id=str(uuid4()))
@@ -2647,6 +2670,10 @@ class WorkstationTests(unittest.TestCase):
             weekdays=list(range(7)), count=2, skip_conflicts=False,
         )
         frappe.set_user(lead)
+        with self.assertRaises(frappe.PermissionError):
+            post("booking_advisor.suggest", name=order, date=str(day))
+        with self.assertRaises(frappe.PermissionError):
+            post("booking_advisor.wait_alerts", keyword=order)
         for endpoint, body in (("change_wait", wait), ("preview_course", course)):
             with self.assertRaises(frappe.PermissionError):
                 post("booking_console." + endpoint, **deepcopy(body))
@@ -2663,8 +2690,16 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(result["waiting_count"], 1)
         self.assertEqual(result["data"][0]["counts"]["remaining"], 1)
         old = result["data"][0]["wait"]["name"]
+        matches = post("booking_advisor.wait_alerts", keyword=order)["matches"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["wait"], old)
+        self.assertEqual(matches[0]["slot"]["starts_at"], values["starts_at"])
+        self.assertEqual(matches[0]["slot"]["room"], values["room"])
+        self.assertNotIn("clinical_notes", str(matches))
+        self.assertFalse(post("booking_advisor.wait_alerts", keyword=order, therapist="unassigned")["matches"])
         post("booking_console.change_wait", name=order, action="withdraw", wait=old)
         self.assertEqual(waiting()["total"], 0)
+        self.assertFalse(post("booking_advisor.wait_alerts", keyword=order)["matches"])
         with self.assertRaises(frappe.ValidationError):
             post("booking_console.change_wait", **wait)
         post("booking_console.change_wait", **dict(wait, request_id=str(uuid4())))
@@ -2724,6 +2759,9 @@ class WorkstationTests(unittest.TestCase):
             frappe.set_user(nurse)
             slots = post("booking_console.slots", name=order, date=str(day), room=room)
             self.assertEqual([r["starts_at"] for r in slots["slots"]], [str(first)])
+            search = dict(name=order, date=str(day), room=room)
+            self.assertEqual([r["starts_at"] for r in post("booking_advisor.suggest", **search)["choices"]], [str(first)])
+            self.assertFalse(post("booking_advisor.suggest", **search, period="pm")["choices"])
             other = post("booking_console.slots", name=order, date=str(day), room=room, at=effective)
             self.assertEqual(other["slots"], [])
         finally:
