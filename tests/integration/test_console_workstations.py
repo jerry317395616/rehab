@@ -1678,6 +1678,117 @@ class WorkstationTests(unittest.TestCase):
                 current = rpc("doctor_pathway.workspace", **path)["plans"][0]
                 self.assertEqual(current["status"], "Effective")
                 self.assertTrue(current["can_revise"])
+                scope = dict(**path, plan=current["name"])
+                invite = dict(
+                    **scope,
+                    action="open",
+                    modified=current["modified"],
+                    confirmed=True,
+                    title="协作核对",
+                    question="请核对目标",
+                    due_at=str(frappe.utils.add_days(frappe.utils.now_datetime(), 1)),
+                    members=[
+                        dict(user=second_doctor.user_id, discipline="功能评估"),
+                        dict(user=therapist, discipline="治疗实施"),
+                    ],
+                )
+                choices = rpc(
+                    "plan_consult.candidates",
+                    **scope,
+                    modified=current["modified"],
+                    keyword=second_doctor.user_id,
+                )
+                self.assertEqual(choices["items"][0]["value"], second_doctor.user_id)
+
+                def consult(**data):
+                    return post(
+                        "plan_consult.change",
+                        **dict(dict(request=str(uuid4()), confirmed=True, **scope), **data),
+                    )
+
+                with self.assertRaises(frappe.ValidationError):
+                    consult(**dict(invite, members=[dict(user=doctor.user_id, discipline="重复")]))
+                with self.assertRaises(frappe.PermissionError):
+                    consult(**invite)
+                # Only this isolated fixture can read the physician's encounter.
+                frappe.set_user("Administrator")
+                frappe.get_doc("User", therapist).add_roles("Physician")
+                frappe.get_doc(
+                    dict(
+                        doctype="User Permission",
+                        user=therapist,
+                        allow="Healthcare Practitioner",
+                        for_value=doctor.name,
+                        apply_to_all_doctypes=1,
+                    )
+                ).insert()
+                frappe.clear_cache(user=therapist)
+                frappe.set_user(doctor.user_id)
+                action_id = str(uuid4())
+                meeting = consult(**invite, request=action_id)
+                self.assertEqual(consult(**invite, request=action_id)["name"], meeting["name"])
+                with self.assertRaises(frappe.ValidationError):
+                    consult(**invite)
+                mid = meeting["name"]
+
+                def submit(row, action="opinion", **fields):
+                    return consult(name=mid, modified=row["modified"], action=action, **fields)
+
+                with self.assertRaises(frappe.PermissionError):
+                    post_fields(
+                        "clinical_v8_api.command",
+                        action="mdt_save_minutes",
+                        request=str(uuid4()),
+                        data=dict(
+                            name=mid, expected_modified=meeting["modified"], conclusion="旧入口"
+                        ),
+                    )
+                with self.assertRaises(frappe.ValidationError):
+                    consult(**dict(invite, title="另一个主题"), request=action_id)
+                decision = dict(note="建议调整", result="revise")
+                with self.assertRaises(frappe.ValidationError):
+                    submit(meeting, "conclude", **decision)
+                with self.assertRaises(frappe.PermissionError):
+                    submit(meeting, opinion="跨患者", patient="other")
+                frappe.set_user("Administrator")
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("plan_consult.detail", name=mid)
+                frappe.set_user(second_doctor.user_id)
+                self.assertEqual(rpc("plan_consult.inbox")["items"][0]["name"], mid)
+                with self.assertRaises(frappe.PermissionError):
+                    submit(meeting, "cancel", note="非主持")
+                stated = submit(meeting, opinion="复核意见")
+                with self.assertRaises(frappe.TimestampMismatchError):
+                    submit(meeting, opinion="过期意见")
+                updated = submit(stated, opinion="调整意见", disagreement="目标需复查")
+                self.assertEqual(
+                    rpc("plan_consult.detail", name=mid)["participants"][1]["revision"], 2
+                )
+                frappe.set_user(therapist)
+                self.assertEqual(
+                    rpc("plan_consult.detail", name=mid)["participants"][2]["role"], "治疗师"
+                )
+                professional = submit(updated, opinion="治疗实施意见")
+                frappe.set_user(doctor.user_id)
+                ready = submit(professional, opinion="主持意见")
+                with self.assertRaises(frappe.ValidationError):
+                    submit(ready, "conclude", **decision)
+                finished = submit(ready, "conclude", **decision, resolution="先复评")
+                self.assertEqual(finished["status"], "Completed")
+                with self.assertRaises(frappe.ValidationError):
+                    submit(finished, opinion="锁定")
+                self.assertEqual(
+                    rpc("plan_consult.detail", name=mid)["decision"]["note"], "建议调整"
+                )
+                follow_up = consult(**invite)
+                mid = follow_up["name"]
+                frappe.set_user("Administrator")
+                frappe.get_doc("User", therapist).remove_roles("Physician")
+                frappe.clear_cache(user=therapist)
+                frappe.set_user(therapist)
+                with self.assertRaises(frappe.PermissionError):
+                    rpc("plan_consult.detail", name=mid)
+                frappe.set_user(doctor.user_id)
                 interim = evaluate_goal("Interim")
                 saved_plan = post(
                     "doctor_pathway.change",
@@ -1685,7 +1796,12 @@ class WorkstationTests(unittest.TestCase):
                     action="plan_save",
                     previous=current["name"],
                     modified=current["modified"],
-                    plan={**plan, "reason": "隔离调整", "title": "新版", "assessment": interim["name"]},
+                    plan={
+                        **plan,
+                        "reason": "隔离调整",
+                        "title": "新版",
+                        "assessment": interim["name"],
+                    },
                     request=str(uuid4()),
                 )
                 token = rpc("doctor_pathway.impact", **path, name=saved_plan["name"])["token"]
@@ -1727,6 +1843,12 @@ class WorkstationTests(unittest.TestCase):
                     )
 
                 paused = change_prior("pause", current["modified"])
+                self.assertFalse(rpc("plan_consult.detail", name=mid)["current"])
+                with self.assertRaises(frappe.ValidationError):
+                    submit(follow_up, opinion="已变更")
+                self.assertEqual(
+                    submit(follow_up, "cancel", note="方案已暂停")["status"], "Cancelled"
+                )
                 with self.assertRaises(frappe.ValidationError):
                     change_prior("terminate", paused["modified"])
                 frappe.set_user(second_doctor.user_id)

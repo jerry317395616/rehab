@@ -61,6 +61,9 @@ def _read_record(name,lock=False,kind=None):
     elif not _visible_link('Company',doc.company):deny()
     if doc.kind=='MDT':
         value=json.loads(doc.content_json)
+        if doc.source_doctype==RECORD:
+            from rehab.plan_consult import check_reader
+            check_reader(doc,value)
         participants={p['user'] for p in value.get('participants',[]) if not p.get('expires_at') or get_datetime(p['expires_at'])>=now_datetime()}|{doc.author,doc.responsible}
         if not manager() and frappe.session.user not in participants:deny('仅本次会议实际参与人员可读取病例协作资料。')
     if doc.kind=='MDTAction':

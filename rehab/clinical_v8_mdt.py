@@ -88,6 +88,8 @@ def preview(action,data):
 
 
 def command(action,data,request):
+    if data.get('name') and frappe.db.exists(S.RECORD,dict(name=data['name'],kind='MDT',source_doctype=S.RECORD)):
+        S.deny('治疗方案会诊须由本人在方案会诊入口办理。')
     if action=='mdt_save':
         if not S.doctor():S.deny('病例会议须由实际康复医师创建。')
         if data.get('name'):
