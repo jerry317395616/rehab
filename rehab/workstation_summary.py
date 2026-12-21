@@ -225,6 +225,7 @@ def operations_options():
 
     return access.no_store(dict(
         companies=choices("Company", 0), departments=choices("Medical Department", 1),
+        can_review_department=bool({LEAD, ADMIN}.intersection(_jobs())),
         today=str(now_datetime().date()), timezone=get_system_timezone(),
     ))
 

@@ -156,12 +156,19 @@ class WorkstationTests(unittest.TestCase):
                 rpc("workstation_summary.operations_options")
             with self.assertRaises(frappe.PermissionError):
                 rpc("workstation_summary.get_operations", company=company)
+            with self.assertRaises(frappe.PermissionError):
+                rpc("department_quality.get_board", company=company, department="Outside")
 
         denied()
         grant = self._operations_grant()
         self.assertTrue(rpc("workstation_summary.get_summary")["can_view_operations"])
         options = rpc("workstation_summary.operations_options")
         self.assertEqual(options["companies"], [company])
+        self.assertTrue(options["can_review_department"])
+        with self.assertRaises(frappe.PermissionError):
+            rpc("department_quality.get_board", company="Outside", department="Outside")
+        with self.assertRaises(frappe.ValidationError):
+            rpc("department_quality.get_board", company=company, department="")
         with self.assertRaises(frappe.PermissionError):
             rpc("workstation_summary.get_operations", company="Outside-" + uuid4().hex)
         with self.assertRaises(frappe.ValidationError):
@@ -1466,7 +1473,7 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
 
-        self._assess(create, label, key, patient, doctor, therapist, day, now, leads=(lead,other_lead,alternate))
+        baseline_scale = self._assess(create, label, key, patient, doctor, therapist, day, now, leads=(lead,other_lead,alternate))
         # A plan is a clinical proposal. Only the original order should exist after review and revision.
         path = dict(patient=patient, key=key, episode=episode["name"])
         snapshot = rpc("doctor_pathway.workspace", **path)
@@ -1769,7 +1776,11 @@ class WorkstationTests(unittest.TestCase):
 
         def evaluate_goal(stage):
             observed = now_datetime()
-            self._assess(create, label + stage, key, patient, doctor, therapist, day, observed, stage, episode["name"])
+            self._assess(
+                create, label if stage == "Final" else label + stage, key, patient, doctor,
+                therapist, day, observed, stage, episode["name"],
+                reuse=baseline_scale if stage == "Final" else None,
+            )
             snapshot = rpc("doctor_pathway.workspace", **path)
             (assessment,) = [r for r in snapshot["reports"] if r["stage"] == stage]
             if stage == "Interim":
@@ -2532,9 +2543,37 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(len(stats["trend"]), 7)
         self.assertEqual(stats["trend"][-1], dict(date=str(day), count=1))
         self.assertEqual(sum(r["count"] for r in stats["trend"]), 1)
+        with self.assertRaises(frappe.PermissionError):
+            rpc("department_quality.get_board", company=company, department=dept.name)
+        frappe.set_user("Administrator")
+        dashboard = rpc("department_quality.get_board", company=company, department=dept.name)
+        for source in ("orders", "workload", "outcomes", "outpatient", "inpatient"):
+            self.assertEqual(dashboard[source]["state"], "ok", source)
+        self.assertGreaterEqual(dashboard["orders"]["data"]["completed"], 1)
+        self.assertEqual(dashboard["workload"]["data"]["executions"], 1)
+        self.assertEqual(dashboard["outpatient"]["data"]["completed"], 1)
+        self.assertEqual(len(dashboard["outcomes"]["data"]["scales"]), 1)
+        self.assertEqual(dashboard["outcomes"]["data"]["unmatched"], 0)
+        # A contact made in advance must still count on its due day.
+        frappe.db.savepoint("early_completed")
+        frappe.db.set_value("Rehab Outpatient Followup", {"episode": scope["episode"]},
+                            "modified", str(day - timedelta(days=9)), update_modified=False)
+        early = rpc("department_quality.get_board", company=company, department=dept.name)
+        self.assertEqual(early["outpatient"], dashboard["outpatient"])
+        frappe.db.rollback(save_point="early_completed")
+        for blocked in (order, task, patient, key, scope["episode"], doctor.user_id, "events_json"):
+            self.assertNotIn(blocked, json.dumps(dashboard, ensure_ascii=False))
+        self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
         frappe.set_user(lead)
         self._operations_grant()
         self.assertEqual(rpc("workstation_summary.operations_options")["departments"], [dept.name])
+        dashboard = rpc("department_quality.get_board", company=company, department=dept.name)
+        self.assertEqual(dashboard["orders"]["state"], "ok")
+        self.assertEqual(dashboard["workload"], {"state": "restricted"})
+        with self.assertRaises(frappe.PermissionError):
+            rpc("department_quality.get_board", company=company, department=other_dept.name)
+        with self.assertRaises(frappe.ValidationError):
+            rpc("department_quality.get_board", company=company, department=dept.name, days=90)
         report = quality_board(**quality_filters, project=checked["project"])
         finished_row = next(r for r in report["rows"] if r["name"] == order)
         self.assertEqual(finished_row["completed"], 1)
@@ -3701,18 +3740,22 @@ class WorkstationTests(unittest.TestCase):
             frappe.db.rollback(save_point="initial_self")
             frappe.set_user(doctor.user_id)
 
-    def _assess(self, create, label, key, patient, doctor, therapist, day, now, stage="Initial", episode=None, leads=None):
+    def _assess(self, create, label, key, patient, doctor, therapist, day, now, stage="Initial", episode=None, leads=None, reuse=None):
         # Only the isolated fixture uses Administrator. Exercise the two standalone jobs via RPC.
         frappe.set_user("Administrator")
-        parameter = create("Patient Assessment Parameter", assessment_parameter=label + "Question")
-        template = create(
-            "Patient Assessment Template",
-            assessment_name=label + "Scale",
-            assessment_description="隔离验收单项量表",
-            scale_min=1,
-            scale_max=5,
-            parameters=[dict(assessment_parameter=parameter.name)],
-        )
+        if reuse:
+            template, parameter = reuse
+        else:
+            parameter = create("Patient Assessment Parameter", assessment_parameter=label + "Question")
+            template = create(
+                "Patient Assessment Template",
+                assessment_name=label + "Scale",
+                assessment_description="隔离验收单项量表",
+                scale_min=1,
+                scale_max=5,
+                parameters=[dict(assessment_parameter=parameter.name)],
+            )
+
 
         frappe.set_user(doctor.user_id)
         templates = rpc("doctor_workstation.references", key=key, kind="template", keyword=label)
@@ -3898,6 +3941,8 @@ class WorkstationTests(unittest.TestCase):
                          version=current["version"], request_id=str(uuid4()))
             with self.assertRaises(frappe.ValidationError):
                 post(endpoint, **{**request, "version":signed["version"], "request_id":str(uuid4())})
+
+        return template, parameter
 
     def _interruption(self, task, key, doctor, detail, perform, clock):
         """Exercise an alternative outcome, then restore the running synthetic task."""
@@ -4600,6 +4645,12 @@ class WorkstationTests(unittest.TestCase):
         self.assertFalse(rpc("doctor_pathway.workspace", key=key, patient=patient)["editable"])
         self._followup_cycle(result["name"], user, now)
         frappe.set_user("Administrator")
+        board = rpc("department_quality.get_board", company=admission.company, department=admission.medical_department)
+        self.assertEqual(board["inpatient"]["state"], "ok")
+        # The ward fixture intentionally uses different published scales.
+        self.assertEqual(board["outcomes"]["data"]["unmatched"], 1)
+        self.assertEqual(board["outcomes"]["data"]["scales"], [])
+        self.assertGreaterEqual(board["inpatient"]["data"]["completed"], 1)
         self._check_cashier_cycle(session)
 
     def _outpatient_cycle(self, scope):
