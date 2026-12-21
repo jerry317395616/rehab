@@ -168,7 +168,7 @@ def managed(doc, item, context, scope=None):
 
 
 def display(doc, lock=False, scope=None):
-    from rehab import booking_authorization, booking_console
+    from rehab import booking_authorization, booking_console, booking_handoff
 
     context, item = routing(doc, lock); latest = context["history"][-1] if context["history"] else None
     assigned = latest if latest and latest.action == "Set" else None
@@ -184,18 +184,25 @@ def display(doc, lock=False, scope=None):
     except frappe.ValidationError as error:
         total = dict(planned=doc.sessions_planned, used=None, remaining=None, reserved=None, completed=None); reason = str(error)
     writable = managed(doc, item, context, scope)
-    can_book = bool(
-        assigned and not item and not reason and not issue and total["remaining"]
-        and doc.status == "Authorized"
-        and booking_console.can_book() and not booking_authorization.error(doc, lock)
-    )
+    handoff_date = None
+    block = issue or reason or booking_handoff.blocker(item.status if item else None, assigned)
+    if not block and total["remaining"]:
+        block = booking_authorization.error(doc, lock)
+        if not block:
+            first = max(now_datetime(), get_datetime(doc.start_date), get_datetime(assigned.effective_from))
+            until = get_datetime(doc.end_date) + timedelta(days=1) if doc.end_date else None
+            points, _, block = booking_console.routing_window(doc, context["history"], first, until)
+            if points:
+                handoff_date = str(points[0][0].date())
+    can_book = bool(handoff_date and booking_console.can_book())
     value = {k: doc.get(k) for k in ORDER_FIELDS if k != "clinical_notes"}
     value.update(name=doc.name, modified=str(doc.modified), starts_on=str(doc.start_date), ends_on=str(doc.end_date) if doc.end_date else None,
                  dispatch_status=state, responsibility=names.get(assigned.assigned_to,"无权查看") if assigned else "未分派", assigned_to=assigned.assigned_to if assigned and assigned.assigned_to in names else None,
                  team=team_name if readable_team else None, team_label=frappe.db.get_value(Q.TEAM,team_name,"team_name") if readable_team else "无权查看" if team_name else "未指定",
                  effective_from=str(assigned.effective_from) if assigned else None, pending_effect=bool(assigned and get_datetime(assigned.effective_from)>now_datetime()), assignment_token=context["token"], pending_name=item.name if item else None,
                  counts=total, notice=issue or reason, can_assign=writable and not reason and bool(total["remaining"]), can_clear=writable and bool(assigned), can_withdraw=writable and bool(item), can_enqueue=(scope is None or writable) and P.native("create") and not item and not assigned and not reason and bool(total["remaining"]),
-                 can_book=can_book)
+                 can_book=can_book, booking_stage=booking_handoff.stage(total, block),
+                 booking_date=handoff_date, booking_notice=block if total["remaining"] else None)
     from rehab.doctor_order_sources import receiving_team
     requested=receiving_team(doc)
     value.update(requested_team_label=requested["label"] if requested else "未指定")
@@ -303,6 +310,17 @@ def get_orders(keyword="", company="", department="", care_setting="", therapy_t
     scope = department_lead_scope()
     data=[display(order(name, scope=scope),scope=scope) for name, _ in selected[offset:offset+size]]
     return A.no_store(dict(data=data,total=len(selected),success=True))
+
+
+@frappe.whitelist(methods=["GET"])
+def get_booking_handoff(name):
+    """Read back the committed assignment, without returning notes or task identifiers."""
+    scope = department_lead_scope()
+    row = display(order(name, scope=scope), scope=scope)
+    return A.no_store({key: row[key] for key in (
+        "name", "booking_stage", "booking_notice", "booking_date", "can_book",
+        "responsibility", "counts", "starts_on", "effective_from",
+    )})
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

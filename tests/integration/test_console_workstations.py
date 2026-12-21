@@ -2148,7 +2148,21 @@ class WorkstationTests(unittest.TestCase):
                 "flags",
             },
         )
+        frappe.set_user(nurse.user_id)
+        blocked = rpc("booking_console.pending_orders", keyword=order, stage="blocked")
+        self.assertEqual(blocked["total"], 1)
+        self.assertIn("责任分派", blocked["data"][0]["reason"])
+        with self.assertRaises(frappe.ValidationError):
+            rpc("booking_console.pending_orders", keyword=order, stage="everything")
+        with self.assertRaises(frappe.PermissionError):
+            rpc("dispatch_console.get_booking_handoff", name=order)
+        frappe.set_user(lead)
         effective,person = self._schedule_order(label,company,dept,day,therapist,team,project,order,alternate)
+        handoff = rpc("dispatch_console.get_booking_handoff", name=order)
+        self.assertFalse(handoff["can_book"])
+        self.assertEqual(handoff["booking_stage"], "first")
+        self.assertEqual(handoff["booking_date"], str(day))
+        self.assertNotIn("clinical_notes", handoff)
         frappe.db.savepoint("alternate_assignment")
         try:
             assigned = rpc("dispatch_console.get_orders", keyword=order, view="all")["data"][0]
@@ -2171,6 +2185,16 @@ class WorkstationTests(unittest.TestCase):
         planning = rpc("booking_console.planning", name=order, date=str(day))
 
         self.assertEqual(due["total"], 1)
+        self.assertEqual(due["stage_counts"], dict(first=1, followup=0, blocked=0))
+        self.assertEqual(due["data"][0]["first_date"], handoff["booking_date"])
+        self.assertEqual(due["data"][0]["assignment_from"], effective)
+        self.assertEqual(due["data"][0]["duration"], planning["duration"])
+        with patch("rehab.dispatch_console.counts", side_effect=frappe.ValidationError("inconsistent")):
+            self.assertEqual(rpc("booking_console.pending_orders", keyword=order)["total"], 0)
+            inconsistent = rpc("booking_console.pending_orders", keyword=order, stage="blocked")
+            self.assertIsNone(inconsistent["data"][0]["counts"]["remaining"])
+            self.assertIn("次数需要核对", inconsistent["data"][0]["reason"])
+        self.assertEqual(rpc("booking_console.pending_orders", keyword=order, stage="followup")["total"], 0)
         self.assertFalse(planning["booking_error"])
         slots = post("booking_console.slots", name=order, date=str(day), room=room, therapist=therapist)
 
@@ -2201,6 +2225,9 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(self._counts()["booking"], awaiting - 1)
         self._verify_progress(key, order, reserved=1, completed=0, physician=doctor.user_id)
         frappe.set_user(lead)
+        receipt = rpc("dispatch_console.get_booking_handoff", name=order)
+        self.assertEqual(receipt["booking_stage"], "reserved")
+        self.assertNotIn(task, str(receipt))
         occupied = next(r for r in rpc("dispatch_console.people", name=order, team=team, effective_from=effective)
                             if r["value"] == therapist)
         self.assertIsNone(occupied["first_gap"])
@@ -2238,7 +2265,7 @@ class WorkstationTests(unittest.TestCase):
             self.assertFalse(post_fields("schedule_change_api.confirm", **args)["billing_created"])
             self.assertTrue(post_fields("schedule_change_api.confirm", **args)["recovered"])
             self.assertEqual(frappe.db.get_value("Rehab Treatment Task", task, "status"), "Cancelled")
-            self.assertEqual(rpc("booking_console.pending_orders", keyword=order)["total"], 1)
+            self.assertEqual(rpc("booking_console.pending_orders", keyword=order, stage="first")["total"], 1)
             frappe.set_user(doctor.user_id)
             record = next(r for r in rpc("doctor_workstation.get_context", key=key)["records"] if r["name"] == order)
             if not frappe.has_permission("Therapy Session", "read"):
@@ -2295,6 +2322,7 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(rpc("booking_console.day", date=str(day))["rows"], [])
         for endpoint, args in (
             ("dispatch_console.get_detail", dict(name=order)),
+            ("dispatch_console.get_booking_handoff", dict(name=order)),
             ("dispatch_console.get_orders", dict(department=dept.name)),
             ("booking_console.day", dict(date=str(day), department=dept.name)),
             ("therapy_scheduling.get_task", dict(name=task)),

@@ -7,7 +7,7 @@ from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, nowdate
 
-from rehab import assignment_api, charge_access as A, dispatch_console
+from rehab import assignment_api, booking_handoff as handoff, charge_access as A, dispatch_console
 from rehab import booking_authorization as B
 from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
 from rehab.assignment_rules import selected
@@ -140,13 +140,15 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
 
 @business_whitelist(methods=["GET"])
 def pending_orders(company="", department="", keyword="", therapist="",
-                   include_blocked=0, current=1, page_size=20, patient=""):
+                   include_blocked=0, current=1, page_size=20, patient="", stage=""):
+    if stage not in ("", "first", "followup", "blocked"):
+        A.fail("请选择首约、续约或暂不可约。")
     return _orders(company, department, keyword, therapist, include_blocked, current, page_size,
-                   patient=A.text(patient, empty=True))
+                   patient=A.text(patient, empty=True), stage=stage)
 
 
 def _orders(company, department, keyword, therapist, include_blocked, current, page_size,
-            date=None, at=None, *, patient=""):
+            date=None, at=None, *, patient="", stage=""):
     planner()
     now = now_datetime()
     today = now.date()
@@ -186,24 +188,26 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
         if not date and row.end_date:
             end = get_datetime(row.end_date) + timedelta(days=1)
         rules = assignment_api.history(order)
-        times = [start] if target else [start, *(point for r in rules
-                  if (point := get_datetime(r.effective_from)) > start and (end is None or point < end))]
-        applicable = [rule for point in sorted(times) if (rule := selected(rules, point))]
-        rule = next((r for r in applicable if not therapist or r.assigned_to == therapist), None)
-        if date and therapist and not rule:
-            continue
-        reason = "医嘱待临床确认。" if row.status == "Pending Review" else (
+        reason = "医嘱待临床确认，请联系开单医师核对。" if row.status == "Pending Review" else (
             B.error(order, appointment_date=date or first_date) or dispatch_console.source_error(order)
         )
-        if not reason and (not applicable or row.name in pending):
-            reason = "医嘱尚无生效的责任分派或仍在待分派队列中。"
-        if reason and not frappe.utils.cint(include_blocked):
+        points, duration, issue = routing_window(order, rules, start, end, target=bool(target), check=not reason)
+        reason = reason or handoff.blocker(pending.get(row.name), True) or issue
+        first, rule, invalid = handoff.first_assignment(
+            points, therapist, None if reason else lambda route: dispatch_console.invalid_assignment(order, route)
+        )
+        reason = reason or invalid
+        if not date and first:
+            first_date = first.date()
+        if date and reason and not frappe.utils.cint(include_blocked):
             continue
-        counts = dispatch_console.counts(order)
-        if not counts["remaining"]:
+        counts = queue_counts(order)
+        if handoff.stage(counts) == "verify":
+            reason = "治疗任务与记录的次数需要核对，请联系科室负责人查看分派详情。"
+        elif not counts["remaining"]:
             continue
-        if not date:
-            therapists.update(r.assigned_to for r in applicable if r.assigned_to)
+        if not date and (not reason or frappe.utils.cint(include_blocked) or stage == "blocked"):
+            therapists.update(r.assigned_to for _, r in points if r.assigned_to)
         if therapist and not rule:
             continue
         result.append(dict(
@@ -212,14 +216,16 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
             start_date=str(starts_on), end_date=str(row.end_date) if row.end_date else None,
             first_date=str(first_date), starts_in_future=starts_on > today,
             assigned_to=rule.assigned_to if rule else None,
-            counts=counts, reason=reason, status=row.status,
+            counts=counts, reason=reason, status=row.status, duration=duration,
+            booking_stage="blocked" if reason else handoff.stage(counts),
+            assignment_from=str(rule.effective_from) if rule and not reason else None,
         ))
-    names = labels(therapists | {row["assigned_to"] for row in result if row["assigned_to"]})
-    for row in result:
-        row["therapist_label"] = names.get(row["assigned_to"], "—")
     size = A.integer(page_size, 1, 100)
     offset = (A.integer(current, 1, 10000) - 1) * size
-    value = dict(data=result[offset:offset + size], total=len(result), success=True)
+    value = handoff.paginate(result, stage, offset, size, frappe.utils.cint(include_blocked))
+    names = labels(therapists | {row["assigned_to"] for row in value["data"] if row["assigned_to"]})
+    for row in value["data"]:
+        row["therapist_label"] = names.get(row["assigned_to"], "—")
     if not date:
         value["therapists"] = [dict(value=user, label=names[user]) for user in
                                sorted(therapists & names.keys(), key=lambda user: (names[user], user))]
@@ -250,6 +256,49 @@ def duration_for_booking(order, prescription):
     if W.allowed("Therapy Type", {"default_duration"}):
         return frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
     return None
+
+
+def queue_counts(order):
+    """A broken task link must not hide other patients or imply an available session."""
+    messages = list(frappe.local.message_log or [])
+    try:
+        return dispatch_console.counts(order)
+    except frappe.PermissionError:
+        raise
+    except frappe.ValidationError:
+        return dict(planned=order.sessions_planned, used=None, completed=None, reserved=None, remaining=None)
+    finally:
+        frappe.local.message_log = messages
+
+
+def routing_window(order, history, start, end, *, target=False, check=True):
+    """Find routing dates only. No room, equipment, shift or task is reserved."""
+    from rehab.prescription_policy import rules
+    from rehab.treatment_hold_rules import order_encounter
+
+    duration = stop = None
+    if check:
+        duration = duration_for_booking(order, rules(order))
+        if not duration or not 0 < duration <= 1440:
+            return [], None, "未能核对单次治疗时长，请联系管理员核对项目设置与读取权限。"
+        encounter = order_encounter(order)
+        if encounter:
+            stop = frappe.db.get_value(
+                "Rehab Treatment Hold",
+                dict(patient=order.patient, company=order.company, encounter_key=encounter,
+                     rehab_order=order.name, status="Stopped"),
+                "scope_starts_at", order_by="scope_starts_at asc",
+            )
+    points = list(handoff.windows(history, start, end, target=target, duration=duration, stop=stop))
+    issue = None
+    if not points:
+        if stop:
+            issue = "停嘱前没有覆盖完整治疗时长的责任分派，请核对医嘱及分派时间。"
+        elif history and history[-1].action == "Set":
+            issue = "所查范围内没有可安排完整治疗时长的责任分派，请核对生效时间及医嘱有效期。"
+        else:
+            issue = handoff.blocker(None, False)
+    return points, duration, issue
 
 
 def shift_gap_detail(order, day_filters, day_start, duration, therapists, eligible_shifts):
