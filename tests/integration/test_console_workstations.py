@@ -341,6 +341,41 @@ class WorkstationTests(unittest.TestCase):
         args.update(request_id=uuid4().hex, confirmation=preview["confirmation"])
         return args
 
+    def _verify_course_session(self, patient, key, episode, order, session):
+        """Cross-check the actual persisted source links, not just queue counts."""
+        encounter_field = "inpatient_record" if key.startswith("ip:") else "patient_encounter"
+        self.assertEqual(
+            frappe.db.get_value(
+                "Rehab Patient Episode", episode, ["patient", "encounter_key", "status"]
+            ),
+            (patient, key, "Closed"),
+        )
+        self.assertEqual(
+            frappe.db.get_value("Rehab Order", order, ["patient", encounter_field]),
+            (patient, key[3:]),
+        )
+        self.assertTrue(
+            frappe.db.exists(
+                "Rehab Patient Episode Link",
+                dict(episode=episode, source_name=order, section="orders", status="Active"),
+            )
+        )
+        doc = frappe.db.get_value(
+            "Therapy Session",
+            session,
+            ["patient", "rehab_order", "rehab_treatment_task", "docstatus"],
+            as_dict=True,
+        )
+        self.assertEqual((doc.patient, doc.rehab_order, doc.docstatus), (patient, order, 1))
+        self.assertEqual(
+            frappe.db.get_value(
+                "Rehab Treatment Task",
+                doc.rehab_treatment_task,
+                ["patient", "rehab_order", "therapy_session", "status"],
+            ),
+            (patient, order, session, "Completed"),
+        )
+
     def _check_cashier_cycle(self, only_session=None):
         queue = rpc("execution_charging.get_queue", keyword=only_session or "")["data"]
         source = next((row for row in queue if row["can_review"]
@@ -514,6 +549,17 @@ class WorkstationTests(unittest.TestCase):
             reference="QA-" + uuid4().hex,
         )
         complete = detail()
+        check("Settled")
+        if only_session:
+            originals = frappe.db.sql(
+                """select distinct i.parent from `tabSales Invoice Item` i
+                   join `tabSales Invoice` p on p.name=i.parent
+                   where i.reference_dt='Therapy Session' and i.reference_dn=%s
+                   and p.docstatus=1 and not p.is_return""",
+                (session,),
+                pluck=True,
+            )
+            self.assertEqual(originals, [name])
         self.assertEqual(len(complete["payments"]), 2)
         self.assertEqual(len(complete["credits"]), 1)
         self.assertEqual(Decimal(complete["invoice"]["refunded"]), Decimal(paid["invoice"]["received"]))
@@ -808,7 +854,144 @@ class WorkstationTests(unittest.TestCase):
             )
             self.assertFalse(pending())
 
-    def _handoff(self):
+    def test_consultation_to_outpatient_followup(self):
+        """Keep the referral alive while the same patient completes a separate rehab visit."""
+        with patch.object(frappe.db, "commit", side_effect=AssertionError("Unexpected commit")):
+            self._handoff(via_consult=True)
+
+    def _refer_to_rehab(
+        self, save, practitioner, source_dept, nurse, doctor, appointment, patient, company, at
+    ):
+        from datetime import timedelta
+
+        referrer = practitioner(PHYSICIAN, "Doctor", source_dept.name)
+        registrar = practitioner(BOOKING, "Nurse", source_dept.name)
+        frappe.set_user(nurse.user_id)
+        outside = rpc(
+            "patient_visit_console.references",
+            kind="practitioner",
+            patient=patient,
+            company=company,
+            department=source_dept.name,
+        )
+        self.assertNotIn(referrer.name, {r["value"] for r in outside})
+        frappe.set_user(registrar.user_id)
+        earlier = max(at.replace(hour=0, minute=0, second=0), at - timedelta(minutes=10))
+        visit, receipt = save(
+            "patient_visit_console",
+            dict(
+                patient=patient,
+                company=company,
+                practitioner=referrer.name,
+                appointment_type=appointment.name,
+                encounter_date=str(earlier.date()),
+                encounter_time=str(earlier.time()),
+                rehab_visit_type="初诊",
+                rehab_visit_reason="隔离验证原科室接诊",
+            ),
+        )
+        key = visit["key"]
+        self.assertEqual(key, receipt["key"])
+        frappe.set_user(referrer.user_id)
+        (row,) = post("doctor_reception.queue", keyword=key[3:])["rows"]
+        post("doctor_reception.start", key=key, patient=patient, modified=row["modified"])
+        opts = post(
+            "consult_console.directory", key=key, patient=patient, department=doctor.department
+        )
+        self.assertIn(doctor.name, {d["value"] for d in opts["doctors"]})
+        source = rpc("doctor_workstation.get_context", key=key)["context"]
+
+        def counts():
+            return {
+                dt: frappe.db.count(dt)
+                for dt in (
+                    "Patient",
+                    "Patient Encounter",
+                    "Rehab Patient Episode",
+                    "Rehab Order",
+                    "Rehab Treatment Task",
+                    "Therapy Session",
+                    "Sales Invoice",
+                    "Payment Entry",
+                )
+            }
+
+        before = counts()
+        application = dict(
+            key=key,
+            patient=patient,
+            modified=source["modified"],
+            request=uuid4().hex,
+            department=doctor.department,
+            doctor=doctor.name,
+            content=dict(
+                reason="康复会诊验收",
+                clinical_question="合成就诊",
+                contact="申请科室",
+                expected_at=str(at + timedelta(minutes=30)),
+            ),
+        )
+        ref = post("consult_console.submit", **application)["name"]
+        self.assertEqual(ref, post("consult_console.submit", **application)["name"])
+        frappe.set_user(doctor.user_id)
+
+        def received():
+            return post("consult_console.detail", name=ref, box="received")
+
+        request = received()
+        self.assertEqual(
+            (request["key"], request["patient"], request["target_department"]),
+            (key, patient, doctor.department),
+        )
+        self.assertEqual(request["status"], "Submitted")
+        post(
+            "consult_console.process",
+            name=ref,
+            box="received",
+            modified=request["modified"],
+            action="accept",
+        )
+        accepted = received()
+        self.assertEqual(accepted["status"], "Accepted")
+        feedback = dict(
+            outcome="Suitable",
+            assessment="隔离验收意见",
+            plan="另行安排康复接诊",
+            reason="",
+            reassessment="",
+        )
+        post(
+            "consult_console.process",
+            name=ref,
+            box="received",
+            modified=accepted["modified"],
+            action="feedback",
+            content=feedback,
+        )
+        self.assertEqual(received()["status"], "Feedback")
+        with self.assertRaises(frappe.PermissionError):
+            rpc("doctor_workstation.get_context", key=key)
+        frappe.set_user(referrer.user_id)
+        sent = post("consult_console.detail", name=ref, box="sent")
+        self.assertEqual(sent["feedback"], feedback)
+        self.assertEqual(counts(), before)
+        preview = post(
+            "patient_visit_console.preview_complete",
+            key=key,
+            action="complete",
+            reason="会诊意见已回传",
+            modified=str(frappe.db.get_value("Patient Encounter", key[3:], "modified")),
+            request_id=uuid4().hex,
+        )
+        self.assertFalse(preview["checks"]["blocked"])
+        completed = post(
+            "patient_visit_console.confirm_complete", token=preview["token"], chart_checked=True
+        )
+        self.assertEqual(completed["key"], key)
+        frappe.set_user(nurse.user_id)
+        return ref, key, referrer.user_id
+
+    def _handoff(self, via_consult=False):
         from frappe.utils import now_datetime
         from datetime import timedelta
 
@@ -890,6 +1073,13 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual({r["value"] for r in choices}, {doctor.name})
         now = now_datetime().replace(microsecond=0)
         at = max(now.replace(hour=0, minute=0, second=0), now - timedelta(minutes=2))
+        if via_consult:
+            # Keep the negative-control department unrelated to either encounter.
+            frappe.set_user("Administrator")
+            source_dept = create("Medical Department", department=label + "Origin")
+            referral, original_key, referrer = self._refer_to_rehab(
+                save, practitioner, source_dept, nurse, doctor, appointment, patient, company, at
+            )
         visit, receipt = save(
             "patient_visit_console",
             dict(
@@ -2751,7 +2941,23 @@ class WorkstationTests(unittest.TestCase):
                 rpc("workstation_summary.get_operations",company=company,department=dept.name)
             self.assertIsNone(quality_board(**quality_filters)["analysis"])
         frappe.set_user("Administrator")
+        self._verify_course_session(patient, key, episode["name"], order, session)
         self._check_cashier_cycle(session)
+        if via_consult:
+            self.assertNotEqual(key, original_key)
+            self.assertFalse(
+                frappe.db.exists("Rehab Order", {"patient_encounter": original_key[3:]})
+            )
+            for actor, box in ((referrer, "sent"), (doctor.user_id, "received")):
+                frappe.set_user(actor)
+                record = post("consult_console.detail", name=referral, box=box)
+                self.assertEqual(
+                    (record["patient"], record["key"], record["status"]),
+                    (patient, original_key, "Feedback"),
+                )
+                self.assertEqual(record["feedback"]["outcome"], "Suitable")
+            with self.assertRaises(frappe.PermissionError):
+                rpc("doctor_workstation.get_context", key=original_key)
 
     def _verify_progress(self, key, order, reserved, completed, physician=None):
         from rehab import charge_access as access
@@ -4397,10 +4603,36 @@ class WorkstationTests(unittest.TestCase):
                 else cfg(dt, field, *args, **kwargs)
             )
 
+        gender = frappe.db.get_value("Gender", {}, "name")
+        self.account(BOOKING)
+        registrar = frappe.session.user
+        frappe.set_user("Administrator")
+        nurse = create(
+            "Healthcare Practitioner",
+            first_name=label + "Nurse",
+            status="Active",
+            rehab_staff_kind="Nurse",
+            rehab_staff_company=company,
+            user_id=registrar,
+            department=department.name,
+            enable_free_follow_ups=0,
+        )
+        frappe.set_user(registrar)
         with patch.object(frappe.db, "get_single_value", register):
-            patient = create(
-                "Patient", first_name=label, sex=frappe.db.get_value("Gender", {}, "name")
-            ).name
+            registration = uuid4().hex
+            token = post(
+                "patient_registration_console.preview_save",
+                values=dict(first_name=label, sex=gender),
+                request_id=registration,
+                reason="隔离住院建档",
+            )["token"]
+            patient = post("patient_registration_console.confirm_save", token=token)["name"]
+            self.assertEqual(
+                rpc("patient_registration_console.get_receipt", request_id=registration)["name"],
+                patient,
+            )
+        frappe.set_user("Administrator")
+        self.assertTrue(frappe.db.get_value("Patient", patient, "customer"))
         admission = create(
             "Inpatient Record",
             patient=patient,
@@ -4590,6 +4822,25 @@ class WorkstationTests(unittest.TestCase):
         finally:
             frappe.db.rollback(save_point="mandatory_review")
             frappe.set_user(user)
+        admission_note = post(
+            "physician_chart.save",
+            key=key,
+            patient=patient,
+            client_id=uuid4().hex,
+            expected=0,
+            title="住院康复首次记录",
+            html="<p>隔离入科记录</p>",
+            complete=True,
+            refs=[],
+        )
+        self.assertEqual(admission_note["status"], "Completed")
+        prepared = self._prepare_ward(
+            create, user, doctor, label, company, department, patient, key, project, now, day
+        )
+        data.update(
+            items=[dict(item, plan_ref=prepared.plan_ref)],
+            source_modified=rpc("doctor_workstation.get_context", key=key)["context"]["modified"],
+        )
         draft = post("doctor_workstation.save_draft", **data)
 
         self.assertEqual(post("doctor_workstation.save_draft", **data)["name"], draft["name"])
@@ -4612,13 +4863,19 @@ class WorkstationTests(unittest.TestCase):
         current = rpc("doctor_workstation.get_context", key=key)
 
         self.assertEqual([r.status for r in orders], ["Authorized"])
-        self.assertEqual(len(current["records"]), 1)
         order = orders[0].name
+        (active,) = [r for r in current["records"] if r["name"] == order]
         self.assertEqual(frappe.db.get_value("Rehab Order", order, "order_term"), "Long Term")
-
-        self.assertTrue(current["records"][0]["can_stop"])
+        opening = rpc("doctor_workstation.get_order", name=order, doctype="Rehab Order")[
+            "opening_sources"
+        ][0]
+        self.assertEqual(opening["plans"][0]["name"], prepared.plan_ref["plan"])
+        self.assertEqual(opening["plans"][0]["episode"], prepared.episode["name"])
+        self.assertTrue(active["can_stop"])
         # A separate draft can be withdrawn without invalidating the signed order.
-        spare = post("doctor_workstation.save_draft", **dict(data, request_id=str(uuid4())))
+        spare = post(
+            "doctor_workstation.save_draft", **dict(data, items=[item], request_id=str(uuid4()))
+        )
         cancel = post(
             "doctor_workstation.preview_action",
             name=spare["name"],
@@ -4648,7 +4905,7 @@ class WorkstationTests(unittest.TestCase):
         )
         self.assertEqual(note["status"], "Completed")
         episode, session, therapist = self._ward_session(
-            create, user, doctor, label, company, department, patient, key, project, order, now, day
+            create, user, doctor, nurse, label, company, department, patient, key, project, order, now, prepared
         )
         now = now_datetime().replace(microsecond=0)
         effective = now + timedelta(minutes=5)
@@ -4805,10 +5062,28 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(board["outcomes"]["data"]["unmatched"], 1)
         self.assertEqual(board["outcomes"]["data"]["scales"], [])
         self.assertGreaterEqual(board["inpatient"]["data"]["completed"], 1)
-        flow = rpc("department_quality.get_flow", company=admission.company, department=admission.medical_department, days=30)
-        for area, state in (("inpatient", "linked"), ("inpatientContact", "contacted")):
+        flow = rpc(
+            "department_quality.get_flow",
+            company=admission.company,
+            department=admission.medical_department,
+            days=30,
+        )
+        for area, state in (
+            ("inpatient", "linked"),
+            ("baseline", "assessed"),
+            ("planning", "planned"),
+            ("execution", "submitted"),
+            ("booking", "completed"),
+            ("closure", "closed"),
+            ("outcome", "documented"),
+            ("inpatientContact", "contacted"),
+            ("billing", "pending"),
+        ):
             self.assertEqual(flow["stages"][area]["state"], "ok")
-            self.assertGreaterEqual(sum(d["counts"][state] for d in flow["stages"][area]["data"]), 1)
+            self.assertGreaterEqual(
+                sum(d["counts"][state] for d in flow["stages"][area]["data"]), 1
+            )
+        self._verify_course_session(patient, key, episode["name"], order, session)
         self._check_cashier_cycle(session)
 
     def _outpatient_cycle(self, scope):
@@ -4944,10 +5219,113 @@ class WorkstationTests(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             command("resolve_revisit", **version(archived), reason="已撤回")
 
-    def _ward_session(
-        self, create, user, doctor, label, company, dept, patient, key, project, order, now, day
-    ):
+    def _ward_plan(self, practitioner, create, doctor, source, episode, project, now, day, team):
+        """Use the actual inpatient baseline and an independently authorized reviewer."""
         from datetime import timedelta
+
+        path = dict(patient=source["patient"], key=source["encounter_key"], episode=episode["name"])
+        snapshot = rpc("doctor_pathway.workspace", **path)
+        self.assertEqual(snapshot["chart"]["completed"], 1)
+        (baseline,) = snapshot["reports"]
+        self.assertEqual(baseline["stage"], "Initial")
+        post(
+            "patient_course_console.save_goal",
+            **source,
+            episode=episode["name"],
+            request=str(uuid4()),
+            goal=dict(
+                title="住院隔离目标",
+                goal_type="Short Term",
+                description="核对住院基线",
+                baseline=baseline["name"],
+                method="评估",
+                due_on=str(day),
+                baseline_observation="初评记录",
+                target="复评核对",
+            ),
+        )
+        (goal,) = rpc("doctor_pathway.workspace", **path)["goals"]
+        window = dict(starts_on=str(now.date()), ends_on=str(day))
+        line = dict(
+            therapy_type=project["value"],
+            sessions=5,
+            **window,
+            team=team,
+            responsible_role="Rehab Therapist",
+            purpose="隔离验收",
+            resource="项目资质",
+            frequency="每天一次",
+            goal_ids=[goal["name"]],
+            schedule=dict(
+                period_kind="Calendar",
+                period_days=1,
+                period_limit=1,
+                planned_duration=project["duration_defaults"]["planned_duration"],
+            ),
+        )
+        plan = dict(
+            title="住院隔离方案",
+            goals=[goal["name"]],
+            items=[line],
+            **window,
+            review_on=str(now.date() + timedelta(days=1)),
+            assessment=baseline["name"],
+        )
+        saved = post(
+            "doctor_pathway.change", **path, action="plan_save", plan=plan, request=str(uuid4())
+        )
+        reviewer = practitioner(PHYSICIAN, "Doctor").user_id
+        frappe.get_doc("User", reviewer).add_roles("Physician")
+        create(
+            "User Permission",
+            user=reviewer,
+            allow="Healthcare Practitioner",
+            for_value=doctor.name,
+            apply_to_all_doctypes=1,
+        )
+        for grant in ("Rehab Clinical Reviewer", "Rehab Auditor"):
+            create(
+                "Rehab Individual Authorization",
+                account=reviewer,
+                function_key=grant,
+                enabled=1,
+                reason="隔离住院复核",
+            )
+        frappe.clear_cache(user=reviewer)
+        frappe.set_user(doctor.user_id)
+        submitted = post(
+            "doctor_pathway.change",
+            **path,
+            action="plan_submit",
+            name=saved["name"],
+            modified=saved["modified"],
+            reviewer=reviewer,
+            request=str(uuid4()),
+        )
+        frappe.set_user(reviewer)
+        try:
+            result = post(
+                "doctor_pathway.change",
+                **path,
+                action="plan_review",
+                decision="approve",
+                name=saved["name"],
+                modified=submitted["modified"],
+                note="隔离核对",
+                request=str(uuid4()),
+            )
+            self.assertEqual(result["status"], "Effective")
+        finally:
+            frappe.set_user(doctor.user_id)
+        self.assertEqual(frappe.db.count("Rehab Order", {"patient": path["patient"]}), 0)
+        (approved,) = rpc("doctor_pathway.workspace", **path)["plans"]
+        return dict(
+            plan=approved["name"], episode=episode["name"], line=1, modified=approved["modified"]
+        )
+
+    def _prepare_ward(
+        self, create, user, doctor, label, company, dept, patient, key, project, now, day
+    ):
 
         def practitioner(job, kind):
             self.account(job)
@@ -4964,7 +5342,6 @@ class WorkstationTests(unittest.TestCase):
                 enable_free_follow_ups=0,
             )
 
-        nurse = practitioner(BOOKING, "Nurse")
         lead = practitioner(LEAD, "Other").user_id
         therapist = practitioner(THERAPIST, "Therapist").user_id
         self.account(ADMIN)
@@ -5002,6 +5379,34 @@ class WorkstationTests(unittest.TestCase):
             indication="隔离验收",
         )
         self._assess(create, label, key, patient, doctor, therapist, day, now)
+        plan_ref = self._ward_plan(
+            practitioner, create, doctor, source, episode, project, now, day, team
+        )
+        return frappe._dict(
+            episode=episode, plan_ref=plan_ref, team=team, room=room, lead=lead, therapist=therapist
+        )
+
+    def _ward_session(
+        self,
+        create,
+        user,
+        doctor,
+        nurse,
+        label,
+        company,
+        dept,
+        patient,
+        key,
+        project,
+        order,
+        now,
+        prepared,
+    ):
+        from datetime import timedelta
+
+        episode, team, room = prepared.episode, prepared.team, prepared.room
+        lead, therapist = prepared.lead, prepared.therapist
+        source = dict(patient=patient, encounter_key=key)
         if not done(MARKER):
             frappe.set_user("Administrator")
             frappe.get_doc("User", user).add_roles("Healthcare Administrator")
