@@ -343,15 +343,18 @@ def reviewers(patient, key, episode, name, keyword=""):
     plan = _record(doc, key, episode, name, "Plan")
     if plan.author != frappe.session.user or plan.status not in ("Draft", "Returned"):
         store.deny()
+    from rehab import plan_review_inbox as inbox
     result = []
     for item in clinical._directory_rows(doc.company, keyword):
         user = item["value"]
-        if "Rehab Clinical Reviewer" in item["roles"] and visible(
-            lambda: _can_review(user, doc, key, plan)
-        ):
+        if "Rehab Clinical Reviewer" not in item["roles"]:
+            continue
+        if visible(lambda: _can_review(user, doc, key, plan)):
             result.append(dict(value=user, label=item["label"]))
-            if len(result) == 30:
-                break
+        elif visible(lambda: inbox.candidate(user, doc, plan)):
+            result.append(dict(value=inbox.PREFIX + user, label=item["label"] + " · 仅复核本方案"))
+        if len(result) == 30:
+            break
     return access.no_store(result)
 
 
@@ -675,7 +678,11 @@ def change(data):
         )
         if args["reviewer"] == frappe.session.user:
             access.fail("请指定另一位临床医师复核。")
-        if not _can_review(args["reviewer"], visit, key, row):
+        from rehab import plan_review_inbox as inbox
+        if args["reviewer"].startswith(inbox.PREFIX):
+            if not inbox.candidate(args["reviewer"][len(inbox.PREFIX):], visit, row):
+                store.deny()
+        elif not _can_review(args["reviewer"], visit, key, row):
             store.deny("复核人需要复核授权及本次就诊、相关评估的读取权限。")
     else:
         if not _review_role(frappe.session.user, visit.company):

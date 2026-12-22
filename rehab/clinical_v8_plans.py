@@ -174,6 +174,9 @@ def preview(action,data):
 
 
 def command(action,data,request):
+    if action=='plan_packet_review':
+        from rehab.plan_review_inbox import decide
+        return decide(data)
     if action.startswith('template_'):
         if not S.clinical():S.deny('模板维护须具备实际临床职责。')
         if action=='template_save':
@@ -279,7 +282,11 @@ def command(action,data,request):
         validate_saved_plan(doc,patient,encounter,episode)
         if doc.previous_record:
             check=preview('impact',dict(name=doc.previous_record,content=json.loads(doc.content_json)));S.V.validate_token(check['token'],data['token'])
-        S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
+        from rehab import plan_review_inbox
+        if data['reviewer'].startswith(plan_review_inbox.PREFIX):
+            plan_review_inbox.submit(doc,data)
+        else:
+            S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='plan_review':
         if doc.kind!='Plan':S.deny()
         if data['decision']=='approve':
