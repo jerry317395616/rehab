@@ -3721,7 +3721,16 @@ class WorkstationTests(unittest.TestCase):
         check = post(
             "scale_bank.submit_revision", name=draft["name"], modified=str(draft["modified"])
         )["profile"]
+
+        def pending_scales():
+            return {r["name"] for r in rpc("scale_bank.get_my_pending_reviews")["items"]}
+
+        self.assertNotIn(check["name"], pending_scales())
+        if doctor.user_id != reviewer:
+            frappe.set_user(doctor.user_id)
+            self.assertNotIn(check["name"], pending_scales())
         frappe.set_user(reviewer)
+        self.assertIn(check["name"], pending_scales())
         post(
             "scale_bank.review_revision",
             name=check["name"],
@@ -3731,6 +3740,7 @@ class WorkstationTests(unittest.TestCase):
             clinical_confirmed=True,
             rights_confirmed=True,
         )
+        self.assertNotIn(check["name"], pending_scales())
         frappe.set_user(doctor.user_id)
         order = issue(assessment)
         name = rpc("doctor_workstation.get_order", name=order["name"], doctype=order["doctype"])[

@@ -439,6 +439,35 @@ def review_allowed(doc):
     return doc.status == "Pending Review" and doc.reviewer == frappe.session.user and doc.created_by != frappe.session.user and P.library_reviewer()
 
 
+@business_whitelist(methods=["GET"])
+def get_my_pending_reviews():
+    """Personal inbox, independent of catalogue management and patient selection."""
+    denied = dict(eligible=False, items=[])
+    if not P.library_reviewer():
+        return A.no_store(denied)
+    try:
+        own_access()
+    except frappe.PermissionError:
+        return A.no_store(denied)
+    user = frappe.session.user
+    # Unpublished first versions do not have a native template yet.
+    candidates = frappe.get_all(
+        PROFILE,
+        filters={"status": "Pending Review", "reviewer": user, "created_by": ["!=", user]},
+        fields=["name", "title", "version", "modified", "template"],
+        order_by="modified asc, name asc",
+    )
+    items = []
+    for row in candidates:
+        if row.template:
+            try:
+                source(row.template)
+            except (frappe.PermissionError, frappe.DoesNotExistError):
+                continue
+        items.append(dict(name=row.name, title=row.title, version=row.version, modified=row.modified))
+    return A.no_store(dict(eligible=True, items=items))
+
+
 def check_advanced(content, revision_doc):
     rules = content.get("rules")
     if rules is None:
