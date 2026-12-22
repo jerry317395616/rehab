@@ -90,11 +90,13 @@ def workspace(patient, encounter, episode):
     chart_rows = doctors.quiet(lambda: charts.records(
         ["Communication"], dict(patient=patient, encounter=encounter, patient_episode=episode), limit=2000
     ))
+    from rehab.patient_course_console import can_continue
     writable = row.status == "Active" and bool(doctors.identities(row.company) and doctors.S.doctor())
     return no_store(dict(
         episode=courses.public(row, courses.PUBLIC_EPISODE), actor=frappe.session.user,
         summaries=sorted(summaries, key=lambda n: n["modified"], reverse=True),
         assessments=doctors.quiet(lambda: assessments(row, set(sources["assessments"]))),
+        can_continue=bool(doctors.quiet(lambda: can_continue(row), validation=True)),
         can_manage=writable and courses.manage(), can_write_summary=writable and courses.manage() and notes.can_write(),
         documents=chart_rows and chart_rows["rows"],
         can_write_document=bool(writable and chart_rows is not None and charts.can_write()),

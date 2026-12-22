@@ -10,7 +10,7 @@ from rehab import clinical_v8_api as clinical
 from rehab import clinical_v8_store as store
 from rehab import doctor_workstation as doctors
 from rehab import patient_episode_api as episodes
-from rehab.protocol_api import actor_lock, request_key
+from rehab.protocol_api import actor_lock, request_key, version
 from rehab.screening_api import atomic
 from rehab.state import authorization_error
 from rehab.treatment_hold_api import order_stopped
@@ -136,10 +136,85 @@ def baselines(patient, encounter_key):
     return access.no_store(result)
 
 
+def _closed_source(name, visit, *, lock=False):
+    previous, person, _ = episodes.read_episode(name, lock=lock)
+    if (previous.patient, previous.company) != (visit.patient, visit.company):
+        store.deny()
+    episodes.visit(person, previous.encounter_key, visit.company, native=True)
+    if previous.status != "Closed" or not previous.closed_at:
+        frappe.throw("请先完成原疗程结案，再建立下一疗程。")
+    return previous
+
+
+def _continuation_visit(patient, encounter_key):
+    visit = _visit(patient, encounter_key, write=True)
+    episodes.require_manage()
+    if not store.doctor() or not doctors.identities(visit.company):
+        store.deny()
+    return visit
+
+
+def can_continue(row):
+    """Check the current visit without disclosing a successor at a different visit."""
+    if row.status != "Closed" or not row.closed_at:
+        return False
+    visit = _continuation_visit(row.patient, row.encounter_key)
+    _closed_source(row.name, visit)
+    return not frappe.db.exists(episodes.EPISODE, {"predecessor": row.name}) and not frappe.db.exists(
+        episodes.EPISODE, {"patient": row.patient, "encounter_key": row.encounter_key, "status": "Active"}
+    )
+
+
+@frappe.whitelist(methods=["GET"])
+def predecessors(patient, encounter_key):
+    visit = _continuation_visit(patient, encounter_key)
+    if frappe.db.exists(episodes.EPISODE, {"patient": patient, "encounter_key": encounter_key, "status": "Active"}):
+        frappe.throw("本次就诊已有进行中的疗程，请选择已有疗程。")
+    rows = frappe.get_all(
+        episodes.EPISODE, filters={"patient": patient, "company": visit.company, "status": "Closed"},
+        fields=["name", "predecessor"], order_by="closed_at desc, name desc", limit_page_length=episodes.MAX+1,
+    )
+    if len(rows) > episodes.MAX:
+        frappe.throw("历史疗程过多，请联系管理员核对。")
+    linked = {r.predecessor for r in rows if r.predecessor}
+    linked.update(frappe.get_all(
+        episodes.EPISODE, filters={"patient": patient, "company": visit.company, "status": "Active"},
+        pluck="predecessor", limit_page_length=0,
+    ))
+    choices = []
+    for item in rows:
+        if item.name in linked:
+            continue
+        prior = doctors.quiet(lambda: _closed_source(item.name, visit), validation=True)
+        if prior:
+            choices.append(episodes.public(prior, ("name", "title", "encounter_key", "closed_at", "modified")))
+    return access.no_store(dict(patient=patient, encounter_key=encounter_key, rows=choices))
+
+
+def _predecessor(value, key):
+    fields = {"predecessor", "previous_modified", "confirmed"}
+    if not fields.intersection(value):
+        return None
+    if not value.get("predecessor") or value.get("confirmed") is not True:
+        frappe.throw("请核对上一疗程和本次就诊，并确认建立下一疗程。")
+    visit = _continuation_visit(value["patient"], value["encounter_key"])
+    prior = _closed_source(access.text(value["predecessor"]), visit, lock=True)
+    version(prior, value.get("previous_modified"))
+    if not value.get("starts_on") or getdate(value["starts_on"]) < getdate(prior.closed_at):
+        frappe.throw("下一疗程开始日期不能早于原疗程结案日。")
+    successors = frappe.db.sql(
+        "select request_key from `tabRehab Patient Episode` where predecessor=%s for update", (prior.name,)
+    )
+    if any(row[0] != key for row in successors):
+        frappe.throw("该疗程已建立下一疗程，请刷新后核对。")
+    return prior.name
+
+
 @frappe.whitelist(methods=["POST"])
 @atomic
 def create(data):
-    value = access.payload(data, ("patient","encounter_key","request","title","team","starts_on","ends_on","indication"))
+    value = access.payload(data, ("patient","encounter_key","request","title","team","starts_on","ends_on","indication",
+                                  "predecessor","previous_modified","confirmed"))
     visit = _visit(value["patient"], value["encounter_key"], write=True)
     team = access.checked("Rehab Therapy Team", value["team"])
     if team.department != visit.medical_department:
@@ -151,8 +226,9 @@ def create(data):
         where patient=%s and encounter_key=%s and status='Active' for update""", (visit.patient, value["encounter_key"]))
     if any(row[0] != key for row in active):
         frappe.throw("本次就诊已有进行中的疗程，请选择已有疗程。")
+    predecessor = _predecessor(value, key)
     return episodes.create_episode(value["patient"], value["encounter_key"], value["title"], value["request"],
-        responsible_team=team.name, responsible_physician=frappe.session.user, starts_on=value["starts_on"],
+        predecessor=predecessor, responsible_team=team.name, responsible_physician=frappe.session.user, starts_on=value["starts_on"],
         ends_on=value["ends_on"], indication=value["indication"])["episode"]
 
 

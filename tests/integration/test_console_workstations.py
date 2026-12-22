@@ -2551,6 +2551,43 @@ class WorkstationTests(unittest.TestCase):
         closed = rpc("doctor_pathway.workspace", **path)
         self.assertFalse(closed["editable"])
         self.assertEqual(closed["episodes"][0]["status"], "Closed")
+        prior_api = "patient_course_console.predecessors"
+        create_api = "patient_course_console.create"
+        self.assertTrue(rpc("patient_outcome_console.workspace", **scope)["can_continue"])
+        for encounter in (key, followup["key"]):
+            frappe.db.savepoint("next_course")
+            try:
+                target = dict(patient=patient, encounter_key=encounter)
+                options = rpc(prior_api, **target)
+                prior = next(r for r in options["rows"] if r["name"] == episode["name"])
+                self.assertEqual(prior["encounter_key"], key)
+                self.assertNotIn("indication", prior)
+                new = dict(**target, request=str(uuid4()), title="延续疗程", team=team,
+                           starts_on=str(day), ends_on=str(day + timedelta(days=7)), indication="单独制定指征",
+                           predecessor=prior["name"], previous_modified=str(prior["modified"]), confirmed=True)
+                with self.assertRaisesRegex(frappe.ValidationError, "确认"):
+                    post(create_api, **dict(new, confirmed=False))
+                with self.assertRaises(frappe.TimestampMismatchError):
+                    post(create_api, **dict(new, previous_modified="old"))
+                with self.assertRaisesRegex(frappe.ValidationError, "结案日"):
+                    post(create_api, **dict(new, starts_on=str(now.date() - timedelta(days=2))))
+                with self.assertRaises(frappe.PermissionError):
+                    rpc(prior_api, **dict(target, patient=patient + "-wrong"))
+                child = post(create_api, **new)
+                self.assertEqual(child["predecessor"], prior["name"])
+                self.assertEqual(post(create_api, **new)["name"], child["name"])
+                self.assertFalse(rpc("patient_outcome_console.workspace", **scope)["can_continue"])
+                new_view = rpc("doctor_pathway.workspace", patient=patient, key=encounter, episode=child["name"])
+                self.assertEqual(new_view["goals"], [])
+                self.assertEqual(new_view["plans"], [])
+                self.assertEqual(new_view["closure"], {"assessments": [], "summaries": []})
+                other = followup["key"] if encounter == key else key
+                self.assertNotIn(prior["name"], [r["name"] for r in rpc(
+                    prior_api, patient=patient, encounter_key=other)["rows"]])
+                with self.assertRaisesRegex(frappe.ValidationError, "已建立下一疗程"):
+                    post(create_api, **dict(new, encounter_key=other, request=str(uuid4())))
+            finally:
+                frappe.db.rollback(save_point="next_course")
         self._outpatient_cycle(scope)
         journey = rpc("course_journey.timeline", **path)
         self.assertIn("tasks", journey["limited"])
