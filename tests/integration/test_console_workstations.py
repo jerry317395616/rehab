@@ -365,6 +365,19 @@ class WorkstationTests(unittest.TestCase):
         def check(state):
             rows = rpc("execution_charging.get_queue", view="Billed", keyword=name, settlement=state)["data"]
             self.assertEqual([(r["name"], r.get("settlement")) for r in rows], [(session, state)])
+            if only_session:
+                from rehab.department_flow import _billing
+                actor = frappe.session.user
+                frappe.set_user("Administrator")
+                try:
+                    task = frappe.db.get_value("Therapy Session", session, "rehab_treatment_task")
+                    department = frappe.db.get_value("Rehab Treatment Task", task, "department")
+                    day = str(frappe.db.get_value("Therapy Session", session, "start_date"))
+                    results = [s for ref, _, s in _billing(source["company"], department, day, day) if ref == session]
+                    self.assertEqual(results, [{"Draft":"draft", "Unpaid":"unpaid", "Settled":"settled",
+                                                "RefundDue":"adjustment"}[state]])
+                finally:
+                    frappe.set_user(actor)
 
         def apply(action, detail, **values):
             args = dict(
@@ -1403,6 +1416,11 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(post("physician_chart.save", **note)["status"], "Completed")
         self.assertFalse(rpc("physician_chart.detail", **args)["editable"])
         self.assertEqual(rpc("physician_chart.detail", **args)["html"], note["html"])
+        from rehab.department_flow import _charts
+        original = frappe.get_doc("Patient Encounter", key[3:])
+        visit_rows = [(key, str(original.encounter_date), original)]
+        self.assertEqual(list(_charts(lambda ip: [] if ip else visit_rows, original.company)),
+                         [(key, str(original.encounter_date), "completed")])
         review_args = dict(**args, revision=3, decision="通过", comment="隔离站审核流程验收", confirm=True)
         with self.assertRaises(frappe.PermissionError):
             post("physician_chart.review", **review_args)
@@ -2508,6 +2526,14 @@ class WorkstationTests(unittest.TestCase):
 
         with self.assertRaises(frappe.ValidationError):
             rpc("outpatient_followup.workspace", **scope)
+        actor_before_check = frappe.session.user
+        frappe.set_user("Administrator")
+        try:
+            report = rpc("department_quality.get_flow", company=company, department=dept.name)
+            self.assertEqual(report["stages"]["review"]["state"], "ok")
+            self.assertGreaterEqual(sum(d["counts"]["pending"] for d in report["stages"]["billing"]["data"]), 1)
+        finally:
+            frappe.set_user(actor_before_check)
         check = rpc("course_closure.preview", **scope)
         self.assertFalse(check["ready"])
         self.assertTrue(check["required"])
@@ -2640,7 +2666,28 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(sum(r["count"] for r in stats["trend"]), 1)
         with self.assertRaises(frappe.PermissionError):
             rpc("department_quality.get_board", company=company, department=dept.name)
+        flow_api = "department_quality.get_flow"
+        with self.assertRaises(frappe.PermissionError):
+            rpc(flow_api, company=company, department=dept.name)
         frappe.set_user("Administrator")
+        flow = rpc(flow_api, company=company, department=dept.name)
+        self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
+        self.assertEqual(flow["end"], str(day))
+        self.assertEqual(len(flow["stages"]), 15)
+        for key_name, stage in flow["stages"].items():
+            if key_name=="chart" and stage["state"]=="restricted":
+                self.assertEqual(stage, {"state":"restricted"})
+                continue
+            self.assertEqual(stage["state"], "ok", (key_name,stage["state"]))
+            self.assertEqual(len(stage["data"]), 7)
+        for area, bucket in (
+            ("outpatient", "linked"), ("baseline", "assessed"), ("planning", "planned"),
+            ("execution", "submitted"), ("arrival", "arrived"), ("booking", "completed"), ("closure", "closed"),
+            ("outcome", "documented"), ("outpatientContact", "contacted"),
+        ):
+            self.assertGreaterEqual(sum(d["counts"][bucket] for d in flow["stages"][area]["data"]), 1, area)
+        for secret in (patient, task, session, order, key, doctor.user_id, episode["name"], "events_json"):
+            self.assertNotIn(secret, json.dumps(flow, ensure_ascii=False))
         dashboard = rpc("department_quality.get_board", company=company, department=dept.name)
         for source in ("orders", "workload", "outcomes", "outpatient", "inpatient"):
             self.assertEqual(dashboard[source]["state"], "ok", source)
@@ -2665,6 +2712,14 @@ class WorkstationTests(unittest.TestCase):
         dashboard = rpc("department_quality.get_board", company=company, department=dept.name)
         self.assertEqual(dashboard["orders"]["state"], "ok")
         self.assertEqual(dashboard["workload"], {"state": "restricted"})
+        flow = rpc(flow_api, company=company, department=dept.name, days="14")
+        self.assertEqual(flow["stages"]["orders"]["state"], "ok")
+        self.assertEqual(flow["stages"]["billing"], {"state": "restricted"})
+        self.assertEqual(len(flow["stages"]["orders"]["data"]), 14)
+        with self.assertRaises(frappe.PermissionError):
+            rpc(flow_api, company=company, department=other_dept.name)
+        with self.assertRaises(frappe.ValidationError):
+            rpc(flow_api, company=company, department=dept.name, days=90)
         with self.assertRaises(frappe.PermissionError):
             rpc("department_quality.get_board", company=company, department=other_dept.name)
         with self.assertRaises(frappe.ValidationError):
@@ -4750,6 +4805,10 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(board["outcomes"]["data"]["unmatched"], 1)
         self.assertEqual(board["outcomes"]["data"]["scales"], [])
         self.assertGreaterEqual(board["inpatient"]["data"]["completed"], 1)
+        flow = rpc("department_quality.get_flow", company=admission.company, department=admission.medical_department, days=30)
+        for area, state in (("inpatient", "linked"), ("inpatientContact", "contacted")):
+            self.assertEqual(flow["stages"][area]["state"], "ok")
+            self.assertGreaterEqual(sum(d["counts"][state] for d in flow["stages"][area]["data"]), 1)
         self._check_cashier_cycle(session)
 
     def _outpatient_cycle(self, scope):

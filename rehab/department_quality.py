@@ -150,7 +150,7 @@ def _outcomes(company, department, start, now):
     return rules.outcomes(reviews)
 
 
-def _outpatient(company, department, start, end):
+def _outpatient_nodes(company, department, start, end):
     # This reporting projection has no detail route. Require access to the
     # linked native sources even for aggregate counts, never permit plan edits.
     visits.access()
@@ -206,10 +206,10 @@ def _outpatient(company, department, start, end):
         nodes.extend(
             rules.outpatient_nodes(events, plan.status, str(plan.due_on) if plan.due_on else None)
         )
-    return rules.followups(nodes, start, end)
+    return nodes
 
 
-def _inpatient(company, department, start, end):
+def _inpatient_nodes(company, department, start, end):
     discharge.access()
     rows = _rows(
         discharge.TASK,
@@ -256,11 +256,10 @@ def _inpatient(company, department, start, end):
             ) or record.content_digest != discharge.record_digest(record):
                 raise ValueError("unverified contact")
         nodes.append((str(task.due_on), task.status))
-    return rules.followups(nodes, start, end)
+    return nodes
 
 
-@business_whitelist(methods=["GET"])
-def get_board(company, department, days=7):
+def _window(company, department, days):
     scope = summary._operations_scope()
     if not {LEAD, summary.ADMIN}.intersection(summary._jobs()):
         store.deny()
@@ -273,6 +272,12 @@ def get_board(company, department, days=7):
     now = now_datetime()
     end = str(now.date())
     start = str(now.date() - timedelta(days=int(days) - 1))
+    return company, department, start, end, now
+
+
+@business_whitelist(methods=["GET"])
+def get_board(company, department, days=7):
+    company, department, start, end, now = _window(company, department, days)
     return access.no_store(
         dict(
             company=company,
@@ -284,7 +289,33 @@ def get_board(company, department, days=7):
             orders=_section(lambda: _orders(company, department, days, start, end)),
             workload=_section(lambda: _workload(company, department, start, end)),
             outcomes=_section(lambda: _outcomes(company, department, start, now)),
-            outpatient=_section(lambda: _outpatient(company, department, start, end)),
-            inpatient=_section(lambda: _inpatient(company, department, start, end)),
+            outpatient=_section(
+                lambda: rules.followups(
+                    _outpatient_nodes(company, department, start, end), start, end
+                )
+            ),
+            inpatient=_section(
+                lambda: rules.followups(
+                    _inpatient_nodes(company, department, start, end), start, end
+                )
+            ),
+        )
+    )
+
+
+@business_whitelist(methods=["GET"])
+def get_flow(company, department, days=7):
+    from rehab.department_flow import flow
+
+    company, department, start, end, now = _window(company, department, days)
+    return access.no_store(
+        dict(
+            company=company,
+            department=department,
+            start=start,
+            end=end,
+            as_of=str(now)[:16],
+            timezone=get_system_timezone(),
+            stages=flow(company, department, start, end, now),
         )
     )
