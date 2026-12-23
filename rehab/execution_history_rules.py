@@ -73,6 +73,22 @@ def run_period(task,run,as_of):
             execution_status=state,source='actual-execution',interrupted=state=='Interrupted')
     except (KeyError,TypeError,ValueError,OverflowError):fail()
 
+def matches_checked_extension(task, run, session, prescription, now):
+    """Only the exact, previously reserved fixed-dose overrun can complete."""
+    from rehab.execution_rules import projected_finish
+    if (not run or run.get('status') != 'Ended' or task.get('execution_schema') != SCHEMA
+            or task.get('status') != 'Accepted' or session.get('rehab_treatment_task') != task.get('name')):
+        return False
+    try:
+        period = run_period(task, run, now)
+        start, end = native_interval(session)
+        reserved = instant(json.loads(run.get('snapshot_json'))['projected_end'])
+        return (start == period['start'] and end > instant(task.get('ends_at'))
+                and end == period['actual_end'] == reserved == projected_finish(task, prescription, start))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
 def match_native(period,session):
     start,end=native_interval(session)
     if period['open'] or period['interrupted'] or not period['actual_end']:fail()

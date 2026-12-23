@@ -21,6 +21,26 @@ def fixture(state='Ended',end='2026-11-04 09:50:00',task_state='Accepted'):
     return task,run
 
 class ExecutionHistoryTests(unittest.TestCase):
+    def test_only_bound_fixed_session_can_use_a_verified_extension(self):
+        from rehab.execution_history_rules import matches_checked_extension
+        task, run = fixture(end='2026-11-04 09:35:00.123456')
+        task.execution_schema = SCHEMA
+        session = Row(rehab_treatment_task='T', start_date='2026-11-04', start_time='09:05:00.123456', duration=30)
+        run.actual_start = '2026-11-04 09:05:00.123456'
+        rule = dict(duration_min=30, duration_max=30)
+        now = datetime(2026, 11, 4, 10)
+        matches = lambda: matches_checked_extension(task, run, session, rule, now)
+        self.assertFalse(matches())
+        run.snapshot_json = canonical(dict(json.loads(run.snapshot_json), projected_end=run.actual_end))
+        self.assertTrue(matches())
+        for row, key, value in [(task,'execution_schema',None), (session,'rehab_treatment_task','U'),
+                                (session,'duration',31), (session,'start_time','09:05:00'),
+                                (run,'actual_end','2026-11-04 09:36:00'), (run,'actor','other'),
+                                (run,'status','Interrupted'), (rule,'duration_min',20),
+                                (task,'native_appointment','N'), (task,'rehab_group_session','G')]:
+            with patch.dict(row, {key:value}):
+                self.assertFalse(matches(), key)
+
     def test_fixed_projection_preserves_facts_and_reserves_full_dose(self):
         from rehab.execution_rules import projected_finish
         task, run = fixture('Running', None)

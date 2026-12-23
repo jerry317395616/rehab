@@ -153,10 +153,20 @@ def assert_session(doc,order):
     start=get_datetime(str(doc.start_date)+' '+str(doc.start_time));end=start+timedelta(minutes=float(doc.duration))
     user=frappe.db.get_value('Healthcare Practitioner',doc.practitioner,'user_id') if doc.practitioner else None
     rows=frappe.db.sql("select name from `tabRehab Treatment Task` where rehab_order=%s and patient=%s and assigned_to=%s and status='Accepted' and starts_at<=%s and ends_at>=%s order by name limit 2 for update nowait",(order.name,doc.patient,user or '',start,end),as_dict=True)
+    extended = not rows and bool(doc.get('rehab_treatment_task'))
+    if extended:
+        rows = frappe.db.sql(
+            "select name from `tabRehab Treatment Task` where name=%s and rehab_order=%s and patient=%s "
+            "and assigned_to=%s and status='Accepted' and starts_at<=%s and ends_at>%s and ends_at<%s for update nowait",
+            (doc.rehab_treatment_task, order.name, doc.patient, user or '', start, start, end), as_dict=True)
     if len(rows)!=1:frappe.throw('新版本医嘱须先接单，并在对应任务时段内登记治疗记录。')
     task=frappe.get_doc(TASK,rows[0].name,for_update=True);task.check_permission('read')
     from rehab.execution_api import require_run
-    require_run(task,ended=True,start=start,end=end,writer=True)
+    run = require_run(task,ended=True,start=start,end=end,writer=True)
+    if extended:
+        from rehab.execution_history_rules import matches_checked_extension
+        if not matches_checked_extension(task, run, doc, rules(order), frappe.utils.now_datetime()):
+            frappe.throw('实际时段超出预约，且与开始时核验的完整执行时段不一致，请核对执行流水。')
     if not task.accepted_at or get_datetime(task.accepted_at)>start:frappe.throw('实际治疗开始时间不能早于此任务的接单时间。')
     from rehab.scheduling_api import _therapist
     _therapist(task.assigned_to,order)

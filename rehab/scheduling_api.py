@@ -669,7 +669,10 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         session_start = get_datetime(str(session.start_date) + " " + str(session.start_time))
         session_end = session_start + timedelta(minutes=float(session.duration))
         if session_start < get_datetime(doc.starts_at) or session_end > get_datetime(doc.ends_at):
-            frappe.throw("治疗记录的时间须在任务排定时段内。")
+            from rehab.execution_history_rules import matches_checked_extension
+            from rehab.prescription_policy import rules
+            if not matches_checked_extension(doc, actual_run, session, rules(order), now_datetime()):
+                frappe.throw("治疗记录须位于排定时段内，或与开始时核验的完整执行时段一致。")
         from rehab.equipment_availability import assert_task_equipment
         assert_task_equipment(doc, session_start, session_end)
         doc.therapy_session = session.name
