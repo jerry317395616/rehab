@@ -39,6 +39,23 @@ def start_window(task,now):
     if reason := start_availability(task, now).get('reason'):
         raise ValueError(reason)
 
+def projected_finish(task, prescription, started):
+    """A fixed dose begins at the actual start. Never shrink it to the remaining slot."""
+    start = datetime.fromisoformat(str(task.get("starts_at")))
+    end = datetime.fromisoformat(str(task.get("ends_at")))
+    if not prescription or prescription["duration_min"] != prescription["duration_max"]:
+        return end
+    duration = timedelta(minutes=prescription["duration_min"])
+    if duration <= timedelta(0) or end - start != duration or not start <= started < end:
+        raise ValueError("预约与固定治疗时长不一致，请核对原医嘱和预约。")
+    finish = started + duration
+    if finish.date() != started.date():
+        raise ValueError("本次治疗无法在当天完成，请重新安排。")
+    if finish > end and (task.get("rehab_group_session") or task.get("native_appointment")):
+        raise ValueError("团体场次或关联挂号的剩余时段不足，请协调后重新安排。")
+    return finish
+
+
 def end_values(amount,unit,result,reaction,interrupted=False):
     if isinstance(amount,bool):raise ValueError('实际完成量无效。')
     try:number=float(amount)

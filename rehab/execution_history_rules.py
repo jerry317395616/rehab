@@ -61,7 +61,10 @@ def run_period(task,run,as_of):
         actual_end=None
         if state=='Running':
             if run.get('actual_end'):fail()
-            end=max(planned_end,now)
+            projected = instant(value.get("projected_end") or planned_end)
+            if projected not in (planned_end, start + (planned_end - planned_start)):
+                fail()
+            end=max(planned_end,projected,now)
         else:
             actual_end=instant(run.get('actual_end'))
             if actual_end<=start or actual_end>now:fail()

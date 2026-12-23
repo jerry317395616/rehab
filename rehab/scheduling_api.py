@@ -220,7 +220,7 @@ def _resource(name, kind, order, lock=False):
 
 
 @booking_context.slot_scope
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False,collaborators=None,equipment_list=None,booking_mode=None):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False,collaborators=None,equipment_list=None,booking_mode=None,*,execution_task=None):
     from rehab.schedule_conflict_details import guard, occupied
     from rehab.discharge_status import assert_schedulable
     assert_schedulable(order,lock=lock)
@@ -238,7 +238,24 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         if any(h.name!=original.name for h in holds.active_for(order,assignee,task_identity,starts_at=starts_at,ends_at=ends_at)):
             frappe.throw('该任务仍受其他暂停或停止执行记录影响。')
     else:assert_allowed(order, assignee, task_identity, lock=lock, starts_at=starts_at, ends_at=ends_at)
-    start, end = _rule(interval, starts_at, ends_at)
+    if execution_task is None:
+        start, end = _rule(interval, starts_at, ends_at)
+    else:
+        # Only a locked accepted task may use the server's precise clock.
+        # Booking input remains restricted to whole minutes.
+        task = execution_task
+        if not (lock and task.status == 'Accepted' and task.name == exclude
+                and task.assigned_to == assignee == frappe.session.user
+                and task.rehab_order == order.name and task.patient == order.patient
+                and task.room == room and task.equipment == equipment
+                and task.get('therapy_team') == therapy_team):
+            _deny()
+        from rehab.execution_rules import projected_finish
+        from rehab.prescription_policy import rules
+        _rule(interval, task.starts_at, task.ends_at)
+        start, end = starts_at, ends_at
+        if _rule(projected_finish, task, rules(order), start) != end:
+            _deny()
     from rehab.booking_settings import assert_slot as assert_fixed_slot
     assert_fixed_slot(order, start, end)
     if not exclude:

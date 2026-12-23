@@ -118,7 +118,13 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     from rehab.execution_history import assert_live_people
     from rehab.therapy_resources import assert_participation, assert_task
     assert_participation(task, starting=True)
-    assert_task(task, now, task.ends_at, True)
+    from rehab.execution_rules import projected_finish
+    from rehab.prescription_policy import rules as prescription
+    try:
+        until = projected_finish(task, prescription(order), now)
+    except ValueError as error:
+        frappe.throw(str(error))
+    assert_task(task, now, until, True)
     assert_live_people(task)
     from rehab.insurance_reservation import assert_task as assert_financial_reservation
     assert_financial_reservation(task)
@@ -131,21 +137,28 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(name,)) or frappe.db.sql("select name from `tabRehab Clinical Record` where treatment_task=%s and status in ('Draft','Submitted') limit 1 for update",(name,)):
         frappe.throw('本任务已有实际临床记录，不能补造现场开始；请核对既有执行来源。')
     from rehab.prescription_policy import assert_task
-    assert_task(task,start=now,end=task.ends_at,lock=True)
+    if until > get_datetime(task.ends_at):
+        # Reserve the whole dose only if it fits the live calendar and the signed order.
+        scheduling._slot(order, task.assigned_to, now, until, task.room, task.equipment,
+                         exclude=task.name, lock=True, therapy_team=task.get('therapy_team'),
+                         execution_task=task)
+    else:
+        assert_task(task,start=now,end=until,lock=True)
     from rehab.admin_qualification import assert_current as assert_credential
-    assert_credential(task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at,True)
+    assert_credential(task.assigned_to,task.company,task.department,task.therapy_type,now,until,True)
     from rehab.roster_absence import assert_available as assert_staff_available
     from rehab.therapy_resources import frozen
     staff_busy = frozen(task)["requires_therapist"]
-    if staff_busy:assert_staff_available(task.company, task.assigned_to, now, task.ends_at, True)
+    if staff_busy:assert_staff_available(task.company, task.assigned_to, now, until, True)
     if staff_busy and not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
-        (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
+        (task.assigned_to,task.company,task.department,task.therapy_type,now,until)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')
     from rehab.team_mentoring import execution_snapshot
     mentor = execution_snapshot(task, now)
     doc=frappe.get_doc(dict(doctype=RUN,treatment_task=task.name,patient=task.patient,company=task.company,rehab_order=task.rehab_order,
         episode=parent.name,encounter_key=snapshot['encounter'],actor=frappe.session.user,schema_version=SCHEMA,status='Running',
-        identity_check=identity.name,risk_check=risk_check_doc.name,context_digest=digest(snapshot),snapshot_json=canonical(dict(context=snapshot,risk=risk)),
+        identity_check=identity.name,risk_check=risk_check_doc.name,context_digest=digest(snapshot),
+        snapshot_json=canonical(dict(context=snapshot,risk=risk,projected_end=str(until))),
         actual_location=location,actual_start=now,recorded_at=now,request_key=key,request_digest=payload,**mentor))
     with operation('start'):doc.insert(ignore_permissions=True)
     return dict(execution=public(doc),recovered=False,billing_created=False)

@@ -21,6 +21,40 @@ def fixture(state='Ended',end='2026-11-04 09:50:00',task_state='Accepted'):
     return task,run
 
 class ExecutionHistoryTests(unittest.TestCase):
+    def test_fixed_projection_preserves_facts_and_reserves_full_dose(self):
+        from rehab.execution_rules import projected_finish
+        task, run = fixture('Running', None)
+        start = datetime.fromisoformat(run.actual_start)
+        rule = dict(duration_min=30, duration_max=30)
+        self.assertEqual(projected_finish(task, rule, start + timedelta(microseconds=1)),
+                         start + timedelta(minutes=30, microseconds=1))
+        end = projected_finish(task, rule, start)
+        run.snapshot_json = canonical(dict(json.loads(run.snapshot_json), projected_end=str(end)))
+        self.assertEqual(run_period(task, run, start)['end'], end)
+        self.assertEqual(run_period(task, run, end + timedelta(minutes=1))['end'], end + timedelta(minutes=1))
+        run.status = 'Ended'
+        run.actual_end = start + timedelta(minutes=29)
+        self.assertEqual(run_period(task, run, end)['end'], run.actual_end)
+        self.assertEqual(task.ends_at, '2026-11-04 09:30:00')
+
+    def test_projection_refuses_uncoordinated_moves_and_preserves_flexible_slots(self):
+        from rehab.execution_rules import projected_finish
+        task, run = fixture('Running', None)
+        start = datetime.fromisoformat(run.actual_start)
+        rule = dict(duration_min=30, duration_max=30)
+        self.assertEqual(projected_finish(task, None, start), datetime.fromisoformat(task.ends_at))
+        self.assertEqual(projected_finish(task, dict(rule, duration_min=10), start), datetime.fromisoformat(task.ends_at))
+        for key in ('rehab_group_session', 'native_appointment'):
+            with self.assertRaises(ValueError):
+                projected_finish(dict(task, **{key: 'other'}), rule, start)
+        with self.assertRaises(ValueError):
+            projected_finish(task, rule, datetime.fromisoformat(task.ends_at))
+        with self.assertRaises(ValueError):
+            projected_finish(dict(task, ends_at='2026-11-04 09:40:00'), rule, start)
+        with self.assertRaises(ValueError):
+            projected_finish(dict(task, starts_at='2026-11-04 23:20', ends_at='2026-11-04 23:50'),
+                             rule, datetime.fromisoformat('2026-11-04 23:31'))
+
     def test_actual_overrun_replaces_plan_for_minimum_gap(self):
         t,r=fixture();period=run_period(t,r,datetime(2026,11,4,12));self.assertEqual(period['end'],datetime(2026,11,4,9,50));self.assertFalse(period['open'])
         policy=normalize(dict(schema='rehab-cross-order-limit-v1',company='C',title='TEST only',therapy_types=['PT','OT'],period_kind='Calendar',period_days=1,period_limit=2,gap_minutes=15,valid_from='2026-11-01',valid_to='2026-12-31',review_due_on='2026-12-31',basis='TEST explicit rule, not a clinical recommendation',history_scope='LocalOnly'))
