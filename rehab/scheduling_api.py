@@ -858,7 +858,16 @@ def validate_native_reservations(doc, method=None):
         matches = (row.status == "Accepted" and row.rehab_order == doc.get("rehab_order")
             and row.patient == doc.patient and row.assigned_to == account
             and (not doc.get('rehab_treatment_task') or row.name==doc.rehab_treatment_task)
-            and get_datetime(row.starts_at) <= start and get_datetime(row.ends_at) >= end)
+            and get_datetime(row.starts_at) <= start)
+        if matches and end > get_datetime(row.ends_at):
+            matches = False
+            if row.name == doc.get('rehab_treatment_task') and doc.get('rehab_order'):
+                from rehab.execution_api import require_run
+                from rehab.execution_history_rules import matches_checked_extension
+                from rehab.prescription_policy import rules
+                task = frappe.get_doc(TASK, row.name, for_update=True)
+                run = require_run(task, ended=True, start=start, end=end, writer=True)
+                matches = matches_checked_extension(task, run, doc, rules(order), now_datetime())
         if not matches:
             frappe.throw("患者或治疗师在该时段已有康复排程。请先接单，并使用对应任务的医嘱、人员和时段登记治疗。")
         if row.get('native_appointment') and doc.get('appointment') and row.native_appointment != doc.appointment:
