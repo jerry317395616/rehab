@@ -1,12 +1,35 @@
+import json
 import unittest
+from types import SimpleNamespace
 from datetime import datetime
 
 from rehab.treatment_v9_scheduling_rules import (
-    arrival_time, arrival_transition, expand_rows, mask_name, preferences,
+    appointment_signature, arrival_time, arrival_transition, expand_rows, mask_name, preferences, prior_arrival,
 )
 
 
 class SchedulingRules(unittest.TestCase):
+    def test_rebooking_requires_a_previous_matching_identity_and_time(self):
+        first = dict(name='task', starts_at='2026-12-24 09:10', patient='A', room='room')
+        second = dict(first, starts_at='2026-12-24 11:00')
+        ledger = dict(source_signature=appointment_signature(first), recorded_at='2026-12-24 09:05:00')
+        def version(name, action, data, time):
+            return SimpleNamespace(name=name, action=action, source_json=json.dumps(data),
+                                   recorded_at='2026-12-24 ' + time)
+        a = version('a', 'Created', first, '08:00')
+        b = version('b', 'Rescheduled', second, '09:45')
+        c = version('c', 'Transferred', first, '10:00')
+        self.assertTrue(prior_arrival(ledger, [a, b]))
+        self.assertTrue(prior_arrival(dict(ledger, booking='a'), [a, b, c]))
+        self.assertFalse(prior_arrival(dict(ledger, booking='c'), [a, b, c]))
+        self.assertFalse(prior_arrival(dict(ledger, recorded_at='2026-12-24 09:50'), [a, b]))
+        self.assertFalse(prior_arrival(dict(ledger, recorded_at='2026-12-24 07:50'), [a, b]))
+        self.assertFalse(prior_arrival(dict(ledger, source_signature=appointment_signature(dict(first, patient='B'))), [a, b]))
+        self.assertFalse(prior_arrival(ledger, [a]))
+        self.assertFalse(prior_arrival(ledger, []))
+        b.action = 'Cancelled'
+        self.assertFalse(prior_arrival(ledger, [a, b]))
+
     def test_periodic_occurrences_have_independent_dates(self):
         rows = expand_rows({'row': {'rehab_order': 'ORDER', 'assigned_to': 'therapist',
                                   'starts_at': '2026-11-06 10:00:00', 'ends_at': '2026-11-06 10:30:00', 'room': 'ROOM'},

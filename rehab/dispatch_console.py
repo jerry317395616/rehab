@@ -348,7 +348,15 @@ def get_detail(name):
     for d in A.query(P.ITEM,fields=["name","status","reason","modified"],filters={"rehab_order":doc.name},order_by="modified desc",limit=100):queue.append(d)
     records=[]
     if A.can("Rehab Treatment Task","read") and set(("assigned_to","starts_at","ends_at","status")).issubset(A.fields("Rehab Treatment Task",("assigned_to","starts_at","ends_at","status"))):
-        records=A.query("Rehab Treatment Task",fields=["name","assigned_to","starts_at","ends_at","status"],filters={"rehab_order":doc.name},order_by="starts_at desc",limit=100)
+        fields = ["name", "assigned_to", "starts_at", "ends_at", "status"]
+        filters = {"rehab_order":doc.name, "patient":doc.patient, "company":doc.company,
+                   "department":doc.clinical_department, "therapy_type":doc.therapy_type}
+        if scope == (doc.company, doc.clinical_department):
+            records = frappe.get_all("Rehab Treatment Task", fields=fields, filters=filters,
+                                     order_by="starts_at desc", limit_page_length=100)
+        else:
+            records = A.query("Rehab Treatment Task", fields=fields, filters=filters,
+                              order_by="starts_at desc", limit=100)
         names=person_labels(doc,[r.assigned_to for r in records],scope)
         records=[dict(name=r.name,person=names.get(r.assigned_to,"无权查看"),starts_at=str(r.starts_at),ends_at=str(r.ends_at),status=r.status) for r in records]
     project=A.checked("Therapy Type",doc.therapy_type)

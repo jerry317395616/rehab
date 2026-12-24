@@ -82,3 +82,21 @@ def mask_name(name):
 def appointment_signature(task):
     from rehab.assessment_rules import digest
     return digest({k: str(task.get(k) or '') for k in ('name', 'patient', 'company', 'rehab_order', 'assigned_to', 'starts_at', 'ends_at', 'room', 'equipment', 'therapy_team')})
+
+
+def prior_arrival(value, bookings):
+    """Only an arrival proven to belong to a superseded booking can be replaced."""
+    import json
+    if len(bookings) < 2 or bookings[-1].action not in ('Rescheduled', 'Transferred'):
+        return False
+    recorded = datetime.fromisoformat(str(value['recorded_at']))
+    for row, following in zip(bookings, bookings[1:]):
+        if value.get('booking') and row.name != value['booking']:
+            continue
+        if row.action != 'Adopted' and datetime.fromisoformat(str(row.recorded_at)) > recorded:
+            continue
+        if recorded > datetime.fromisoformat(str(following.recorded_at)):
+            continue
+        if appointment_signature(json.loads(row.source_json)) == value['source_signature']:
+            return True
+    return False

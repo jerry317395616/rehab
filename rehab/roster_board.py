@@ -59,19 +59,23 @@ def workload(company, department, start, end):
     keys = ["assigned_to", "starts_at", "ends_at", "company", "department", "status"]
     if not A.can(TASK, "read") or not set(keys) <= set(A.fields(TASK, keys)):
         return None
+    from rehab.roster_permissions import department_scope
+    require_department(company, department)
     tasks = defaultdict(list)
-    for row in A.query(
-        TASK,
-        fields=["assigned_to", "starts_at", "ends_at"],
-        filters=dict(
-            company=company,
-            department=department,
-            status=["in", ["Scheduled", "Accepted", "Completed"]],
-            starts_at=["<", end],
-            ends_at=[">", start],
-        ),
-        limit=None,
-    ):
+    fields = ["assigned_to", "starts_at", "ends_at"]
+    filters = dict(company=company, department=department,
+                   status=["in", ["Scheduled", "Accepted", "Completed"]],
+                   starts_at=["<", end], ends_at=[">", start])
+    if department_scope() == (company, department):
+        # The department grant is confined to this board. Return shift totals only.
+        rows = frappe.get_all(TASK, fields=fields, filters=filters, limit_page_length=20001)
+        if len(rows) > 20000:
+            return None
+    else:
+        rows = A.query(TASK, fields=fields, filters=filters, limit=None)
+        if len(rows) != frappe.db.count(TASK, filters=filters):
+            return None
+    for row in rows:
         tasks[row.assigned_to].append((get_datetime(row.starts_at), get_datetime(row.ends_at)))
     return tasks
 

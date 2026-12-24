@@ -489,16 +489,15 @@ def tracking(patient, key, name):
                 result.append(dict(item, starts=f"{row.start_date} {row.start_time or '00:00:00'}"))
         return complete_rows("Therapy Session", filters, result)
 
-    return access.no_store(
-        dict(
-            patient=patient,
-            key=key,
-            name=name,
-            assignments=visible(assignments),
-            tasks=visible(tasks),
-            sessions=visible(sessions),
-        )
-    )
+    from rehab.physician_order_progress import summaries, assignment_status
+    result = dict(patient=patient, key=key, name=name, assignments=visible(assignments),
+                  tasks=visible(tasks), sessions=visible(sessions))
+    if any(result[k] is None for k in ('assignments', 'tasks', 'sessions')):
+        summary = visible(lambda: summaries(doc, [order]).get(name))
+        if summary:
+            summary['assignment'] = visible(lambda: assignment_status(order))
+            result['summary'] = summary
+    return access.no_store(result)
 
 
 def _plan_data(value, doc, key, episode):

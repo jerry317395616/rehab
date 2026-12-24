@@ -13,7 +13,7 @@ from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_sche
 from rehab.assignment_rules import selected
 from rehab.scheduling_writes import controlled_write
 from rehab.screening_api import atomic
-from rehab.team_console import labels
+from rehab.team_console import labels as directory_labels
 from rehab.team_dispatch import assert_no_pending, open_statuses
 
 
@@ -47,6 +47,19 @@ def options():
     return A.no_store(dict(
         date=nowdate(), **lead_choices(lead_calendar_scope()), can_book=can_book(),
     ))
+
+
+def labels(names):
+    # Callers supply only references already visible on the authorized calendar,
+    # order or a validated slot. Do not expose the general user directory.
+    names = set(names) - {None, "", "__unassigned__"}
+    result = directory_labels(names)
+    missing = names.difference(result)
+    if missing and can_book():
+        result.update({row.name: row.full_name for row in frappe.get_all(
+            "User", filters={"name": ["in", sorted(missing)], "enabled": 1},
+            fields=["name", "full_name"]) if row.full_name})
+    return result
 
 
 def visible_task(row, names):
@@ -316,7 +329,7 @@ def shift_gap_detail(order, day_filters, day_start, duration, therapists, eligib
     else:
         summary = f"当天没有覆盖项目「{order.therapy_type}」的启用且已核验班次。"
     detail = dict(summary=summary, lines=[], next_step=(
-        "请在「排班明细管理」核对责任治疗师的项目和时段。需补排时，请在「排班计划管理」生成覆盖该项目的已核验班次。"
+        "请联系科室负责人在「排班管理」核对班次时段和可安排项目，必要时补排已核验班次。"
     ))
     # Eligibility can use internal staffing data. Only expose examples from the
     # caller's readable shifts, and omit project identifiers they cannot read.
@@ -330,6 +343,15 @@ def shift_gap_detail(order, day_filters, day_start, duration, therapists, eligib
 
     verified = [row for row in rows if row.enabled and row.verified_by and row.credential_reference]
     examples = [row for row in verified if (row.therapy_type == order.therapy_type) == same_project]
+    now = now_datetime()
+    if (same_project and examples and day_start.date() == now.date()
+            and all(get_datetime(s.ends_at) <= now for s in eligible_shifts if s.therapist in therapists)):
+        detail["summary"] = "责任治疗师今天可安排该项目的已核验班次已结束。"
+        detail["next_step"] = (
+            "请切换到医嘱有效期内的下一排班日查看可约时段。"
+            if not order.get("end_date") or getdate(order.end_date) > now.date()
+            else "医嘱今天到期，请联系科室负责人核对能否补排，或由开单医生核对后续安排。"
+        )
     if not same_project and examples:
         detail["summary"] = f"责任治疗师当天有已核验班次，班次适用项目未覆盖「{order.therapy_type}」。"
     if not same_project:

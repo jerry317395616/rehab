@@ -167,7 +167,7 @@ def detail(name, episode=""):
     value["arrival"] = arrival(task)
     readiness = {}
     if (task.status in {"Scheduled", "Accepted"} and not task.get("rehab_group_session")
-            and value["arrival"]["status"] == "Not Arrived"):
+            and value["arrival"]["status"] in ("Not Arrived", "Stale")):
         readiness = safe_read(lambda: treatment_v9_checkin.arrival_preflight(task.name), {})
     value["can_arrive"] = bool(readiness.get("allowed"))
     value["arrival_blocker"] = readiness.get("reason")

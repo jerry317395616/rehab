@@ -286,7 +286,25 @@ def _progress_sources(doctype, names, visit, statuses, extra):
     return grouped, {r.rehab_order: r.total for r in totals}
 
 
-def _add_progress(visit, rows, *, include_bookings=False):
+def _add_progress(visit, rows, *, include_bookings=False, checked_orders=None):
+    from rehab.physician_order_progress import summaries
+
+    quiet(lambda: _native_progress(visit, rows, include_bookings=include_bookings), validation=True)
+    missing = {r["name"]: r for r in rows if r["status"] == "Authorized"
+               and r.get("author") == frappe.session.user and r.get("progress") is None}
+    if not missing:
+        return
+    sources = ([checked_orders[name] for name in missing] if checked_orders is not None
+               else [A.checked("Rehab Order", name) for name in missing])
+    for name, info in summaries(visit, sources).items():
+        row = missing[name]
+        row["progress"] = info["progress"]
+        if include_bookings:
+            row["booked"] = row["progress"]["booked"] = info["booked"]
+        row["execution_stage"] = info["stage"]
+
+
+def _native_progress(visit, rows, *, include_bookings=False):
     from rehab.schedule_view_rules import OCCUPIED, treatment_progress
 
     orders = {r["name"]: r for r in rows if r["status"] == "Authorized"}
@@ -365,15 +383,19 @@ def records(doc, has_identity=None):
     if has_identity is None:
         has_identity = bool(identities())
     key=current_context(doc)["key"];field="patient_encounter" if doc.doctype==V.PE else "inpatient_record";rows=[]
+    checked_orders = {}
     if A.can("Rehab Order","read"):
         for r in A.query("Rehab Order",fields=["name"],filters={"patient":doc.patient,"company":doc.company,field:doc.name},order_by="creation desc",limit=201):
-            value=quiet(lambda:native_row(A.checked("Rehab Order",r.name), has_identity))
-            if value:rows.append(value)
+            order = quiet(lambda: A.checked("Rehab Order", r.name))
+            value = quiet(lambda: native_row(order, has_identity)) if order else None
+            if value:
+                rows.append(value)
+                checked_orders[r.name] = order
     by_order = {row["name"]: row for row in rows}
     visible_orders = set(by_order)
     if len(rows)>200:A.fail("本次就诊医嘱超过200条，请在原医嘱管理中缩小状态范围核对。")
     add_stop_states(doc, rows)
-    quiet(lambda: _add_progress(doc, rows), validation=True)
+    quiet(lambda: _add_progress(doc, rows, checked_orders=checked_orders), validation=True)
     if quiet(lambda:S.context(doc.patient,key)) is not None:
         sources = frappe.get_all(S.RECORD, filters={"patient":doc.patient,"company":doc.company,
             "encounter_key":key,"kind":["in",["OrderDraft","AssessmentOrder"]]},

@@ -2601,11 +2601,9 @@ class WorkstationTests(unittest.TestCase):
             self.assertEqual(rpc("booking_console.pending_orders", keyword=order, stage="first")["total"], 1)
             frappe.set_user(doctor.user_id)
             record = next(r for r in rpc("doctor_workstation.get_context", key=key)["records"] if r["name"] == order)
+            self.assertEqual(record["progress"], dict(planned=1, reserved=0, completed=0, remaining=1))
             if not frappe.has_permission("Therapy Session", "read"):
-                self.assertIsNone(record["progress"])
                 self._verify_progress(key,order,reserved=0,completed=0)
-            else:
-                self.assertEqual(record["progress"],dict(planned=1, reserved=0, completed=0, remaining=1))
         finally:
             frappe.db.rollback(save_point="cancel_booking")
             frappe.set_user(nurse.user_id)
@@ -3041,9 +3039,16 @@ class WorkstationTests(unittest.TestCase):
                         self.assertIsNone(progress())
                         self.assertEqual(projected()["state"], "incomplete")
                 frappe.set_user(physician)
-                # A nurse booked another practitioner's task. Read access to the order alone
-                # must not disclose that task or present an incorrect zero.
-                self.assertIsNone(progress())
+                # The treating prescriber sees counts but not another practitioner's task.
+                self.assertEqual(progress(), dict(planned=1, reserved=reserved, completed=completed,
+                                                  remaining=1-reserved-completed))
+                trace = rpc("doctor_pathway.tracking", patient=visit.patient, key=key, name=order)
+                self.assertIsNone(trace["tasks"])
+                self.assertEqual(trace["summary"]["booked"], reserved)
+                self.assertEqual(trace["summary"]["submitted"], completed)
+                self.assertNotIn("assigned_to", str(trace["summary"]))
+                with patch.object(station, "identities", return_value=[]):
+                    self.assertIsNone(progress())
             else:
                 fields = access.fields
                 def restricted(doctype, names, *args, **kwargs):
@@ -4357,7 +4362,8 @@ class WorkstationTests(unittest.TestCase):
             rows = rpc("doctor_workstation.get_context", key=key)["records"]
             only_order, = [r for r in rows if r["kind"] == "Treatment" and r["status"] == "Authorized"]
             if key.startswith("pe:"):
-                self.assertIsNone(only_order["progress"])
+                self.assertEqual(only_order["progress"]["reserved"], 1)
+                self.assertEqual(only_order["progress"]["completed"], 0)
             queue = rpc(workstation + "get_interruptions", key=key)
             self.assertEqual(queue["total"], 1)
             self.assertEqual([(r["name"], r["status"]) for r in queue["rows"]], [(task, "PendingReview")])

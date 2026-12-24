@@ -158,6 +158,22 @@ def get_task(name):
     result = S.get_task(name)
     from rehab.execution_charging import task_status
 
+    from rehab.booking_console import labels
+    from rehab.schedule_workbench_api import resource_directory
+
+    visible = result["task"]
+    if visible.get("assigned_to"):
+        visible["therapist_label"] = labels([visible["assigned_to"]]).get(visible["assigned_to"])
+    devices = visible.get("rehab_equipments") or []
+    if devices:
+        resources = resource_directory(
+            {"company": task.company, "department": task.department},
+            [item["equipment"] for item in devices if item.get("equipment")],
+        )
+        for item in devices:
+            if item.get("equipment") in resources:
+                item["equipment_label"] = resources[item["equipment"]].resource_name
+
     result["billing"] = task_status(task)
     row = next(
         (r for r in task.get("rehab_collaborators") or [] if r.therapist == frappe.session.user),

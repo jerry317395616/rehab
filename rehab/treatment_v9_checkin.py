@@ -63,12 +63,25 @@ def arrival_preflight(name):
     operator()
     task, order, _ = task_context(name, for_arrival=True)
     _ready(task, order, lock=False)
+    doc = _ledger(task)
+    if doc:
+        value, bookings = json.loads(doc.content_json), _booking(task)
+        if not _changed(task, value, bookings):
+            frappe.throw('请先核对当前预约已有的签到记录。')
+        _check_replacement(task, doc, value, bookings)
+        if _native(task):
+            frappe.throw('已有原生签到，请先核对签到来源。')
+    elif (native := _native(task)) and not _native_fresh(task, native):
+        frappe.throw('原生签到对应预约已变化，请先处理原签到。')
     return dict(allowed=True)
 
 
 def _ledger(task, lock=False):
-    names = frappe.get_all(S.RECORD, filters={'kind': 'Arrival', 'source_doctype': N.TASK, 'source_name': task.name},
-                           pluck='name', order_by='creation desc,name desc', limit_page_length=2)
+    # A non-locking snapshot taken before the patient lock can miss a concurrent arrival.
+    names = frappe.db.sql(f"""select name from `tab{S.RECORD}`
+        where kind='Arrival' and source_doctype=%s and source_name=%s
+        order by creation desc,name desc limit 2""" + (' for update' if lock else ''),
+        (N.TASK, task.name), pluck=True)
     if len(names) > 1:
         frappe.throw('同一任务存在重复队列档案，请先核对历史；不能继续发号。')
     return S.read(names[0], lock, 'Arrival') if names else None
@@ -100,12 +113,41 @@ def _native_fresh(task, original):
         return False
 
 
+def _booking(task, lock=False):
+    from rehab.treatment_bookings import history
+    from rehab.schedule_change_rules import freeze, PLAN
+    rows = history(task, lock)
+    if lock and rows and json.loads(rows[-1].source_json) != freeze(task, PLAN):
+        frappe.throw('当前任务与预约版本不一致，请核对历史后再办理到诊。')
+    return rows
+
+
+def _changed(task, value, bookings):
+    if value['source_signature'] != appointment_signature(task):
+        return True
+    if value.get('booking'):
+        return not bookings or value['booking'] != bookings[-1].name
+    # Pre-version ledgers may have been moved away and back to the same slot.
+    return bool(bookings and bookings[-1].action in ('Rescheduled', 'Transferred')
+                and get_datetime(bookings[-1].recorded_at) > get_datetime(value['recorded_at']))
+
+
+def _check_replacement(task, doc, value, bookings, lock=False):
+    from rehab.execution_api import by_task
+    from rehab.treatment_v9_scheduling_rules import prior_arrival
+    if (doc.status not in ('Waiting', 'Called', 'Missed', 'Present')
+            or task.status not in ('Scheduled', 'Accepted') or task.get('rehab_group_session')
+            or value.get('native_checkin') or not prior_arrival(value, bookings) or by_task(task, lock=lock)):
+        frappe.throw('无法确认原签到与改约版本的关系，或已有执行，请核对该任务。')
+    return bookings[-1]
+
+
 def state(task):
     doc = _ledger(task)
     native = _native(task)
     if doc:
         value = json.loads(doc.content_json)
-        status = doc.status if value['source_signature'] == appointment_signature(task) else 'Stale'
+        status = 'Stale' if _changed(task, value, _booking(task)) else doc.status
         if value.get('native_checkin') and (not native or native.name != value['native_checkin']) and doc.status != 'Cancelled':
             status = 'Stale'
         return dict(name=doc.name, status=status, label=LABELS[status], queue_number=value['queue_number'],
@@ -178,14 +220,27 @@ def _save_value(doc, value, action, note=''):
     return S.save(doc, action, note)
 
 
-def _create(task, encounter, data, native=None):
-    value = dict(queue_number=_number(task), source_signature=appointment_signature(task),
+def _create(task, encounter, data, native=None, *, previous=None):
+    rows = _booking(task, lock=True)
+    booking = rows[-1].name if rows else None
+    number = 'K' + digest(['rehab-v9-arrival', task.name, booking])[:8].upper() if previous else _number(task)
+    value = dict(queue_number=number, source_signature=appointment_signature(task), booking=booking,
                  actual_at=str(native.confirmed_at) if native else str(data['actual_at']),
                  recorded_at=str(now_datetime()), position_at=str(now_datetime()), calls=0,
                  method='Patient confirmed' if native else data['method'],
                  reason='导入本人既有签到，保留原来源' if native else data['reason'],
                  processed_by=frappe.session.user, native_checkin=native.name if native else None,
                  native_refs=[dict(doctype=N.TASK, name=task.name)], events=[])
+    if previous:
+        # One live ledger per task. The append-only event log retains the previous
+        # full snapshot; never carry its identity check, call count or position forward.
+        old = json.loads(previous.content_json)
+        value['events'].append(dict(action='checkin_replace', actor=frappe.session.user,
+                                    at=value['recorded_at'], previous_digest=previous.content_digest,
+                                    previous_queue=old['queue_number'], booking=booking))
+        previous.status, previous.responsible = 'Waiting', task.assigned_to
+        _save_value(previous, value, 'checkin_replace', '改约后重新核对身份并登记到诊')
+        return previous
     return S.create('Arrival', '行政签到与候诊', value, task.company, task.patient, encounter,
                     source_doctype=N.TASK, source_name=task.name, responsible=task.assigned_to, status='Waiting')
 
@@ -202,13 +257,18 @@ def command(action, data, request):
     native = _native(task)
     if action == 'checkin_arrive':
         version(task, data.get('expected_modified'))
+        replacement = None
         if doc:
-            value = json.loads(doc.content_json)
-            if value['source_signature'] != appointment_signature(task):
-                frappe.throw('原预约已变化，须核对原签到取消原因后办理，不可沿用旧到达。')
+            value, bookings = json.loads(doc.content_json), _booking(task, lock=True)
             if doc.status == 'Cancelled':
                 frappe.throw('原签到已取消，请使用恢复到达入口并保留取消历史。')
-            return dict(S.public(doc), arrival=state(task), reused=True, clinical_execution_changed=False), S.refs_for(doc), {}
+            if not _changed(task, value, bookings):
+                if state(task)['status'] == 'Stale':
+                    frappe.throw('当前预约的签到凭据已失效，请核对原始记录。')
+                return dict(S.public(doc), arrival=state(task), reused=True, clinical_execution_changed=False), S.refs_for(doc), {}
+            replacement = _check_replacement(task, doc, value, bookings, lock=True)
+            if native:
+                frappe.throw('已有原生签到，请先核对签到来源。')
         if native:
             if not _native_fresh(task, native):
                 frappe.throw('原生签到对应预约已变化，请先处理原签到。')
@@ -224,7 +284,9 @@ def command(action, data, request):
                 frappe.throw('请选择实际身份核验方式。')
             reason = S.rule(S.text, data.get('reason'), '人工到达或离线补登记原因', True, 2000)
             at = S.rule(arrival_time, data.get('actual_at'), now_datetime(), task.starts_at)
-            doc = _create(task, encounter, dict(actual_at=at, method=method, reason=reason))
+            if replacement and at < get_datetime(replacement.recorded_at).replace(microsecond=0):
+                frappe.throw('请重新核对到达时间，不能沿用改约前的签到时间。')
+            doc = _create(task, encounter, dict(actual_at=at, method=method, reason=reason), previous=doc)
     else:
         if not doc:
             if not native or not _native_fresh(task, native):
@@ -233,7 +295,7 @@ def command(action, data, request):
         else:
             version(doc, data.get('expected_modified'))
         value = json.loads(doc.content_json)
-        if value['source_signature'] != appointment_signature(task):
+        if _changed(task, value, _booking(task, lock=True)) or state(task)['status'] == 'Stale':
             frappe.throw('预约已变更，请先核对原签到，不可沿用旧队列。')
         from rehab.execution_api import by_task
         if by_task(task):
