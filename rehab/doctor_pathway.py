@@ -34,7 +34,7 @@ def _task(name, doc):
     data = assessment_api._public_task(row)
     if not data.get("stage") or not data.get("status"):
         return None
-    return {
+    result = {
         k: data.get(k)
         for k in (
             "name",
@@ -48,6 +48,10 @@ def _task(name, doc):
             "conclusion",
         )
     }
+    # Frappe numeric fields default to zero even on unassessed tasks.
+    if row.status != "Completed":
+        result.update(total_score=None, conclusion=None)
+    return result
 
 
 def _reports(doc):
