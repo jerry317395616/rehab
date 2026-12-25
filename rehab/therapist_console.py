@@ -188,11 +188,9 @@ def detail(name, episode=""):
     allowed = queue_actions(value["arrival"]["status"])
     if (allowed and not run and value["own"] and not task.get("rehab_group_session")
             and value["identity"].get("care_setting") != "Bedside"):
-        check = safe_read(lambda: treatment_v9_checkin.arrival_preflight(task.name), {})
-        if check.get("allowed"):
-            value["checkin_actions"] = allowed
-        else:
-            value["arrival_blocker"] = check.get("reason")
+        check = safe_read(lambda: treatment_v9_checkin.queue_preflight(task.name), {})
+        value["checkin_actions"] = check.get("actions", [])
+        value["arrival_blocker"] = check.get("reason")
     if run and run["status"] == "Interrupted":
         value["handoff"] = safe_read(lambda: _handoff(name), dict(status="Unavailable"))
     value["billing"] = None

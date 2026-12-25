@@ -72,6 +72,37 @@ class TestRebookedCheckin(unittest.TestCase):
         self.save.assert_called_once()
         self.create.assert_not_called()
 
+    def test_rebooking_requires_fresh_arrival_then_allows_queue_only(self):
+        with self.assertRaisesRegex(ValueError, '当前候诊状态'):
+            ci.queue_preflight('task')
+        ci.command('checkin_arrive', self.data, 'arrive')
+        with self.assertRaisesRegex(ValueError, '已有的签到'):
+            ci.arrival_preflight('task')
+        for status, expected in (
+            ('Waiting', ['checkin_call', 'checkin_present']),
+            ('Called', ['checkin_call', 'checkin_present', 'checkin_miss']),
+            ('Missed', ['checkin_requeue']),
+        ):
+            self.ledger.status = status
+            self.assertEqual(ci.queue_preflight('task')['actions'], expected)
+        for status in ('Present', 'Cancelled'):
+            self.ledger.status = status
+            with self.assertRaisesRegex(ValueError, '当前候诊状态'):
+                ci.queue_preflight('task')
+        self.save.assert_called_once()
+        self.create.assert_not_called()
+
+    def test_queue_requires_valid_task_window_and_no_execution(self):
+        ci.command('checkin_arrive', self.data, 'arrive')
+        self.execution.return_value = True
+        with self.assertRaisesRegex(ValueError, '已有实际执行'):
+            ci.queue_preflight('task')
+        self.execution.return_value = None
+        self.ready.side_effect = ValueError('window')
+        with self.assertRaisesRegex(ValueError, 'window'):
+            ci.queue_preflight('task')
+        self.save.assert_called_once()
+
     def test_rejects_mismatch_old_time_execution_and_native_arrival(self):
         for change in (dict(patient_id='another'), dict(identity_confirmed=False),
                        dict(actual_at=self.previous['actual_at'])):

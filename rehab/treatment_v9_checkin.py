@@ -59,10 +59,29 @@ def _ready(task, order, lock=True):
         frappe.throw('暂停跨越原定治疗时间，请先改期或按实际情况处理该任务。')
 
 
-def arrival_preflight(name):
+def _preflight_task(name):
     operator()
     task, order, _ = task_context(name, for_arrival=True)
     _ready(task, order, lock=False)
+    return task
+
+
+def queue_preflight(name):
+    """Queue actions require a current check-in, unlike initial arrival."""
+    from rehab.execution_api import by_task
+    from rehab.treatment_progress import queue_actions
+
+    task = _preflight_task(name)
+    actions = queue_actions(state(task)['status'])
+    if not actions:
+        frappe.throw('当前候诊状态不支持本次操作，请刷新核对。')
+    if by_task(task):
+        frappe.throw('已有实际执行，不能再改候诊状态。')
+    return dict(actions=actions)
+
+
+def arrival_preflight(name):
+    task = _preflight_task(name)
     doc = _ledger(task)
     if doc:
         value, bookings = json.loads(doc.content_json), _booking(task)
