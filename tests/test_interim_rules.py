@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from rehab.interim_rules import comparison, schedule
+from rehab.interim_rules import comparison, link_candidate, schedule
 
 
 now = datetime(2026, 12, 15, 15, 30)
@@ -23,6 +23,22 @@ plan = dict(
 
 def task(name="a", **kw):
     return dict(dict(stage="Interim", status="Completed", name=name, assessed_at=now), **kw)
+
+
+def test_suggest_one_visible_active_course_only_for_unlinked_in_window_assessments():
+    row = dict(course, name="E", encounter_key="pe:1")
+    initial = task(stage="Initial")
+    assert link_candidate(initial, [row, dict(row, status="Closed")], set(), now) == "E"
+    assert not link_candidate(initial, [row], {"a"}, now)
+    assert not link_candidate(initial, [row, dict(row, name="B")], set(), now)
+    assert not link_candidate(initial, [dict(row, ends_on=None)], set(), now)
+    for at in (None, "bad", "2026-12-02", "2026-12-15 15:31"):
+        assert not link_candidate(task(assessed_at=at), [row], set(), now)
+    pending = task(status="Assigned", assessed_at=None, due_date="2026-12-31")
+    assert link_candidate(pending, [row], set(), now) == "E"
+    assert not link_candidate(dict(pending, due_date="2027-01-01"), [row], set(), now)
+    assert not link_candidate(dict(pending, stage="Initial"), [row], set(), now)
+    assert not link_candidate(pending, [dict(row, encounter_key="ip:1")], set(), now)
 
 
 def agenda(rows, linked=("a",), focus=course):

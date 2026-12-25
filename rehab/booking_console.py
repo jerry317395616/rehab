@@ -9,6 +9,7 @@ from frappe.utils import get_datetime, getdate, now_datetime, nowdate
 
 from rehab import assignment_api, booking_handoff as handoff, charge_access as A, dispatch_console
 from rehab import booking_authorization as B
+from rehab.booking_rules import frequency_limit, ranked_reasons
 from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
 from rehab.assignment_rules import selected
 from rehab.scheduling_writes import controlled_write
@@ -69,6 +70,66 @@ def visible_task(row, names):
             "therapist_label": names.get(row.assigned_to) or "治疗师"}
 
 
+def _lead_schedule(board, scope, patient):
+    """Supplement native rows only with the order summaries available in dispatch."""
+    company, department = scope
+    start = get_datetime(board["date"])
+    filters = dict(company=company, department=department, starts_at=["<", start + timedelta(days=1)],
+                   ends_at=[">", start])
+    if patient:
+        filters["patient"] = patient
+    fields = ("assigned_to", "starts_at", "ends_at", "status")
+    if not A.can(S.TASK, "read") or not set(fields).issubset(A.fields(S.TASK, fields)):
+        return {}, True
+    rows = frappe.get_all(S.TASK, fields=["name", "rehab_order", "patient", "therapy_type", *fields],
+                          filters=filters, order_by="starts_at asc, name asc", limit_page_length=W.MAX_TASKS + 1)
+    if len(rows) > W.MAX_TASKS:
+        A.fail("当天科室任务过多，无法完整统计，请缩小查询范围。")
+    calendar = {r["key"]: r for r in board["rows"]}
+    seen = {t.name for r in calendar.values() for t in r["tasks"]}
+    checked = {}
+    incomplete = False
+    added = {}
+    for task in rows:
+        if task.name in seen:
+            continue
+        if task.rehab_order not in checked:
+            messages = list(frappe.local.message_log or [])
+            try:
+                doc = dispatch_console.order(task.rehab_order, scope=scope)
+                person = A.checked("Patient", doc.patient)
+                checked[task.rehab_order] = (doc, person.patient_name)
+            except (frappe.PermissionError, frappe.DoesNotExistError, frappe.ValidationError):
+                checked[task.rehab_order] = (None, None)
+            finally:
+                frappe.local.message_log = messages
+        doc, patient_name = checked[task.rehab_order]
+        if not doc or (task.patient, task.therapy_type) != (doc.patient, doc.therapy_type):
+            incomplete = True
+            continue
+        key = task.assigned_to or "__unassigned__"
+        if key not in calendar:
+            calendar[key] = dict(key=key, shifts=[], tasks=[])
+            board["rows"].append(calendar[key])
+        left, right = (W.minute(t, board["date"]) for t in (task.starts_at, task.ends_at))
+        task.update(patient_name=patient_name, department=department, start_minute=left,
+                    end_minute=right, summary_only=True)
+        calendar[key]["tasks"].append(task)
+        added[key] = doc
+        board["start_minute"] = min(board["start_minute"], int(left // 60) * 60)
+        board["end_minute"] = max(board["end_minute"], min(1440, int((right + 59) // 60) * 60))
+    if len(calendar) > 150:
+        A.fail("资源行超过150行，请缩小查询范围。")
+    for key in added:
+        row = calendar[key]
+        positions, row["lanes"] = W.lanes(row["tasks"])
+        for task in row["tasks"]:
+            task["lane"] = positions[task.name]
+    added.pop("__unassigned__", None)
+    names = dispatch_console.person_labels(next(iter(added.values())), list(added), scope) if added else {}
+    return names, incomplete
+
+
 @business_whitelist(methods=["GET"])
 def day(date=None, company="", department="", keyword="", therapist="", status="", patient=""):
     from rehab.medical_staff import lead_calendar_scope
@@ -80,7 +141,7 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
         now = now_datetime()
         return A.no_store(dict(date=str(W.day_value(date or nowdate())), today=str(now.date()), now=str(now),
                                timezone=frappe.get_system_settings("time_zone"), start_minute=480, end_minute=1080,
-                               shifts_available=False, therapists=[], rows=[], records=[]))
+                               shifts_available=False, therapists=[], rows=[], records=[], incomplete=True))
     if scope:
         if (company and company != scope[0]) or (department and department != scope[1]):
             A.fail("仅可查阅本人所属机构和医疗科室的治疗日程。", frappe.PermissionError)
@@ -89,8 +150,11 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
     therapist = A.text(therapist, empty=True)
     if status and status not in (*S.ACTIVE, *S.CLOSED):
         A.fail("预约状态无效。")
-    board = W.get_board(date=date, company=company, department=department, patient=A.text(patient, empty=True), admission_view="all")
+    patient = A.text(patient, empty=True)
+    board = W.get_board(date=date, company=company, department=department, patient=patient, admission_view="all")
+    lead_names, incomplete = _lead_schedule(board, scope, patient) if scope else ({}, False)
     names = labels([row["key"] for row in board["rows"] if row["key"] != "__unassigned__"])
+    names.update(lead_names)
     rows, records, therapists = [], [], []
     for row in board["rows"]:
         key = row["key"]
@@ -106,6 +170,8 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
                 )
                 if match:
                     record = visible_task(task, names)
+                    if task.get("summary_only"):
+                        record["summary_only"] = True
                     records.append(record)
                     if task.status not in ("Cancelled", "Not Completed"):
                         events.append(record)
@@ -121,6 +187,7 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
         date=str(board["date"]), today=board["now"][:10], now=board["now"], timezone=board["timezone"],
         start_minute=board["start_minute"], end_minute=board["end_minute"],
         shifts_available=board["shifts_available"], therapists=therapists, rows=rows, records=records,
+        incomplete=incomplete,
     ))
 
 
@@ -485,10 +552,25 @@ def slots(data):
         row["therapist_label"] = names.get(row["assigned_to"], "治疗师")
     if not results and not reasons:
         add_reason(f"当天剩余时间不足以安排连续 {duration:g} 分钟的治疗。")
-    ranked = sorted(reasons, key=reasons.get, reverse=True)[:3]
+    ranked = ranked_reasons(reasons, (SHIFT_GAP, ASSIGNMENT_GAP))
     response = dict(slots=results, reasons=ranked)
     if not results:
         details = {}
+        for reason in ranked:
+            if not frequency_limit(reason):
+                continue
+            existing = A.query(S.TASK, fields=["name", "starts_at", "ends_at"], filters={
+                "rehab_order": order.name, "company": order.company, "patient": order.patient,
+                "department": order.clinical_department, "therapy_type": order.therapy_type,
+                "starts_at": ["between", [start, end - timedelta(microseconds=1)]],
+                "status": ["in", sorted(S.ACTIVE)],
+            }, order_by="starts_at asc", limit=3)
+            lines = [f"本医嘱当天已有预约 {get_datetime(t.starts_at):%H:%M}–{get_datetime(t.ends_at):%H:%M}。"
+                     for t in existing if (not task or t.name != task.name)
+                     and frappe.get_doc(S.TASK, t.name).has_permission("read")]
+            details[reason] = dict(summary=reason, lines=lines,
+                next_step=("如需调整，请在「预约记录」中办理原预约改约。" if lines and not task else "")
+                + "请在医嘱有效期内查找下一可约日，补排班次不能解除次数限制。")
         if SHIFT_GAP in ranked:
             details[SHIFT_GAP] = shift_gap_detail(order, day_filters, start, duration, missing_shift, shifts)
         if ASSIGNMENT_GAP in ranked:

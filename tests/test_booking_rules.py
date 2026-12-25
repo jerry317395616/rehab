@@ -13,6 +13,14 @@ spec.loader.exec_module(R)
 
 
 class BookingRulesTest(unittest.TestCase):
+    def test_reasons_explain_in_shift_restrictions_before_off_duty_grid_points(self):
+        gaps = ("未排班", "未分派")
+        for limit in ("治疗次数超过医嘱固定日历周期上限。", "同一患者跨医嘱的项目组合计超过滚动时间窗上限。"):
+            reasons = {"未排班": 80, "未分派": 4, "场地已满": 12, limit: 1}
+            self.assertEqual(R.ranked_reasons(reasons, gaps), [limit, "场地已满"])
+        self.assertEqual(R.ranked_reasons({"未排班": 12}, gaps), ["未排班"])
+        self.assertEqual(R.ranked_reasons({"场地已满": 1, "未排班": 20}, gaps), ["场地已满"])
+
     def slot(self, **extra):
         return dict(
             company="C",

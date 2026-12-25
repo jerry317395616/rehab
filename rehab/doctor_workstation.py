@@ -97,6 +97,7 @@ def get_options():
     from rehab.followup_api import can_plan, source_fields_allowed
     from rehab.scale_bank import review_inbox_eligible
     from rehab.plan_review_inbox import eligible as plan_review_eligible
+    from rehab import medical_templates
     access(); doctors = identities()
     patient_sources = []
     for kind, dt in (("outpatient", V.PE), ("inpatient", V.IP)):
@@ -109,6 +110,8 @@ def get_options():
         outpatient_followup=bool(doctors and S.doctor() and V.readable(V.PE)),
         can_review_scales=review_inbox_eligible(),
         can_review_plans=bool(doctors and plan_review_eligible()),
+        can_review_templates=bool(doctors and medical_templates.can_access() and
+                                  (medical_templates.reviewer() or medical_templates.review_companies())),
         can_open=bool(doctors and S.doctor()), can_review=bool(doctors and S.clinical()),
         notice="" if doctors and S.doctor() else "当前账号可按授权调阅；开立需关联启用医生档案及康复医师岗位。",
         site_now=str(now_datetime()), timezone=frappe.get_system_settings("time_zone")))

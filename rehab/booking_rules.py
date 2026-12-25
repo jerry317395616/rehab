@@ -3,6 +3,16 @@
 from datetime import date, datetime, time, timedelta
 
 
+def frequency_limit(reason):
+    return reason.startswith(("治疗次数超过医嘱", "同一患者跨医嘱的项目组合计超过")) and "上限" in reason
+
+
+def ranked_reasons(reasons, coverage_gaps):
+    # Off-duty grid points do not explain a failure inside an eligible shift.
+    eligible = [reason for reason in reasons if reason not in coverage_gaps]
+    return sorted(eligible or reasons, key=lambda r: (not frequency_limit(r), -reasons[r]))[:3]
+
+
 def integer(value, low, high, label):
     if isinstance(value, bool):
         raise ValueError(label + "须为整数。")

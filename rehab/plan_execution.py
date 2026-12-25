@@ -252,6 +252,10 @@ def linked_orders(plan):
             lambda: pathway.tracking(plan.patient, plan.encounter_key, item["name"])
         )
         tasks = trace.get("tasks") if trace else None
+        if tasks is None and trace and trace.get("summary"):
+            summary = trace["summary"]
+            item["summary"] = {key: summary[key] for key in
+                               ("progress", "booked", "submitted", "overdue", "next_start") if key in summary}
         item["tasks"] = (
             None
             if tasks is None

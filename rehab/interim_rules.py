@@ -17,6 +17,31 @@ def in_window(at, course, now):
     )
 
 
+def link_candidate(report, courses, linked, now):
+    """Suggest only an unambiguous course. Caller verifies visit and source visibility."""
+    if not report.get("name") or report["name"] in linked:
+        return None
+    active = [row for row in courses if row.get("status") == "Active"]
+    if len(active) != 1:
+        return None
+    row = active[0]
+    if not row.get("starts_on") or not row.get("ends_on"):
+        return None
+    if report.get("stage") not in ("Initial", "Interim", "Final"):
+        return None
+    if report.get("status") == "Completed":
+        if in_window(report.get("assessed_at"), row, now):
+            return row["name"]
+    elif (
+        report.get("status") in ("Assigned", "In Progress")
+        and report["stage"] in ("Interim", "Final")
+        and row.get("encounter_key", "").startswith("pe:")
+        and in_window(report.get("due_date"), row, str(row["ends_on"])[:10] + " 23:59:59")
+    ):
+        return row["name"]
+    return None
+
+
 def continued_review(value, today, body, course):
     """Set an additional reminder without extending the authorized treatment period."""
     limit = min(str(body["ends_on"])[:10], str(course.get("ends_on") or body["ends_on"])[:10])

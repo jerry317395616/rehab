@@ -257,9 +257,10 @@ def dashboard(date, company="", department="", therapist="", days=1):
     count = A.integer(days, 1, 7)
 
     def report(day):
-        return summarize(
-            C.day(date=str(day), company=company, department=department, therapist=therapist)
-        )
+        board = C.day(date=str(day), company=company, department=department, therapist=therapist)
+        if board.get("incomplete"):
+            A.fail("当前权限范围内无法完整统计科室预约，请核对分派与授权。")
+        return summarize(board)
 
     result = report(end)
     result["trend"] = [

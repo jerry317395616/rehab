@@ -271,6 +271,30 @@ def _closure(patient, key, episode):
     return state
 
 
+def _link_hints(reports, rows, focus, now):
+    linked = set(frappe.get_all(
+        episodes.LINK,
+        filters={
+            "section": "assessments",
+            "source_name": ["in", [r["name"] for r in reports]],
+            "status": ["in", ["Active", "Pending"]],
+        },
+        pluck="source_name",
+        limit_page_length=0,
+    ))
+    for report in reports:
+        if interim_rules.link_candidate(report, rows, linked, now) != focus["name"]:
+            continue
+        result = visible(lambda: episodes.source("assessments", report["name"]))
+        if not result:
+            continue
+        _, identity = result
+        if identity.get("context_verified") and all(
+            identity.get(k) and identity[k] == focus.get(k) for k in ("patient", "company", "encounter_key")
+        ):
+            report["link_candidate"] = focus["name"]
+
+
 @business_whitelist(methods=["GET"])
 def workspace(patient, key, episode=None):
     doc = course._visit(patient, key)
@@ -288,6 +312,8 @@ def workspace(patient, key, episode=None):
     active_plans = _records(doc, key, name, "Plan") if name else []
     reports = visible(lambda: _reports(doc))
     closure = visible(lambda: _closure(patient, key, name)) if name else None
+    if reports and closure and data and data["editable"] and focus and focus["status"] == "Active":
+        visible(lambda: _link_hints(reports, rows, focus, now))
     return access.no_store(
         dict(
             patient=doc.patient,
