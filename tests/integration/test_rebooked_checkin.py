@@ -127,3 +127,66 @@ class TestRebookedCheckin(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'window'):
             ci.command('checkin_arrive', self.data, 'late')
         self.save.assert_not_called()
+
+    def close_task(self, status='Completed', action='Completed'):
+        self.task.status = status
+        self.history.append(frappe._dict(name='closed', action=action,
+                                         source_json=self.history[-1].source_json,
+                                         recorded_at='2026-12-24 11:25:00'))
+
+    def test_receipt_retains_last_arrival_after_completion_without_rewriting_it(self):
+        ci.command('checkin_arrive', self.data, 'arrive')
+        original = self.ledger.content_json
+        self.close_task()
+        receipt = ci.state(self.task)
+        self.assertEqual(receipt['status'], 'Waiting')
+        self.assertIn('历史记录', receipt['label'])
+        self.assertEqual(receipt['actual_at'], self.data['actual_at'])
+        self.assertEqual(self.ledger.content_json, original)
+        self.save.assert_called_once()
+        self.create.assert_not_called()
+        self.execution.return_value = True
+        with self.assertRaisesRegex(ValueError, '已有实际执行'):
+            ci.queue_preflight('task')
+
+    def test_completion_never_masks_a_later_revision_or_cancel(self):
+        ci.command('checkin_arrive', self.data, 'arrive')
+        self.history.append(frappe._dict(name='away', action='Rescheduled',
+                                         source_json=self.history[0].source_json,
+                                         recorded_at='2026-12-24 10:57:00'))
+        self.history.append(frappe._dict(name='back', action='Rescheduled',
+                                         source_json=self.history[1].source_json,
+                                         recorded_at='2026-12-24 10:58:00'))
+        self.close_task()
+        original = json.loads(self.ledger.content_json)
+        for action in ('Rescheduled', 'Transferred', 'Cancelled'):
+            self.history[-2].action = action
+            for booking in ('new', None):
+                with self.subTest(action=action, booking=booking):
+                    self.ledger.content_json = json.dumps(dict(original, booking=booking))
+                    self.assertEqual(ci.state(self.task)['status'], 'Stale')
+        self.history.pop()
+        self.task.status = 'Cancelled'
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')
+
+    def test_closed_receipt_rejects_inconsistent_evidence(self):
+        ci.command('checkin_arrive', self.data, 'arrive')
+        self.close_task()
+        self.task.assigned_to = 'different'
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')
+        self.task.assigned_to = 'staff'
+        self.task.status = 'Scheduled'
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')
+        self.task.status = 'Completed'
+        self.history[-1].source_json = self.history[0].source_json
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')
+        self.history[:] = self.history[-1:]
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')
+
+    def test_legacy_receipt_checks_last_move_before_closure(self):
+        self.ledger.content_json = json.dumps(dict(self.previous,
+            source_signature=ci.appointment_signature(self.task), recorded_at='2026-12-24 10:56:00'))
+        self.close_task('Not Completed', 'NotCompleted')
+        self.assertEqual(ci.state(self.task)['status'], 'Called')
+        self.history[-2].recorded_at = '2026-12-24 10:59:00'
+        self.assertEqual(ci.state(self.task)['status'], 'Stale')

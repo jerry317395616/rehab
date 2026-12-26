@@ -144,11 +144,24 @@ def _booking(task, lock=False):
 def _changed(task, value, bookings):
     if value['source_signature'] != appointment_signature(task):
         return True
+    # history() verifies and orders the chain. A closing entry records the
+    # outcome, not a new slot. Only look back one link, and only on a closed
+    # task with identical schedule snapshots. Never search for an older match:
+    # moving away and back to the same slot still invalidates that arrival.
+    current = bookings[-1] if bookings else None
+    if current and current.action in ('Completed', 'NotCompleted'):
+        expected = 'Completed' if current.action == 'Completed' else 'Not Completed'
+        if (task.status != expected or len(bookings) < 2
+                or current.source_json != bookings[-2].source_json):
+            return True
+        current = bookings[-2]
+    if current and current.action == 'Cancelled':
+        return True
     if value.get('booking'):
-        return not bookings or value['booking'] != bookings[-1].name
+        return not current or value['booking'] != current.name
     # Pre-version ledgers may have been moved away and back to the same slot.
-    return bool(bookings and bookings[-1].action in ('Rescheduled', 'Transferred')
-                and get_datetime(bookings[-1].recorded_at) > get_datetime(value['recorded_at']))
+    return bool(current and current.action in ('Rescheduled', 'Transferred')
+                and get_datetime(current.recorded_at) > get_datetime(value['recorded_at']))
 
 
 def _check_replacement(task, doc, value, bookings, lock=False):
@@ -169,7 +182,10 @@ def state(task):
         status = 'Stale' if _changed(task, value, _booking(task)) else doc.status
         if value.get('native_checkin') and (not native or native.name != value['native_checkin']) and doc.status != 'Cancelled':
             status = 'Stale'
-        return dict(name=doc.name, status=status, label=LABELS[status], queue_number=value['queue_number'],
+        label = LABELS[status]
+        if task.status in ('Completed', 'Not Completed') and status != 'Stale':
+            label = f'{label}（历史记录）'
+        return dict(name=doc.name, status=status, label=label, queue_number=value['queue_number'],
                     modified=str(doc.modified), actual_at=value['actual_at'], position_at=value.get('position_at'),
                     calls=value.get('calls', 0), last_called_at=value.get('last_called_at'),
                     source='native' if value.get('native_checkin') else 'manual', record=S.public(doc))
