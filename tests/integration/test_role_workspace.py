@@ -73,6 +73,11 @@ class RoleWorkspace(unittest.TestCase):
         api.apply_change({**args, "token": api.preview(args)["token"]})
         self.assertIn(key, assigned_functions(user))
         self.assertNotIn(key, frappe.get_roles(user))
+        diagnosis = api.diagnose(user)
+        self.assertEqual(diagnosis["special_visibility"], "full")
+        row = next(r for r in diagnosis["special"] if r["key"] == key)
+        self.assertTrue(row["active"] and row["expires_soon"])
+        self.assertFalse(row["expired"])
         frappe.db.set_value(
             api.GRANT,
             {"account": user, "function_key": key},
@@ -80,6 +85,7 @@ class RoleWorkspace(unittest.TestCase):
             frappe.utils.add_days(frappe.utils.today(), -1),
         )
         self.assertNotIn(key, assigned_functions(user))
+        self.assertTrue(next(r for r in api.diagnose(user)["special"] if r["key"] == key)["expired"])
         args["action"] = "revoke"
         api.apply_change({**args, "token": api.preview(args)["token"]})
         self.assertEqual(api.history(user=user)["data"][0]["event"], "撤销专项")
@@ -116,7 +122,9 @@ class RoleWorkspace(unittest.TestCase):
         self.assertFalse(overview["can_special"])
         if overview["people"] is not None:
             self.assertEqual(api.people("康复系统管理员", "members", user)["total"], 1)
-            self.assertFalse(api.diagnose(user)["special"])
+            diagnosis = api.diagnose(user)
+            self.assertFalse(diagnosis["special"])
+            self.assertEqual(diagnosis["special_visibility"], "unavailable")
         with self.assertRaises(frappe.PermissionError):
             api.preview(dict(action="grant", key="Rehab Refund Reviewer", user=user, reason="测试"))
 

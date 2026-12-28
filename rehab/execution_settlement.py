@@ -152,6 +152,23 @@ def references(doctype, names):
     return {row.name for row in A.query(doctype, fields=["name"], filters={"name": ["in", sorted(names)]}, limit=None)}
 
 
+def visible_price_periods(invoice):
+    """Read only the linked, visible catalogue periods. Never reprice historical lines."""
+    sources = {(row.rehab_charge_price, row.item_code, row.uom)
+               for row in invoice.items if row.rehab_charge_price}
+    fields = ["valid_from", "valid_upto", "item_code", "uom", "price_list", "currency"]
+    if not sources or not A.can("Item Price", "read") or set(A.fields("Item Price", fields)) != set(fields):
+        return {}
+    rows = A.query("Item Price", fields=["name", *fields], limit=None, filters={
+        "name": ["in", sorted({key for key, _, _ in sources})],
+        "price_list": invoice.selling_price_list, "currency": invoice.currency,
+    })
+    return {
+        row.name: dict(valid_from=str(row.valid_from or ""), valid_upto=str(row.valid_upto or ""))
+        for row in rows if (row.name, row.item_code, row.uom) in sources
+    }
+
+
 @collection.collection_endpoint(methods=["GET"])
 def detail(name, session):
     source = A.checked(SESSION, session)
@@ -178,6 +195,8 @@ def detail(name, session):
         available_return_qty=str(figures["remaining"][row.name]), price_reference=row.rehab_charge_price,
     ) for row in invoice.items]
     return A.no_store(dict(invoice=info, items=items, actions=actions,
+        price_periods=visible_price_periods(invoice),
+        pricing_date=str(source.start_date) if source.start_date and A.fields(SESSION, ["start_date"]) else None,
         modes=[dict(value=mode, label=mode, needs_reference=needs) for mode, (_, needs) in modes.items()],
         payments=[dict(name=row.name, kind=row.payment_type, amount=str(row.amount), date=str(row.posting_date))
                   for row in figures["payments"] if row.name in visible_payments],

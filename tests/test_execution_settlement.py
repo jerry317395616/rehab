@@ -54,6 +54,25 @@ def api(monkeypatch):
     return result
 
 
+def test_periods_only_for_visible_matching_sources(api):
+    invoice = SimpleNamespace(items=[SimpleNamespace(rehab_charge_price="P", item_code="I", uom="Nos")],
+                              currency="CNY", selling_price_list="Standard Selling")
+    row = SimpleNamespace(name="P", item_code="I", uom="Nos", valid_from=date(2026, 12, 22),
+                          valid_upto=date(2026, 12, 31))
+    api.A.query = Mock(return_value=[row])
+    api.A.can = lambda *_: False
+    assert api.visible_price_periods(invoice) == {}
+    api.A.can = lambda *_: True
+    api.A.fields = lambda *_: ["valid_from"]
+    assert api.visible_price_periods(invoice) == {}
+    api.A.query.assert_not_called()
+    api.A.fields = lambda _, names: names
+    assert api.visible_price_periods(invoice) == {
+        "P": {"valid_from": "2026-12-22", "valid_upto": "2026-12-31"}}
+    row.item_code = "OTHER"
+    assert api.visible_price_periods(invoice) == {}
+
+
 def test_receipt_requires_native_rights_and_credit_also_needs_individual_approval(api, monkeypatch):
     monkeypatch.setattr(api.collection, "can_reverse", lambda company: False)
     invoice = SimpleNamespace(docstatus=1, company='Hospital A')

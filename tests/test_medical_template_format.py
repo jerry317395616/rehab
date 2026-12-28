@@ -13,6 +13,18 @@ class TestMedicalTemplateFormat(unittest.TestCase):
         value = render_html(markup, {"patient_name": "<医护> & 测试"})
         self.assertIn("&lt;医护&gt; &amp; 测试", value)
 
+    def test_writer_breaks_survive_round_trip_only_for_empty_divs(self):
+        marker = '<div data-page-break="true"></div>'
+        raw = ('<p>{{patient_name}}</p>' + marker + '<p>第二页</p>' + marker + '<p>第三页</p>'
+               '<div data-page-break="true">保留文字</div><div data-page-break="yes"></div>'
+               '<p data-page-break="true">普通段落</p><div></div>'
+               '<table><tr><td>' + marker + '</td></tr></table>')
+        markup, _ = validated_html(raw)
+        self.assertEqual(markup.count("data-page-break"), 2)
+        self.assertIn("<div>保留文字</div>", markup)
+        self.assertEqual(render_html(markup, SAMPLE).count(marker), 2)
+        self.assertEqual(validated_html(markup)[0], markup)
+
     def test_unknown_and_split_placeholder_rejected(self):
         for markup in ("<p>{{unknown}}</p>", "<p>{{patient_<b>name</b>}}</p>", "<p>{{patient_name</p>"):
             with self.subTest(markup=markup), self.assertRaises(ValueError):

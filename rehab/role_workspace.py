@@ -290,6 +290,7 @@ def _special_rows(user):
                 enabled=bool(row and row.enabled),
                 active=key in active,
                 company=(row.grant_company or "") if row else "",
+                expired=bool(row and row.enabled and row.valid_until and str(row.valid_until) < today()),
                 expires_soon=bool(
                     row
                     and row.enabled
@@ -412,6 +413,9 @@ def diagnose(user, company="", department="", relation="self"):
         from rehab.role_scenario import evaluate
 
         evaluate(actions, person, active, company, department, relation)
+    special = _special_rows(person.user)
+    # A readable but unassigned function has its own inactive row.
+    visibility = "full" if len(special) == len(SPECIAL) else "partial" if special else "unavailable"
     return A.no_store(
         dict(
             scenario=dict(companies=companies, departments=departments),
@@ -419,7 +423,8 @@ def diagnose(user, company="", department="", relation="self"):
             issues=issues,
             checks=checks,
             scopes=scopes,
-            special=_special_rows(person.user),
+            special=special,
+            special_visibility=visibility,
             companies=[
                 r.name for r in A.query("Company", fields=["name"], limit=None, order_by="name")
             ]

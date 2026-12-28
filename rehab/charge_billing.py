@@ -229,12 +229,17 @@ def preview_session(data):
         [frappe._dict(name=source.name, stock_uom=source.stock_uom) for _, source, _ in chosen],
         data.get("price_list"),
         session.start_date,
+        diagnostics=True,
     )
     rows = []
+    price_periods = {}
     for line, source, qty in chosen:
         price = prices[source.name]
         if price["status"] != "priced":
             A.fail("关联收费项目缺少唯一有效价格，不能按零元补齐。")
+        price_periods[price["name"]] = {
+            field: str(price.get(field) or "") for field in ("valid_from", "valid_upto")
+        }
         rows.append(
             dict(
                 item_code=source.name,
@@ -254,6 +259,8 @@ def preview_session(data):
         A.fail("请选择本次实际发生的收费明细。")
     result = {
         "rows": rows,
+        "pricing_date": str(session.start_date),
+        "price_periods": price_periods,
         "company": order.company,
         "patient": order.patient,
         "price_list": data["price_list"],

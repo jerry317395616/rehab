@@ -90,12 +90,23 @@ def verify_tokens(body):
 def clean_html(value):
     if not isinstance(value, str) or len(value) > 120000:
         raise ValueError("模板富文本超过长度限制或格式不正确。")
-    return nh3.clean(
+    cleaned = nh3.clean(
         value, tags=TAGS,
         attributes={"*": {"style"}, "td": {"rowspan", "colspan"}, "th": {"rowspan", "colspan"}, "ol": {"start"}},
+        tag_attribute_values={"div": {"data-page-break": {"true"}}},
         filter_style_properties={"text-align", "font-size", "color", "background-color", "text-decoration"},
         clean_content_tags={"script", "style", "iframe", "object", "svg", "math", "template"},
     )
+    if "data-page-break" not in cleaned:
+        return cleaned
+    # Only Writer's empty block is a break. Never discard text inside a marked wrapper.
+    soup = BeautifulSoup(cleaned, "html.parser")
+    for node in soup.find_all("div", attrs={"data-page-break": "true"}):
+        if node.contents or node.find_parent(["table", "ul", "ol", "blockquote"]):
+            del node["data-page-break"]
+        else:
+            node.attrs = {"data-page-break": "true"}
+    return str(soup)
 
 
 def plain_text(value):

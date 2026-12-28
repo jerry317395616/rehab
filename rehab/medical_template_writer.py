@@ -57,7 +57,8 @@ def open_editor(data):
         templates.persist(template)
     else:
         writer_for(template)
-    return dict(url=f"/writer/w/{quote(template.writer_file, safe='')}", modified=template.modified)
+    return dict(url=f"/writer/w/{quote(template.writer_file, safe='')}", modified=template.modified,
+                timezone=frappe.utils.get_system_timezone())
 
 
 @frappe.whitelist(methods=["POST"])
