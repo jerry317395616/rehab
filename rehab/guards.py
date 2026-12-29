@@ -110,6 +110,12 @@ def validate_therapy_session(doc, method=None):
         task = frappe.get_doc('Rehab Treatment Task', doc.get('rehab_treatment_task'), for_update=True)
         if task.rehab_order != order.name or task.patient != order.patient or task.company != order.company:
             _fail('治疗记录与关联任务不一致。')
+        if not task.department or task.department != order.get("clinical_department"):
+            _fail("治疗任务与康复医嘱的医疗科室不一致，请核对分派与预约。")
+        if doc.get("department") and doc.department != task.department:
+            _fail("治疗记录的医疗科室与关联任务不一致。")
+        # Use the department at scheduling time, not the practitioner's current profile.
+        doc.department = task.department
         assert_replanned(order, task)
     start = end = None
     if doc.get('start_date') and doc.get('start_time') and doc.get('duration'):

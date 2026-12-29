@@ -4,7 +4,7 @@ from datetime import timedelta
 import frappe
 from frappe.utils import now_datetime,get_datetime
 from rehab import scheduling_api as scheduling,onsite_api as onsite,treatment_workstation_api as workstation
-from rehab.execution_rules import RUN,OBSERVATION,SCHEMA,UNITS,operation,start_window,end_values,interval_matches
+from rehab.execution_rules import RUN,OBSERVATION,SCHEMA,UNITS,operation,start_window,end_values,interval_matches,join_clinical_notices
 from rehab.onsite_rules import canonical,digest,fresh
 from rehab.protocol_api import request_key
 from rehab.screening_api import atomic
@@ -229,7 +229,7 @@ def finish(name,expected_modified,amount,unit,result,reaction,request_id,interru
         if error:notices.append(error)
     except (frappe.ValidationError,ValueError) as error:notices.append(str(error))
     run.update(dict(status='Interrupted' if interrupted else 'Ended',actual_end=end,ended_recorded_at=now,end_time_source=time_mode,end_entry_reason=reason,amount=amount,unit=unit,result=result,reaction=reaction,
-        clinical_notice='；'.join(notices)[:4000],end_request_key=key,end_request_digest=payload))
+        clinical_notice=join_clinical_notices(notices)[:4000],end_request_key=key,end_request_digest=payload))
     if frozen:run.medical_template_snapshot=canonical(frozen)
     with operation('interrupt' if interrupted else 'end'):run.save(ignore_permissions=True)
     consume(run,prepared,request_id)

@@ -56,6 +56,19 @@ def projected_finish(task, prescription, started):
     return finish
 
 
+def join_clinical_notices(notices):
+    """Keep complete warnings intact and separate fragments only when needed."""
+    result = ''
+    for item in notices:
+        notice = item.strip()
+        if not notice:
+            continue
+        if result and result[-1] not in '。！？；.!?;':
+            result += '；'
+        result += notice
+    return result
+
+
 def end_values(amount,unit,result,reaction,interrupted=False):
     if isinstance(amount,bool):raise ValueError('实际完成量无效。')
     try:number=float(amount)

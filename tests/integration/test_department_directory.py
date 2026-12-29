@@ -1,6 +1,7 @@
 """Run on an isolated site with ERPNext, HRMS and Rehab installed."""
 
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 import frappe
 from rehab import department_directory as api, department_profiles as profiles
@@ -38,6 +39,56 @@ class WorkstationTests(unittest.TestCase):
                 **kw,
             )
         )
+
+    def test_sessions_require_unambiguous_visible_sources_for_missing_departments(self):
+        department = "QA-" + uuid4().hex
+        other = "QB-" + uuid4().hex
+        today = frappe.utils.getdate()
+        person, another = (uuid4().hex for _ in range(2))
+        for patient in (person, another):
+            frappe.get_doc(dict(doctype="Patient", name=patient, first_name="QA")).db_insert()
+
+        def sample(*, unit=None, days=0, submitted=1, reverse=True, status="Completed",
+                   order_unit=department, patient=person, project="PT", task_unit=department):
+            session, task, order = (uuid4().hex for _ in range(3))
+            common = dict(company=self.company, therapy_type="PT", patient=person)
+            frappe.get_doc(dict(
+                common, doctype="Rehab Order", name=order, clinical_department=order_unit,
+            )).db_insert()
+            frappe.get_doc(dict(
+                common, doctype="Rehab Treatment Task", name=task, department=task_unit,
+                status=status, therapy_session=session if reverse else None,
+                rehab_order=order, request_key=uuid4().hex, patient=patient, therapy_type=project,
+            )).db_insert()
+            frappe.get_doc(dict(
+                common, doctype="Therapy Session", name=session, department=unit,
+                docstatus=submitted, start_date=frappe.utils.add_days(today, -days),
+                rehab_order=order, rehab_treatment_task=task,
+            )).db_insert()
+
+        sample(unit=department)  # Direct attribution, never counted twice.
+        sample(days=29)
+        sample(unit="")
+        sample(unit=other)
+        sample(days=30)
+        sample(days=-1)
+        sample(submitted=0)
+        sample(submitted=2)
+        sample(reverse=False)
+        sample(status="Accepted")
+        sample(order_unit=other)
+        sample(patient=another)
+        sample(project="OT")
+        sample(task_unit=other)
+        self.assertEqual(api._session_count(self.company, [department]), 3)
+        self.assertEqual(api._session_count(self.company, [other]), 1)
+        self.assertEqual(api._session_count(self.company, [department, other]), 4)
+        self.assertEqual(api._session_count(uuid4().hex, [department]), 0)
+        for hidden in ("Rehab Treatment Task", "Rehab Order", "Therapy Session"):
+            with self.subTest(hidden=hidden), patch.object(
+                api, "readable", side_effect=lambda dt, fields: dt != hidden
+            ):
+                self.assertEqual(api._session_count(self.company, [department]), 1)
 
     def test_one_step_clinical_creation(self):
         from rehab import department_clinical as clinical, department_mapping, personnel_directory

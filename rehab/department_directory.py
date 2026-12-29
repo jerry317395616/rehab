@@ -261,25 +261,58 @@ def medical_choices(company, keyword=""):
     )
 
 
+def _session_count(company, medical):
+    """Count visible sessions once, including verifiable legacy rows without a department."""
+    def scoped(doctype, fields, **filters):
+        return A.ReadQuery().get_query(
+            table=doctype, fields=fields, filters=filters, ignore_permissions=False,
+            db_query_compat=True, order_by=None,
+        )
+
+    session, task, order = map(
+        frappe.qb.DocType, ("Therapy Session", "Rehab Treatment Task", "Rehab Order")
+    )
+    today = getdate()
+    query = scoped(
+        "Therapy Session", [{"COUNT": "name", "as": "total"}],
+        company=company, docstatus=1,
+        start_date=["between", [frappe.utils.add_days(today, -29), today]],
+    )
+    matches = session.department.isin(medical)
+    context = {"company", "patient", "therapy_type"}
+    if (
+        readable("Therapy Session", context | {"rehab_order", "rehab_treatment_task"})
+        and readable("Rehab Treatment Task", context | {"status", "department", "rehab_order", "therapy_session"})
+        and readable("Rehab Order", context | {"clinical_department"})
+    ):
+        # Require reciprocal links and both visible sources. Never reassign a populated
+        # department, infer it from a staff profile, or edit a submitted document.
+        orders = scoped("Rehab Order", ["name"], company=company).where(
+            (order.clinical_department == task.department)
+            & (order.patient == task.patient)
+            & (order.therapy_type == task.therapy_type)
+        )
+        tasks = scoped(
+            "Rehab Treatment Task", ["name"], company=company,
+            status="Completed", department=["in", medical],
+        ).where(
+            (task.therapy_session == session.name)
+            & (task.rehab_order == session.rehab_order)
+            & (task.patient == session.patient)
+            & (task.therapy_type == session.therapy_type)
+            & task.rehab_order.isin(orders)
+        )
+        missing = session.department.isnull() | (session.department == "")
+        matches |= missing & session.rehab_treatment_task.isin(tasks)
+    rows = query.where(matches).run(as_dict=True)
+    return int(rows[0].total) if rows else 0
+
+
 def _workload(dept, medical):
     # Totals are for the visible linked clinical departments, never patient-level data.
     result = clinical.workload(dept.company, medical)
-    if medical:
-        filters = dict(
-            company=dept.company,
-            department=["in", medical],
-            start_date=["between", [frappe.utils.add_days(getdate(), -29), getdate()]],
-            docstatus=1,
-        )
-        if readable("Therapy Session", set(filters) - {"docstatus"}):
-            rows = A.query(
-                "Therapy Session",
-                fields=[{"COUNT": "name", "as": "total"}],
-                filters=filters,
-                limit=1,
-                order_by=None,
-            )
-            result["sessions"] = int(rows[0].total) if rows else 0
+    if medical and readable("Therapy Session", {"company", "department", "start_date"}):
+        result["sessions"] = _session_count(dept.company, medical)
     return result
 
 

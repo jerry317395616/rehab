@@ -179,6 +179,31 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(self.frappe.events[-2:], ["lock_order", "count"])
                 self.assertEqual(self.hold_calls[-1], ('O1', None, None))
 
+    def test_task_session_carries_the_verified_medical_department(self):
+        from rehab.state import CURRENT_CONTENT_SCHEMA
+
+        self.order.update(clinical_department="D1", content_schema=CURRENT_CONTENT_SCHEMA)
+        self.frappe.add("Rehab Treatment Task", name="K", rehab_order="O1",
+                        patient="P1", company="C1", department="D1")
+        policy = types.SimpleNamespace(assert_session=lambda doc, order: None)
+        with patch.dict(sys.modules, {"rehab.prescription_policy": policy}):
+            for method in ("before_insert", "validate", "before_submit"):
+                doc = self.session(rehab_treatment_task="K")
+                self.guards.validate_therapy_session(doc, method)
+                self.assertEqual(doc.department, "D1")
+
+    def test_task_session_rejects_conflicting_departments(self):
+        self.order.clinical_department = "D1"
+        task = self.frappe.add("Rehab Treatment Task", name="K", rehab_order="O1",
+                               patient="P1", company="C1", department="D1")
+        for task_dept, session_dept in (("D1", "D2"), ("D2", None), (None, None)):
+            task.department = task_dept
+            with self.subTest(task_dept=task_dept, session_dept=session_dept):
+                with self.assertRaisesRegex(ValidationError, "医疗科室"):
+                    self.guards.validate_therapy_session(
+                        self.session(rehab_treatment_task="K", department=session_dept)
+                    )
+
     def test_ca_unconfigured_blocks_session_even_with_authorized_looking_order(self):
         self.frappe.ca_configured = False
         with self.assertRaisesRegex(ValidationError, "CA not verified"):

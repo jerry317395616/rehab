@@ -1,9 +1,20 @@
 from datetime import datetime,timedelta
 import unittest
-from rehab.execution_rules import start_availability,start_window,end_values,interval_matches
+from rehab.execution_rules import start_availability,start_window,end_values,interval_matches,join_clinical_notices
 from rehab.treatment_workstation_rules import state,tab_matches
 
 class ExecutionRulesTests(unittest.TestCase):
+    def test_end_notices_keep_complete_overrun_and_late_entry_messages(self):
+        overrun = '实际结束超出排定时段，须复核执行偏差；原始时间保留。'
+        recorded = '本人补录实际结束时间；实际发生与录入时间分别保留，须按院内规则复核。'
+        self.assertEqual(join_clinical_notices([]), '')
+        self.assertEqual(join_clinical_notices([recorded]), recorded)
+        self.assertEqual(join_clinical_notices([overrun, recorded]), overrun + recorded)
+
+    def test_notices_keep_boundaries_between_unpunctuated_warnings(self):
+        notices = ['须复核', ' ', '请核对！', '查看原因；', '另有偏差。']
+        self.assertEqual(join_clinical_notices(notices), '须复核；请核对！查看原因；另有偏差。')
+
     def test_start_is_current_site_time_inside_accepted_slot(self):
         task=dict(starts_at='2026-11-04 09:00',ends_at='2026-11-04 09:30',accepted_at='2026-11-04 09:01')
         start_window(task,datetime(2026,11,4,9,2))
